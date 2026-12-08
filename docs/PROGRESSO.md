@@ -10,11 +10,22 @@ Atualizado: 2026-12-08
   module.json, harness do Foundry de teste (`tests/e2e/foundry-harness.mjs`) — smoke E2E passando
   com dnd5e + lib-wrapper + Plutonium ativos. `docs/ARQUITETURA.md` com convenções.
 
+- F01 Tabelas do PDF (scripts/rules/data) + `docs/regras-rastreio.md` (345 R-IDs) + teste de rastreio — APROVADO pelo revisor. Commit 0704fb8.
+- Empacotamento (`tools/package.mjs`) e workflows `.github/workflows/{ci,release}.yml` prontos (parte da F17).
+
+- F02 estado/relógio/obras/dinheiro — APROVADO (commit fc9a70d; D-120..D-126).
+- F04 cofre — APROVADO (commit 894c088; D-140..D-147).
+- F03 equipe — APROVADO após correções (commit de8630b; D-130..D-138).
+
 ## Em andamento
-- F01 Tabelas do PDF + `docs/regras-rastreio.md`.
+- F05 segurança/defesas: implementado, em revisão.
+- F06 depósitos/renda/capital/dívida: em implementação.
 
 ## Próximo passo
-- F01 → F02 (estado/relógio/obras) → F03–F07 em paralelo → F08 → F09 → F10–F12 → F13 → F14–F16 → F17–F18.
+- F07 clientes (depois de F06) → F08 negócios → F09 complicações → F10/F11/F12 → F13 motor → F14–F16 Foundry/UI/E2E → F17–F18.
+- Notas para F13 (motor do descanso): processar `advanceRest().completed` NA ORDEM: level→completeLevel (+ syncCityDeposits da F06),
+  vault→completeVault, enchantment→completeEnchantment, defense→completeDefense, hire→completeHire, module→(F10).
+  Interface: obras "hire" se cancelam com staff.cancelHire (não cancelConstruction).
 
 ## Comandos
 - `npm run test:unit` (regras) · `npx playwright test` (Foundry de teste) · `npm test` (tudo)
