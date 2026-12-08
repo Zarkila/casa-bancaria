@@ -23,12 +23,15 @@ Atualizado: 2026-12-08
 
 - F07 clientes — APROVADO (a82c900). F11 assaltos — APROVADO (94740a1). F08 negócios — APROVADO (1cd8ac1).
 
+- F09 complicações — APROVADO (37de585). F14 integração Foundry — APROVADO (001639f).
+- TODAS as regras do PDF implementadas e revisadas (F01–F12).
+
 ## Em andamento
-- F09 complicações (implementador).
-- F14 integração Foundry: settings/storage/dice/actors/chat/rest-hook (implementador; E2E em tests/e2e/foundry-layer.spec.mjs).
+- F13 motor do descanso longo + despachante de decisões (scripts/rules/engine.mjs, decisions.mjs).
+- F15 interface (scripts/foundry/apps, templates, styles, rest-runner.mjs; E2E tests/e2e/ui*.spec.mjs).
 
 ## Próximo passo
-- F13 motor (depois de F09) → F14–F16 Foundry/UI/E2E → F17–F18.
+- Revisar F13 e F15 → F16 E2E completo → F17 publicação (repo, tag v1.0.0, release) → F18 teste de instalação pelo manifest + MANUAL.md/README.
 - Notas para F13 (motor do descanso): processar `advanceRest().completed` NA ORDEM: level→completeLevel (+ syncCityDeposits da F06),
   vault→completeVault, enchantment→completeEnchantment, defense→completeDefense, hire→completeHire, module→(F10).
   Interface: obras "hire" se cancelam com staff.cancelHire (não cancelConstruction).
