@@ -100,7 +100,7 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - [x] F05 Segurança e defesas: catálogo, uma fechadura, guardiões, guardas, limite +10
 - [x] F06 Depósitos da cidade e renda: chegada, capacidade, renda por tesoureiro, capital de depósitos (metade), dívida, pânico (14 descansos)
 - [x] F07 Clientes especiais: limites por nível, renda, todas as particularidades
-- [ ] F08 Negócios: catálogo, disponibilidade, iniciar (capital + folha), teste por descanso, progresso, conclusão/lucro, cortes (Dragonete/Dao), restrições (Modron/Esfinge/Ogro/Gerente Mestre), d6 do Diabrete/Mímico
+- [x] F08 Negócios: catálogo, disponibilidade, iniciar (capital + folha), teste por descanso, progresso, conclusão/lucro, cortes (Dragonete/Dao), restrições (Modron/Esfinge/Ogro/Gerente Mestre), d6 do Diabrete/Mímico
 - [ ] F09 Complicações: gatilho por risco, d6, gravidade, graus (+/−), 18 efeitos, limite ao capital, reduções (escriba/avaliador/extraordinários/Fundo)
 - [x] F10 Módulos anti-complicação: compra, requisitos, recargas 7/15, efeitos, Corvos, Abóbada
 - [x] F11 Assaltos: d6 a cada 7 (nível 3 e Relíquia), resolução 1d20+Seg × CD, grande assalto, proteções (Mímico/Abóbada), perdas proporcionais, assalto narrado, recuperação
