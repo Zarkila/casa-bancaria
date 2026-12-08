@@ -1,0 +1,154 @@
+/**
+ * Armazenamento dos bancos na setting de mundo `casa-bancaria.banks` = { schemaVersion, banks: {id: Bank} }.
+ *
+ *   getBanks() → {id: Bank} ............ cópia; cada banco já migrado (migrateBank)
+ *   getBank(id) → Bank|null
+ *   bankForActor(actorId) → Bank|null .. banco cujo fundador é o ator
+ *   saveBank(bank) → Promise<Bank> ..... migra + valida e grava (só o mestre)
+ *   deleteBank(id) → Promise<boolean> .. apaga (só o mestre)
+ *   createBankFor(actor, {name, settlement, authorized, contributors}) → Promise<{bank, events, pending}>
+ *       um banco por fundador + createBank (state.mjs) + débito do custo nas fichas + gravação.
+ *
+ * Todo save/delete dispara, em todos os clientes, Hooks "casa-bancaria.bankUpdated" (ver settings.mjs).
+ */
+import { MODULE_ID, defaultBanksValue } from "./settings.mjs";
+import { actorGold, debitGold } from "./actors.mjs";
+import { makeCtx } from "./dice.mjs";
+import { RuleError } from "../rules/util.mjs";
+import {
+  SCHEMA_VERSION, migrateBank, validateBank, createBank, assertOneBankPerFounder, uniqueId
+} from "../rules/state.mjs";
+
+function readStore() {
+  const raw = game.settings.get(MODULE_ID, "banks");
+  const value = raw && typeof raw === "object" ? foundry.utils.deepClone(raw) : defaultBanksValue();
+  if (!value.banks || typeof value.banks !== "object") value.banks = {};
+  return value;
+}
+
+function assertGM() {
+  if (!game.user?.isGM) throw new RuleError("GM_ONLY", "Só o mestre pode alterar os bancos.");
+}
+
+/** Todos os bancos do mundo (cópias migradas). @returns {Record<string, object>} */
+export function getBanks() {
+  const { banks } = readStore();
+  const out = {};
+  for (const [id, bank] of Object.entries(banks)) {
+    try {
+      out[id] = migrateBank(bank);
+    } catch (err) {
+      console.error(`${MODULE_ID} | banco "${id}" não pôde ser lido:`, err);
+    }
+  }
+  return out;
+}
+
+/** Um banco pelo id (cópia) ou null. @param {string} id @returns {object|null} */
+export function getBank(id) {
+  return getBanks()[id] ?? null;
+}
+
+/** Banco fundado pelo ator (D-14: no máximo um) ou null. @param {string} actorId @returns {object|null} */
+export function bankForActor(actorId) {
+  if (!actorId) return null;
+  return Object.values(getBanks()).find((b) => b.founderActorId === actorId) ?? null;
+}
+
+/**
+ * Grava um banco (migra e valida antes). Só o mestre.
+ * @param {object} bank @returns {Promise<object>} banco gravado
+ * @throws {RuleError} GM_ONLY, INVALID_BANK
+ */
+export async function saveBank(bank) {
+  assertGM();
+  const next = migrateBank(bank);
+  const { ok, errors } = validateBank(next);
+  if (!ok) throw new RuleError("INVALID_BANK", `O banco tem dados inválidos: ${errors.join("; ")}.`);
+  const store = readStore();
+  store.schemaVersion = SCHEMA_VERSION;
+  store.banks[next.id] = next;
+  await game.settings.set(MODULE_ID, "banks", store);
+  return foundry.utils.deepClone(next);
+}
+
+/**
+ * Apaga um banco. Só o mestre.
+ * @param {string} id @returns {Promise<boolean>} true se existia
+ */
+export async function deleteBank(id) {
+  assertGM();
+  const store = readStore();
+  if (!Object.hasOwn(store.banks, id)) return false;
+  delete store.banks[id];
+  await game.settings.set(MODULE_ID, "banks", store);
+  return true;
+}
+
+/**
+ * Id legível a partir do nome ("Banco do Porto" → "banco-do-porto"), sem acento.
+ * @param {string} name @returns {string}
+ */
+export function slugify(name) {
+  const slug = String(name ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "banco";
+}
+
+/**
+ * Funda um banco para o ator: confere um banco por fundador (R-REQ-05), o ouro nas fichas (R-REQ-01),
+ * chama createBank (state.mjs), tira o custo das fichas de quem paga e grava.
+ * @param {Actor} actor fundador
+ * @param {{name:string, settlement:string, authorized:boolean,
+ *   contributors?:{actorId:string, amount:number}[]}} args contributors = aliados dividindo o custo
+ *   (R-REQ-06); padrão: o fundador paga tudo.
+ * @returns {Promise<{bank:object, events:object[], pending:object[], debits:object[]}>}
+ * @throws {RuleError} GM_ONLY, ONE_BANK_PER_FOUNDER, NOT_AUTHORIZED, INSUFFICIENT_FUNDS, UNKNOWN_ACTOR...
+ */
+export async function createBankFor(actor, { name, settlement, authorized, contributors } = {}) {
+  assertGM();
+  if (!actor?.id) throw new RuleError("UNKNOWN_ACTOR", "Escolha o personagem fundador.");
+  const banks = getBanks();
+  assertOneBankPerFounder(banks, actor.id);
+
+  const payers = (contributors?.length ? contributors : null)?.map((c) => ({ ...c }));
+  const involved = new Map([[actor.id, actor]]);
+  for (const c of payers ?? []) {
+    const a = game.actors.get(c.actorId);
+    if (!a) throw new RuleError("UNKNOWN_ACTOR", `Personagem não encontrado: ${c.actorId}.`);
+    involved.set(a.id, a);
+  }
+  const available = [...involved.values()].reduce((sum, a) => sum + actorGold(a), 0);
+  // Ids já gravados (inclusive bancos ilegíveis, para nunca sobrescrever): mesmo nome → "-2", "-3"...
+  const id = uniqueId(Object.keys(readStore().banks), slugify(name));
+  const ctx = makeCtx();
+  const result = createBank(
+    { id, name, founderActorId: actor.id, founderName: actor.name, settlement, authorized,
+      contributors: payers ?? undefined, available },
+    ctx
+  );
+
+  // Cada um precisa ter a sua parte (createBank só confere a soma). Mesmo aliado repetido → partes somadas.
+  const byActor = new Map();
+  for (const s of payers ?? [{ actorId: actor.id, amount: ctx.catalog.levels[1].cost }]) {
+    byActor.set(s.actorId, (byActor.get(s.actorId) ?? 0) + s.amount);
+  }
+  const shares = [...byActor].map(([actorId, amount]) => ({ actorId, amount }));
+  for (const s of shares) {
+    const a = involved.get(s.actorId);
+    if (actorGold(a) < s.amount) {
+      throw new RuleError("INSUFFICIENT_FUNDS", `${a.name} tem só ${actorGold(a)} po; a parte dele é ${s.amount} po.`);
+    }
+  }
+  const debits = [];
+  for (const s of shares) {
+    const a = involved.get(s.actorId);
+    if (s.amount > 0) debits.push({ actorId: a.id, actorName: a.name, ...(await debitGold(a, s.amount)) });
+  }
+  const bank = await saveBank(result.bank);
+  return { ...result, bank, debits };
+}

@@ -1,1 +1,34 @@
-{ "CASA_BANCARIA": { "title": "A Casa Bancária" } }
+{
+  "CASA_BANCARIA": {
+    "title": "A Casa Bancária",
+    "settings": {
+      "banks": { "name": "Bancos do mundo" },
+      "custom": { "name": "Itens personalizados do mestre" },
+      "autoRestPrompt": {
+        "name": "Perguntar no descanso longo do fundador",
+        "hint": "Quando o personagem fundador de um banco fizer um descanso longo na ficha, o mestre recebe a pergunta \"Avançar o banco um descanso longo?\". Desligado, use o botão manual de descanso do banco."
+      }
+    },
+    "rest": {
+      "title": "Descanso longo do banco",
+      "prompt": "{actor} terminou um descanso longo. Avançar o banco <strong>{bank}</strong> um descanso longo?",
+      "noGM": "A Casa Bancária: nenhum mestre conectado para avançar o banco neste descanso longo. O mestre pode usar o botão manual depois.",
+      "error": "A Casa Bancária: erro ao avançar o banco ({error}).",
+      "queryFailed": "A Casa Bancária: não foi possível avisar o mestre deste descanso longo. O mestre pode usar o botão manual de descanso do banco."
+    },
+    "warn": {
+      "customInvalid": "A Casa Bancária: os itens personalizados têm um erro e foram ignorados ({error})."
+    },
+    "summary": {
+      "founder": "Fundador: {name} — {settlement}",
+      "level": "Nível: {level}",
+      "building": "em montagem ({name})",
+      "vault": "Cofre: {size} de {material}",
+      "security": "Segurança: {value}",
+      "staff": "Funcionários trabalhando: {count}",
+      "clients": "Clientes especiais: {count}",
+      "businesses": "Negócios em andamento: {count}",
+      "construction": "Obras em andamento: {count}"
+    }
+  }
+}
