@@ -76,3 +76,12 @@ numeradas como em `docs/PERGUNTAS.md`. Novas decisões da Fase 3 começam em D-1
 - D-104 Foundry de teste: mundo criado pela rota interna `/create` (action createWorld) e aberto por `/setup` (launchWorld), entrando como "Gamemaster". Plutonium exige lib-wrapper, também copiado.
 - D-105 Erros de console de OUTROS pacotes (ex.: Plutonium) são registrados mas não falham o E2E; erros que mencionam este módulo falham.
 - D-106 Sub-agentes não fazem commit: o coordenador integra, roda tudo e commita após aprovação do revisor.
+
+## Decisões da Fase 3
+- D-110 (F01) Vantagens de nível são cumulativas: o Grande Banco mantém a carta de crédito do nível 2 (`LEVEL_PERKS[id].minLevel`). · "Cada nível exige o anterior"; o PDF não diz que a vantagem se perde.
+- D-111 (F01) Tesoureiro extraordinário (Modron, Dao, Naga, Mímico) usa a renda base de 5% e soma o bônus da criatura (Dao 7%, Naga 6%); o +1% do Vampiro (gerente) soma à taxa de quem ocupa a vaga de tesoureiro. · O extraordinário "substitui o benefício da função" e o PDF dá 5% como renda padrão; mesma lógica de D-27. (Revisor F01: Mímico incluído — sem isso o tesoureiro Mímico renderia 0%, pior que não ter tesoureiro nos níveis 1–2.)
+- D-112 (F01) "Erros nos livros" do Modron não tem efeito mecânico além de ignorar Fraude (`ignoreBookErrors` é só texto). · O PDF não liga "erros nos livros" a nenhuma complicação; tratá-lo como Fiscal seria inventar regra.
+- D-113 (F01) Margem = total − CD. Igualar a CD (margem 0) conta como "supera por menos de 2" (risco médio) e como "não supera por 5 ou mais" (risco alto); "superar por 5 ou mais" = margem ≥ 5. · Leitura coerente: se superar por 1 gera complicação no médio, igualar (pior) também gera.
+- D-114 (F01) A folha do Mímico ("20 po em carne") conta como 20 po na folha. · O valor está em po no PDF; "em carne" é só a forma de pagamento.
+- D-115 (coordenador) "Vaga aberta" = posição da equipe EXIGIDA pelo nível sem ocupante ativo. Funcionário extra (D-22) que sai não abre vaga. Motivo: a tabela de equipe exigida define as vagas.
+- D-116 (coordenador) Bônus de renda de extraordinários (Vampiro +1%, Dao, Naga) e a taxa do tesoureiro valem só para os depósitos da cidade; clientes rendem o valor fixo da tabela (D-49).

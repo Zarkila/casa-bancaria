@@ -93,7 +93,7 @@ em `system.currency` quando o mestre transfere ouro.
 Cada item: testes primeiro → código → testes passando → revisão contra o PDF → commit.
 
 - [x] F00 Infraestrutura: git, package.json, Vitest, module.json, estrutura, CLAUDE.md, script `npm test`
-- [ ] F01 Tabelas do PDF (dados) com teste que confere cada valor
+- [x] F01 Tabelas do PDF (dados) com teste que confere cada valor
 - [ ] F02 Estado do banco, fundação (4.000 po, autorização, 5 descansos), relógio de descansos, fila de obras, ampliações de nível
 - [ ] F03 Equipe: exigências, categorias, folha, contratação/promoção/reposição, vagas abertas e consequências, extraordinários, personalizados
 - [ ] F04 Cofre: materiais × tamanhos, capacidade, CA/PV/resistências, encantamentos (1/2/3), troca de cofre, conteúdo e transferências
