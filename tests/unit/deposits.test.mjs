@@ -498,3 +498,17 @@ describe("perdas e dívida com os depositantes", () => {
     expect(depositBlockers(b).income.map((x) => x.code)).toEqual(["NOT_OPEN"]);
   });
 });
+
+describe("renda dos depósitos × saque do Grande Banco", () => {
+  it("[R-NIV-12] a renda dos depósitos quita primeiro o saque além do saldo (D-21, D-184)", () => {
+    const b = { ...mkBank({ level: 1, city: 2000, rest: 7 }), overdraft: 60 };
+    const r = collectDepositIncome(b);
+    expect(r.amount).toBe(100);
+    expect(r.bank.overdraft).toBe(0);
+    expect(r.bank.funds.founder).toBe(40);
+    const all = collectDepositIncome({ ...b, overdraft: 500 });
+    expect(all.bank.overdraft).toBe(400);
+    expect(all.bank.funds.founder).toBe(0);
+    expect(all.overflow).toBe(0);
+  });
+});

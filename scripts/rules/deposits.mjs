@@ -47,6 +47,7 @@ import { withDefaults } from "./state.mjs";
 import { makeRoom, freeSpace, receive, pay } from "./funds.mjs";
 import { incomeRate, depositsUsableAsCapital } from "./staff.mjs";
 import { isOpen, isCycleBoundary, activeEffects, addEffect } from "./clock.mjs";
+import { applyToOverdraft } from "./perks.mjs";
 
 /** Tipo do efeito "os depósitos não rendem" (Pânico — Corrida ao balcão grave). */
 export const PANIC_EFFECT = "deposits-no-income";
@@ -302,8 +303,11 @@ export function collectDepositIncome(bank, ctx) {
       overflow: 0
     };
   }
-  const r = receive(next, amount, { reason: "Renda dos depósitos da cidade", type: "renda-depositos" }, c);
-  return { bank: r.bank, events: r.events, pending: [], amount, overflow: r.overflow };
+  // D-184: a renda quita primeiro o saque além do saldo do Grande Banco.
+  const o = applyToOverdraft(next, amount, { reason: "Renda dos depósitos da cidade" }, c);
+  if (o.remaining <= 0) return { bank: o.bank, events: o.events, pending: [], amount, overflow: 0 };
+  const r = receive(o.bank, o.remaining, { reason: "Renda dos depósitos da cidade", type: "renda-depositos" }, c);
+  return { bank: r.bank, events: [...o.events, ...r.events], pending: [], amount, overflow: r.overflow };
 }
 
 /**
