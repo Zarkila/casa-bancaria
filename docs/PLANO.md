@@ -97,7 +97,7 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - [x] F02 Estado do banco, fundação (4.000 po, autorização, 5 descansos), relógio de descansos, fila de obras, ampliações de nível
 - [x] F03 Equipe: exigências, categorias, folha, contratação/promoção/reposição, vagas abertas e consequências, extraordinários, personalizados
 - [x] F04 Cofre: materiais × tamanhos, capacidade, CA/PV/resistências, encantamentos (1/2/3), troca de cofre, conteúdo e transferências
-- [ ] F05 Segurança e defesas: catálogo, uma fechadura, guardiões, guardas, limite +10
+- [x] F05 Segurança e defesas: catálogo, uma fechadura, guardiões, guardas, limite +10
 - [ ] F06 Depósitos da cidade e renda: chegada, capacidade, renda por tesoureiro, capital de depósitos (metade), dívida, pânico (14 descansos)
 - [ ] F07 Clientes especiais: limites por nível, renda, todas as particularidades
 - [ ] F08 Negócios: catálogo, disponibilidade, iniciar (capital + folha), teste por descanso, progresso, conclusão/lucro, cortes (Dragonete/Dao), restrições (Modron/Esfinge/Ogro/Gerente Mestre), d6 do Diabrete/Mímico
