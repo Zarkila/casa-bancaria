@@ -157,6 +157,8 @@ concluída (lista em `tests/unit/rastreio-features.json`) não aparecer em nenhu
 | R-COF-24 | Montar/trocar o cofre leva os descansos longos do material (coluna Montagem). | 3 | F04 |
 | R-COF-25 | Gemas e objetos guardados têm nome e valor em po e contam na capacidade. | D-16 | F02 |
 | R-COF-26 | Cofre cheio: depósitos da cidade e de clientes têm prioridade; ouro do fundador excedente vai para a ficha dele, com aviso. | D-18 | F02 |
+| R-COF-27 | Troca para um cofre menor: bloqueada se gemas, objetos e depósitos não couberem; o ouro do fundador que sobrar vai para a ficha ao concluir. | D-141 | F04 |
+| R-COF-28 | Dano ao cofre (assalto narrado): imunidade anula, resistência divide por 2 (para baixo), vulnerabilidade dobra; 0 PV = destruído; conserto restaura PV. | 4, D-143, D-146 | F04 |
 | R-ENC-01 | Limite de encantamentos por tamanho: Arca 1, Armário 2, Câmara 3. | 3 | F01 |
 | R-ENC-02 | Não se pode aplicar mais encantamentos do que o tamanho do cofre aceita. | 3 | F04 |
 | R-ENC-03 | Cada encantamento só pode ser aplicado uma vez. | 3 | F04 |
@@ -176,6 +178,8 @@ concluída (lista em `tests/unit/rastreio-features.json`) não aparecer em nenhu
 | R-ENC-17 | Pele que se Fecha e Mordida do Guardião aparecem na ficha do cofre para a cena. | 3 | F04 |
 | R-ENC-18 | Peso da Montanha e Olho Vigilante somam +1 de Segurança cada. | 3 | F05 |
 | R-ENC-19 | Aplicar encantamento é uma obra com custo e descansos da tabela. | 3 | F04 |
+| R-ENC-20 | O encantamento grátis do arquimago é aplicado na hora, sem custo, ocupa vaga do tamanho e não repete outro encantamento. | D-51, D-140, D-145 | F04 |
+| R-ENC-21 | Trocar de cofre cancela (sem reembolso) os encantamentos em obra; não se inicia encantamento durante a montagem de um cofre novo. | D-142 | F04 |
 | R-DEF-01 | Cada defesa é instalada separadamente e soma seu valor à Segurança do banco. | 3 | F05 |
 | R-DEF-02 | A Segurança do banco tem máximo de +10 (vale para tudo, inclusive o +3 do Mendigo). | 3, D-47 | F05 |
 | R-DEF-03 | Apenas uma fechadura pode ser usada por vez. | 3 | F05 |
