@@ -21,13 +21,14 @@ Atualizado: 2026-12-08
 - F06 depósitos — APROVADO; F12 vantagens de nível — APROVADO (9f7eae3).
 - F10 módulos — APROVADO (8de20fb). Renda dos depósitos quita o saque (D-184).
 
+- F07 clientes — APROVADO (a82c900). F11 assaltos — APROVADO (94740a1). F08 negócios — APROVADO (1cd8ac1).
+
 ## Em andamento
-- F07 clientes (implementador retomado após limite de uso).
-- F08 negócios (implementador).
-- F11 assaltos (implementador).
+- F09 complicações (implementador).
+- F14 integração Foundry: settings/storage/dice/actors/chat/rest-hook (implementador; E2E em tests/e2e/foundry-layer.spec.mjs).
 
 ## Próximo passo
-- F09 complicações (depois de F08) → F13 motor → F14–F16 Foundry/UI/E2E → F17–F18.
+- F13 motor (depois de F09) → F14–F16 Foundry/UI/E2E → F17–F18.
 - Notas para F13 (motor do descanso): processar `advanceRest().completed` NA ORDEM: level→completeLevel (+ syncCityDeposits da F06),
   vault→completeVault, enchantment→completeEnchantment, defense→completeDefense, hire→completeHire, module→(F10).
   Interface: obras "hire" se cancelam com staff.cancelHire (não cancelConstruction).
