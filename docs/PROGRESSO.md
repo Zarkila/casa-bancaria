@@ -17,12 +17,17 @@ Atualizado: 2026-12-08
 - F04 cofre — APROVADO (commit 894c088; D-140..D-147).
 - F03 equipe — APROVADO após correções (commit de8630b; D-130..D-138).
 
+- F05 segurança — APROVADO (c96da5a; D-150..D-156).
+- F06 depósitos — APROVADO; F12 vantagens de nível — APROVADO (9f7eae3).
+- F10 módulos — APROVADO (8de20fb). Renda dos depósitos quita o saque (D-184).
+
 ## Em andamento
-- F05 segurança/defesas: implementado, em revisão.
-- F06 depósitos/renda/capital/dívida: em implementação.
+- F07 clientes (implementador retomado após limite de uso).
+- F08 negócios (implementador).
+- F11 assaltos (implementador).
 
 ## Próximo passo
-- F07 clientes (depois de F06) → F08 negócios → F09 complicações → F10/F11/F12 → F13 motor → F14–F16 Foundry/UI/E2E → F17–F18.
+- F09 complicações (depois de F08) → F13 motor → F14–F16 Foundry/UI/E2E → F17–F18.
 - Notas para F13 (motor do descanso): processar `advanceRest().completed` NA ORDEM: level→completeLevel (+ syncCityDeposits da F06),
   vault→completeVault, enchantment→completeEnchantment, defense→completeDefense, hire→completeHire, module→(F10).
   Interface: obras "hire" se cancelam com staff.cancelHire (não cancelConstruction).
