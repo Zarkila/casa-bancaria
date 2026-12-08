@@ -1,0 +1,1369 @@
+A CASA BANCÁRIA
+
+Regras para fundar, defender e enriquecer um banco
+Suplemento
+Suplemento caseiro
+caseiro para
+para D&D
+D&D 5.5
+5.5
+
+A Casa Bancária
+Moedas paradas num baú não rendem nada. Uma casa bancária
+põe esse ouro para trabalhar: empresta a artesãos, financia caravanas e, com o tempo, socorre os cofres de reis.
+Requisitos
+
+Qualquer personagem pode fundar uma casa bancária se atender a
+estas condições:
+Ter o ouro necessário para a fundação.
+Obter autorização da autoridade local (senhor, conselho ou
+guilda) em um povoado com comércio regular.
+Os prazos são medidos em descansos longos do fundador. Obras e
+negócios avançam mesmo que ele esteja longe, em aventura. Cada
+personagem pode manter apenas uma casa bancária, e aliados podem dividir os custos.
+
+Funcionários
+Equipe exigida
+
+Função
+
+Nível 1
+
+Nível 2
+
+Nível 3
+
+Gerente
+
+1
+
+1
+
+1
+
+Escriba
+
+1
+
+1
+
+3
+
+Avaliador
+
+0
+
+1
+
+1
+
+Tesoureiro
+
+0
+
+0
+
+1
+
+Guarda
+
+1
+
+3
+
+6
+
+Salários
+
+Os salários formam a folha, paga ao iniciar cada negócio. Os valores abaixo são por funcionário.
+Função
+
+Comum
+
+Experiente
+
+Mestre
+
+Como montar o banco
+
+Gerente
+
+15 po
+
+50 po
+
+120 po
+
+Uma casa bancária é montada em peças: o nível (prédio e
+equipe), o cofre, as defesas e os módulos. Apenas o nível e um
+cofre são obrigatórios. As demais peças são compradas quando o
+fundador quiser.
+
+Escriba
+
+5 po
+
+15 po
+
+30 po
+
+Avaliador
+
+10 po
+
+30 po
+
+60 po
+
+Tesoureiro
+
+30 po
+
+60 po
+
+120 po
+
+Guarda
+
+5 po
+
+10 po
+
+25 po
+
+Níveis e equipe
+
+O custo do nível inclui a contratação de uma equipe comum.
+Contratar um funcionário Experiente ou Mestre custa dez vezes o
+salário dele e leva 2 ou 5 descansos longos de procura, respectivamente. Recomenda-se um gerente Experiente no nível 2 e um
+Mestre no nível 3, pois as CDs dos negócios consideram esses bônus. Um gerente Mestre só aceita trabalhar em um banco de nível
+2 ou superior.
+
+Cada nível exige o anterior. O custo inclui terreno, obras, licenças
+e contratações. Durante uma ampliação, o banco continua
+operando.
+Nível
+
+Nome
+
+Custo
+
+Montagem
+
+1
+
+Casa de Câmbio
+
+4.000 po
+
+5 descansos longos
+
+2
+
+Casa Bancária
+
++6.500 po
+
+7 descansos longos
+
+3
+
+Grande Banco
+
++13.000 po
+
+10 descansos longos
+
+Casa de Câmbio. Inclui uma arca de carvalho. O fundador e
+seus aliados podem guardar moedas e gemas no cofre.
+Casa Bancária. Uma vez a cada 7 descansos longos, o
+fundador pode emitir uma carta de crédito de até 1.000 po,
+descontada do próprio saldo.
+Grande Banco. Permite dois negócios diferentes ao mesmo
+tempo. Uma vez a cada 15 descansos longos, o fundador pode
+sacar até 3.000 po além do saldo, quitados com os próximos
+lucros.
+
+Funções
+
+Quando há vários funcionários na mesma função, vale o benefício
+da categoria mais baixa entre eles.
+
+Gerente. Faz os testes de negócio
+Comum: Bônus +4
+Experiente: Bônus +6
+Mestre: Bônus +8
+Escriba. Cuida dos livros e das licenças
+Comum: Sem bônus
+Experiente: Perdas com o Fiscal reduzidas em um quarto
+Mestre: Perdas com o Fiscal reduzidas à metade
+Avaliador. Examina garantias e moedas
+Comum: Sem bônus
+Experiente: Perdas com Calote e Fraude reduzidas em um quarto
+Mestre: Perdas com Calote e Fraude reduzidas à metade
+Tesoureiro. Administra os depósitos
+Comum: Renda de 5%
+Experiente: Renda de 6%
+Mestre: Renda de 7%
+
+A CASA BANCÁRIA
+
+1
+
+Guarda. Protege o prédio e o cofre
+Comum: Segurança +0
+Experiente: Segurança +1
+Mestre: Segurança +2
+
+Escriba
+
+O bônus de Segurança dos guardas conta para o limite de +10.
+Falta de funcionários
+
+Uma vaga fica aberta quando um funcionário morre, é preso ou
+vai embora. Repor um funcionário Comum leva 1 descanso longo
+e custa dez vezes o salário.
+Vaga aberta
+
+Consequência
+
+Gerente
+
+Nenhum teste de negócio, a menos que o fundador
+esteja presente
+
+Escriba
+
+Desvantagem nos testes de negócio
+
+Avaliador
+
+Calote e Fraude são um grau mais graves
+
+Tesoureiro
+
+Os depósitos não rendem nem podem ser usados como
+capital
+
+Guarda
+
+Segurança −1 por vaga
+
+Folha não
+paga
+
+Nenhum negócio novo, e ocorre uma Revolta da equipe
+média
+
+Fantasma do antigo notário
+Contratação e folha: Resolver seu assunto pendente; sem folha
+Vantagem: Ignora complicações leves e médias do Fiscal
+Preço: Não pode sair do prédio
+Avaliador
+
+Funcionários extraordinários
+
+Alguns candidatos podem ser criaturas especiais. Cada um ocupa
+uma vaga, substitui o benefício da função e precisa ser encontrado em aventura ou conjurado a critério do Mestre, outras criaturas encontradas durante sua aventura podem ocupar vagas diferentes, nestes casos, converse com seu mestre para atribuir funções, preços e bônus para casos específicos.
+Gerente
+
+Diabo contratual
+Contratação e folha: Um contrato assinado; 100 po
+Vantagem: Bônus +8
+Preço: Em toda complicação grave, o diabo cobra um favor.
+Recusar encerra o contrato e cancela o negócio
+Esfinge aposentada
+Contratação e folha: Responder a um enigma; 150 po
+Vantagem: Bônus +8 e ignora desvantagem nos testes
+Preço: Recusa negócios desonestos
+Vampiro banqueiro
+Contratação e folha: 2.000 po; 120 po
+Vantagem: Bônus +8 e +1% na renda dos depósitos
+Preço: Os boatos tornam toda Corrida ao balcão um grau mais
+grave
+Modron contador
+Escriba ou tesoureiro
+Contratação e folha: 2.000 po; sem folha
+Vantagem: Ignora Fraude e erros nos livros
+Preço: Segue as regras à risca: o banco não aceita negócios de
+risco alto
+
+2
+
+Diabrete arquivista
+Contratação e folha: 800 po; 30 po
+Vantagem: Perdas com o Fiscal reduzidas à metade
+Preço: Ao iniciar um negócio, role um d6: com 1, ele vendeu um
+segredo do banco, e o primeiro teste tem desvantagem
+
+Dragonete avaliador
+Contratação e folha: 1.500 po; 80 po
+Vantagem: Ignora Fraude e reduz Calote à metade
+Preço: Guarda para si 5% do lucro de cada negócio
+Automato das lentes
+Contratação e folha: 1.000 po; 90 po
+Vantagem: Fraude um grau menos grave e +1 nos testes de
+negócio
+Preço: Apenas a folha elevada
+Bruxa
+Contratação e folha: 500 po; 40 po
+Vantagem: Calote um grau menos grave
+Preço: Cobra um objeto de valor sentimental a cada negócio
+Tesoureiro
+
+Dao contador de gemas
+Contratação e folha: 3.000 po; 100 po
+Vantagem: +2% na renda dos depósitos
+Preço: Retém 10% do lucro de cada negócio
+Naga guardiã
+Contratação e folha: 2.500 po; 90 po
+Vantagem: +1% na renda dos depósitos e Segurança +1
+Preço: Só protege dinheiro de origem limpa
+Mímico domesticado
+Contratação e folha: 1.200 po; 20 po em carne
+Vantagem: Um quarto do conteúdo do cofre fica a salvo de
+ladrões
+Preço: Ao iniciar um negócio, role um d6: com 1, ele morde um
+cliente, e ocorre uma Corrida ao balcão leve
+Guarda
+
+Esqueletos vigias
+Contratação e folha: 100 po cada; sem folha
+Vantagem: Segurança +1, sem descanso nem suborno
+Preço: Se descobertos, ocorre uma Corrida ao balcão média
+Ogro porteiro
+Contratação e folha: 3.000 po; 100 po
+Vantagem: Segurança +3; conta como um único guarda
+Preço: Exige o nível 3 e um portão à sua altura
+
+A CASA BANCÁRIA
+
+Gárgulas de fachada
+Contratação e folha: 1.500 po; sem folha
+Vantagem: Segurança +2; nunca dormem
+Preço: Não perseguem ladrões fora do prédio
+
+Encantamentos de cofre
+
+Encantamentos reforçam o material do cofre. Uma arca aceita 1
+encantamento, um armário aceita 2 e uma câmara aceita 3. Cada
+um só pode ser aplicado uma vez, e todos se perdem se o cofre for
+trocado. O bônus de Segurança conta para o limite de +10.
+
+Cofres
+
+O cofre combina um material e um tamanho. Trocar de cofre
+exige pagar o preço integral do novo.
+Material
+
+CA
+
+Segurança
+
+Montagem
+
+Carvalho reforçado
+
+15
+
++0
+
+1 descanso longo
+
+Pedra
+
+17
+
++1
+
+2 descansos longos
+
+Ferro
+
+19
+
++2
+
+3 descansos longos
+
+Mithral
+
+21
+
++3
+
+4 descansos longos
+
+Adamantina
+
+23
+
++4
+
+5 descansos longos
+
+Descansos
+longos
+
+Efeito
+
+800
+po
+
+2
+
+CA +2
+
+Veios de Ferro
+Vivo
+
+1.000
+po
+
+3
+
+PV +50%
+
+Selo das Cinzas
+
+700
+po
+
+2
+
+Imunidade a Ígneo,
+anulando a vulnerabilidade
+
+Runa do Silêncio
+Pétreo
+
+700
+po
+
+2
+
+Imunidade a Trovejante,
+anulando a vulnerabilidade
+
+Pele que se Fecha
+
+1.500
+po
+
+3
+
+O cofre recupera 10 PV no
+início de cada rodada,
+enquanto tiver ao menos 1
+PV
+
+Mordida do
+Guardião
+
+1.800
+po
+
+3
+
+Quem falha ao arrombar a
+fechadura sofre 4d8 de dano
+Energético
+
+Peso da
+Montanha
+
+1.200
+po
+
+3
+
+O cofre não pode ser
+movido nem teleportado;
+Segurança +1
+
+Olho Vigilante
+
+2.000
+po
+
+4
+
+O fundador vê o invasor;
+Segurança +1
+
+Encantamento
+
+Custo
+
+Têmpera Anã
+
+Pontos de vida e custo por tamanho
+
+Arca
+até 2.000 po
+
+Armário
+até 20.000 po
+
+Câmara
+sem limite
+
+Carvalho
+reforçado
+
+18 PV, inclusa
+
+27 PV, 200 po
+
+45 PV, 600 po
+
+Pedra
+
+27 PV, 300 po
+
+45 PV, 700 po
+
+80 PV, 1.500 po
+
+Ferro
+
+36 PV, 600 po
+
+60 PV, 1.400 po 110 PV, 3.000
+po
+
+Mithral
+
+45 PV, 1.500
+po
+
+75 PV, 3.500 po 140 PV, 7.000
+po
+
+Adamantina
+
+60 PV, 3.000
+po
+
+100 PV, 7.000
+po
+
+Material
+
+180 PV, 14.000
+po
+
+Defesas
+
+Cada defesa é instalada separadamente e soma seu valor à Segurança do banco, até o máximo de +10. Apenas uma fechadura
+pode ser usada por vez. As CDs valem quando os personagens jogam a cena do assalto, como defensores ou invasores.
+
+Todos os cofres são imunes a dano Venenoso e Psíquico.
+Material
+
+Resistências, imunidades e fraquezas
+
+Carvalho
+reforçado
+
+Vulnerável a Ígneo
+
+Pedra
+
+Resistente a Perfurante e Ígneo; vulnerável a
+Trovejante
+
+Ferro
+
+Resistente a Perfurante, Cortante e Ígneo
+
+Mithral
+
+Resistente a Concussão, Perfurante, Cortante e
+Energético
+
+Adamantina
+
+Resistente a Concussão, Perfurante, Cortante, Ígneo e
+Gélido; acertos críticos contra o cofre se tornam
+acertos normais
+
+Fechadura
+
+Fechadura de ferro
+Nível 1 · 100 po · 1 desc. longo(s) · Segurança +1
+CD 15 para arrombar
+Fechadura anã
+Nível 2 · 600 po · 2 desc. longo(s) · Segurança +2
+CD 20 para arrombar
+Selo de Arcane Lock
+Nível 2 · 1.000 po · 2 desc. longo(s) · Segurança +3
+CD 25 para arrombar
+Alarme
+
+Sinos e fios
+Nível 1 · 150 po · 1 desc. longo(s) · Segurança +1
+CD 13 de Percepção para notar
+Gansos de vigia
+Nível 1 · 200 po · 1 desc. longo(s) · Segurança +1
+Percepção Passiva 15
+Círculo de Alarm
+Nível 2 · 800 po · 2 desc. longo(s) · Segurança +1
+Avisa o gerente e o fundador
+
+A CASA BANCÁRIA
+
+3
+
+Proteção arcana
+
+Depósitos
+
+Glyph of Warding
+Nível 2 · 1.200 po · 3 desc. longo(s) · Segurança +2
+5d8 de dano, salvaguarda de Destreza CD 15
+
+Os moradores confiam suas economias ao banco. Esses são os depósitos da cidade: eles acontecem automaticamente, sem teste,
+custo ou ação do fundador. O dinheiro fica no cofre, junto com o
+do fundador, mas pertence aos moradores.
+
+Piso do Silêncio Quebrado
+Nível 2 · 1.500 po · 3 desc. longo(s) · Segurança +1
+Anula silêncio e invisibilidade no corredor do cofre
+Selo de Ancoragem
+Nível 3 · 3.000 po · 4 desc. longo(s) · Segurança +2
+Impede teleporte para dentro do cofre e a partir do interior dele
+
+Nível
+
+Depósitos da cidade
+
+Renda a cada 7 descansos longos
+
+1
+
+2.000 po
+
+100 po
+
+2
+
+10.000 po
+
+500 po
+
+3
+
+40.000 po
+
+2.000 po
+
+Quando chegam. Assim que a montagem do nível 1 termina, o
+valor da tabela é depositado no cofre. Ao concluir uma ampliação,
+o total sobe para o valor do novo nível (os valores não se somam).
+Os depósitos não podem exceder a capacidade do cofre; o excedente só é aceito quando houver um cofre maior.
+
+Guardião
+
+Mastins de guarda
+Nível 1 · 300 po · 1 desc. longo(s) · Segurança +1
+2 mastins
+Guarda veterano
+Nível 2 · 900 po · 2 desc. longo(s) · Segurança +2
+2 veteranos
+
+Renda. Ao fim de cada 7 descansos longos, contados a partir da
+abertura do banco, o fundador recebe 5% dos depósitos guardados
+no cofre, ou mais com um tesoureiro melhor. A tabela mostra a
+renda com o cofre cheio e um tesoureiro comum. A renda pertence ao fundador e pode ser gasta livremente.
+
+Armadura animada
+Nível 3 · 2.500 po · 3 desc. longo(s) · Segurança +2
+2 armaduras animadas
+A coluna Montagem indica descansos longos. Os guardiões desta
+tabela são defesas extras: não ocupam vagas da equipe e têm o sustento incluído no custo.
+Assaltos
+
+Um assalto é resolvido com 1d20 + Segurança contra a CD do nível do banco: 13, 15 ou 17. Em um sucesso, os ladrões fogem de
+mãos vazias. Em uma falha, levam 10% do conteúdo do cofre. Em
+uma falha por 5 ou mais, levam 25%.
+Além das complicações, role um d6 a cada 7 descansos longos. Em
+um resultado 1, o banco sofre um assalto. No nível 3, a fortuna
+guardada atrai mais atenção, e o assalto ocorre em um resultado 1
+ou 2.
+Assaltos narrados
+
+O Mestre pode transformar qualquer assalto em uma cena, ou
+criar um como parte da aventura. Nesse caso, não se rola a Segurança: cada defesa instalada age como um obstáculo, nesta ordem.
+1. Aproximação. Os alarmes determinam se os invasores são
+notados e quanto tempo os defensores têm para reagir.
+2. Interior. Os guardiões e as proteções arcanas enfrentam ou
+atrasam o bando.
+3. Porta do cofre. A fechadura precisa ser arrombada contra a
+CD indicada. Cada tentativa consome 1 minuto.
+
+Capital dos depósitos. Ao iniciar um negócio, o fundador pode
+usar até metade dos depósitos como capital, no lugar do próprio
+ouro, somando todos os negócios em andamento. O valor usado
+deixa o cofre até o fim do negócio, sem render nem ficar exposto
+a assaltos. A folha ainda é paga pelo fundador, e o dinheiro dos
+depositantes não pode ser gasto com mais nada.
+Perdas. O ouro dos depositantes que for roubado ou perdido em
+um negócio deve ser reposto pelo fundador ou recuperado. Em
+um assalto, o ouro do fundador e o dos depositantes são perdidos
+na mesma proporção. Enquanto a dívida existir, o banco não recebe a renda dos depósitos nem pode usá-los como capital. Quitada a dívida, tudo volta ao normal no próximo pagamento.
+Clientes especiais
+
+De tempos em tempos, o Mestre pode apresentar um cliente especial, como oportunidade ou gancho de aventura. O fundador decide se o aceita. O banco mantém no máximo 1 cliente especial no
+nível 1, 2 no nível 2 e 3 no nível 3. Um banco pode receber clientes de níveis inferiores.
+O valor do cliente se soma aos depósitos da cidade e precisa caber
+no cofre. A renda é paga a cada 7 descansos longos. Salvo indicação contrária, valem as mesmas regras dos demais depósitos, inclusive o uso de até metade como capital e a obrigação de repor
+perdas.
+
+4. Cofre. Sem abrir a fechadura, resta destruir o cofre, usando
+sua CA, seus PV e suas resistências. O barulho alerta qualquer
+um nas proximidades.
+5. Fuga. O ouro roubado pode ser perseguido e recuperado, no
+mesmo dia ou em uma aventura posterior.
+A quantia levada em uma cena depende do que os invasores conseguirem carregar.
+
+4
+
+A CASA BANCÁRIA
+
+serem iniciados. Um contrato também pode surgir como recompensa ou gancho de aventura.
+
+Clientes de nível 1
+
+Cliente
+
+Depósito Renda Particularidade
+
+Fundos do
+templo
+
+500 po
+
+15 po
+
+Uma Corrida ao balcão grave se
+torna média
+
+Baú do
+aventureiro
+
+800 po
+
+50 po
+
+O dono pode sacar tudo sem aviso
+
+Dote de uma
+noiva
+
+600 po
+
+Caixa dos
+pescadores
+
+400 po
+
+Moedas do
+mendigo
+
+300 po
+
+40 po
+
+20 po
+10 po
+
+Negócios de nível 1
+
+Negócio
+
+Risco
+
+Capital
+
+CD Prog. Lucro
+
+Penhores
+
+Baixo
+
+300 po
+
+10
+
+2
+
+200 po
+
+Baixo
+
+400 po
+
+11
+
+2
+
+230 po
+
+Médio 500 po
+
+12
+
+2
+
+450 po
+
+Não pode ser usado como capital, e
+precisa ser devolvido na data do
+casamento
+
+Inteligência (Investigação)
+
+A cada negócio, um favor da doca
+concede +2 em um teste
+
+Empréstimo a artesãos
+
+O mendigo sabe de tudo: uma vez,
+ele avisa de um assalto, e a
+Segurança recebe +3
+
+Reforma de uma taverna
+
+Médio 700 po
+
+13
+
+3
+
+780 po
+
+Aposta em um garimpeiro
+
+Alto
+
+15
+
+3
+
+2.900 po
+
+1.000 po 16
+
+3
+
+3.600 po
+
+Guarda de colheitas
+Sabedoria (Sobrevivência)
+Sabedoria (Intuição)
+Carisma (Persuasão)
+
+800 po
+
+Sabedoria (Sobrevivência)
+Clientes de nível 2
+
+Cliente
+
+Depósito Renda Particularidade
+
+Tesouro da
+guilda
+
+5.000 po
+
+Herança a
+prazo
+
+5.000 po
+
+Relíquia sob
+custódia
+
+Um item
+
+Ouro sem
+nome
+
+5.000 po
+
+Companhia de 2.000 po
+bardos
+
+Mercadoria sem procedência Alto
+Carisma (Enganação)
+
+200 po Uma vez a cada 15 descansos
+longos, a guilda concede vantagem
+em um teste
+
+Negócios de nível 2
+
+250 po Pode ser usada inteira como
+capital
+
+Negócio
+
+Risco
+
+Capital
+
+Câmbio de moedas
+
+Baixo
+
+1.000 po 12
+
+2
+
+600 po
+
+Baixo
+
+1.500 po 13
+
+3
+
+1.000 po
+
+500 po Complicações com o Fiscal ficam
+um grau mais graves, e o dono é
+perigoso
+
+Financiamento de caravana Médio 2.000 po 15
+
+3
+
+2.300 po
+
+Concessão de uma mina
+
+Médio 2.500 po 16
+
+3
+
+2.900 po
+
+100 po As canções anulam uma Corrida
+ao balcão a cada 15 descansos
+longos
+
+Inteligência (Investigação)
+
+Alto
+
+3.000 po 17
+
+4
+
+11.900 po
+
+Resgate de um nobre cativo Alto
+
+4.000 po 18
+
+4
+
+15.500 po
+
+150 po
+
+Assaltos aleatórios ocorrem
+também em um resultado a mais
+no d6
+
+Clientes de nível 3
+
+Inteligência (Investigação)
+
+Crédito a guildas
+Carisma (Persuasão)
+Sabedoria (Intuição)
+
+Expedição a ruínas
+Inteligência (História)
+Carisma (Persuasão)
+
+Cliente
+
+Depósito Renda
+
+Particularidade
+
+Reserva real
+
+40.000
+po
+
+2.400
+po
+
+Perdê-la é crime contra a
+Coroa
+
+Hoard de um
+dragão
+
+30.000
+po
+
+2.100
+po
+
+Não pode ser usado como
+capital, e o dragão cobra cada
+moeda perdida em dobro
+
+Cofre de um
+arquimago
+
+15.000 po 750 po
+
+O arquimago concede um
+encantamento de cofre gratuito
+enquanto for cliente
+
+Tesouro de um
+reino exilado
+
+25.000
+po
+
+1.750
+po
+
+Os usurpadores enviam
+agentes: assaltos têm a CD
+aumentada em 2
+
+Contas de um
+senhor dos Nove
+Infernos
+
+20.000
+po
+
+2.000
+po
+
+Qualquer perda é cobrada em
+favores, a critério do Mestre
+
+Negócios de nível 3
+
+Negócio
+
+Risco
+
+Capital
+
+CD Prog. Lucro
+
+Hipotecas de terras
+
+Baixo
+
+4.000 po
+
+14
+
+3
+
+2.600 po
+
+Títulos da cidade
+
+Baixo
+
+5.000 po
+
+15
+
+3
+
+2.800 po
+
+Frota mercante
+
+Médio 6.000 po
+
+17
+
+4
+
+7.800 po
+
+Médio 8.000 po
+
+18
+
+4
+
+9.600 po
+
+Alto
+
+10.000 po 20
+
+5
+
+44.700 po
+
+Alto
+
+15.000 po 21
+
+6
+
+69.000 po
+
+Inteligência (Investigação)
+Inteligência (História)
+Inteligência (Investigação)
+
+Fundação de uma colônia
+Sabedoria (Sobrevivência)
+
+Companhia de
+mercenários
+Carisma (Intimidação)
+
+Empréstimo à Coroa
+Carisma (Persuasão)
+
+Negócios
+
+O fundador escolhe um negócio, paga o capital e a folha, e acumula pontos de progresso até concluí-lo. Quanto maior o risco,
+maior a CD, o lucro e a gravidade das complicações.
+Disponibilidade. Nem todo negócio está disponível a qualquer
+momento: a Coroa não precisa de empréstimos o tempo todo, e
+nem sempre há uma frota à procura de sócios. O Mestre decide
+quais contratos estão em oferta, e os mais complexos, em especial
+os de risco alto e os de nível 3, podem exigir a aprovação dele para
+
+CD Prog. Lucro
+
+Conduzindo um negócio
+
+Ao fim de cada descanso longo, faça um teste para cada negócio.
+O gerente usa o próprio bônus, e um fundador presente pode testar em seu lugar. Igualar ou superar a CD concede 1 ponto de progresso; superar por 5 ou mais concede 2. Ao completar o progresso, o capital retorna ao cofre com o lucro.
+
+A CASA BANCÁRIA
+
+5
+
+Complicações
+
+Módulos
+
+As complicações são parte da rotina de um banco. O risco do negócio define quando ocorrem e até que gravidade podem chegar.
+
+Os módulos existem para lidar com complicações. São independentes, exigem apenas o nível indicado e são instalados uma única
+vez. Salvo indicação contrária, cada um pode ser usado uma vez a
+cada 7 descansos longos.
+
+Risco
+
+Ocorre uma complicação quando o
+teste
+
+Gravidade
+máxima
+
+Baixo
+
+falha
+
+Leve
+
+Módulo
+
+Contra
+
+Nível Custo
+
+Mont.
+
+Médio falha ou supera a CD por menos de 2
+
+Média
+
+Cobradores de Dívidas
+
+Calote
+
+1
+
+600 po
+
+2
+
+Alto
+
+Grave
+
+Mural dos Procurados
+
+Assalto
+
+1
+
+500 po
+
+1
+
+Salão dos Funcionários
+
+Revolta
+
+1
+
+750 po
+
+2
+
+Corvos Mensageiros
+
+Qualquer
+
+1
+
+500 po
+
+2
+
+Contador Juramentado
+
+Fiscal
+
+2
+
+1.200 po 3
+
+Arauto da Praça
+
+Corrida
+
+2
+
+1.000 po 2
+
+Balança da Verdade
+
+Fraude
+
+2
+
+2.000
+po
+
+Fundo da Guilda
+
+Qualquer
+
+2
+
+2.500 po 3
+
+1. Calote
+Leve: Atraso: perde-se 3%
+Média: O devedor renegocia: perde-se 10%
+Grave: O devedor some: perde-se 50%, e o negócio não gera
+lucro
+
+Selo Dracônico
+
+Calote e
+Fiscal
+
+3
+
+3.500 po 4
+
+Assalto
+
+3
+
+4.000
+po
+
+2. Assalto
+Leve: Um batedor ronda o banco: perde-se 1 ponto de progresso
+Média: Resolva um assalto
+Grave: Um bando organizado ataca: resolva um grande assalto
+
+A coluna Montagem indica descansos longos.
+
+não supera a CD por 5 ou mais
+
+Role um d6. A complicação é leve se o teste igualou ou superou a
+CD, média se falhou por 4 ou menos e grave se falhou por 5 ou
+mais, sempre respeitando a gravidade máxima do risco. Um teste
+bem-sucedido ainda concede seu progresso. As perdas em porcentagem se referem ao capital do negócio e são pagas pelo fundador
+ou descontadas na conclusão. A soma das perdas de um negócio
+nunca ultrapassa o capital investido nele.
+
+3. Fiscal
+Leve: Taxas de 3%
+Média: Multa de 8%
+Grave: Multa de 20%, e o negócio perde todo o progresso
+4. Corrida ao balcão
+Leve: Boatos custam 3%
+Média: Perde-se 6%, e o próximo teste tem desvantagem
+Grave: Pânico: perde-se 15%, e os depósitos não rendem pelos
+próximos 14 descansos longos
+5. Revolta da equipe
+Leve: Pague uma folha extra ou perca 1 ponto de progresso
+Média: Operação tartaruga: perde-se 5%, e não há teste no
+próximo descanso longo
+Grave: Greve: perde-se 10%, e não há teste nos próximos 3
+descansos longos
+6. Fraude
+Leve: Moedas falsas: perde-se o valor de uma folha
+Média: Um funcionário desvia fundos: perde-se 10%
+Grave: Golpe elaborado: perde-se 25%, e o gerente se torna
+suspeito
+
+6
+
+Item: Pena de uma esfinge
+
+Item: Escama de um dragão
+adulto
+
+Abóbada Entre Planos
+Item: Bag of Holding
+
+3
+
+5
+
+Cobradores de Dívidas. Reduza a gravidade de um Calote
+em um grau; um Calote leve é ignorado. Não afeta um Calote
+grave.
+Mural dos Procurados. Role novamente um teste de assalto
+ou ignore um Assalto leve.
+Salão dos Funcionários. Ignore uma Revolta da equipe.
+Corvos Mensageiros. O fundador pode testar à distância,
+com o próprio bônus. Sem limite de usos.
+Contador Juramentado. Ignore um Fiscal da Coroa.
+Arauto da Praça. Ignore uma Corrida ao balcão.
+Balança da Verdade. Ignore uma Fraude.
+Fundo da Guilda. Uma vez a cada 15 descansos longos,
+reduza à metade a perda em ouro de qualquer complicação.
+Selo Dracônico. Poucos ousam enganar quem o ostenta.
+Ignore um Calote ou um Fiscal da Coroa.
+Abóbada Entre Planos. A Bag of Holding é consumida.
+Metade do conteúdo do cofre fica guardada fora do plano:
+assaltos calculam suas perdas apenas sobre o restante. Sem
+limite de usos.
+
+A CASA BANCÁRIA
+
+
