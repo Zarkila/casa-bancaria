@@ -1,0 +1,498 @@
+import { describe, it, expect } from "vitest";
+import {
+  RANDOM_ASSAULT_COOLDOWN, assaultDc, assaultFaces, assaultProtection, assaultPrompt, randomAssaultCheck,
+  resolveAssault, applyAssaultReroll, acceptAssaultResult, takeVaultItems, narratedAssaultSheet,
+  applyNarratedTheft, recoverStolen, skeletonsDiscovered
+} from "../../scripts/rules/assault.mjs";
+import { blankBank } from "../../scripts/rules/state.mjs";
+import { computeSecurity } from "../../scripts/rules/security.mjs";
+import { vaultContents } from "../../scripts/rules/funds.mjs";
+import { depositDebt } from "../../scripts/rules/deposits.mjs";
+import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
+import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
+import { scriptedRoller } from "./helpers.mjs";
+
+function code(fn) {
+  try { fn(); } catch (e) { return e.code; }
+  return null;
+}
+async function acode(p) {
+  try { await p; } catch (e) { return e.code; }
+  return null;
+}
+
+let seq = 0;
+function st(role, tier = "comum", extra = {}) {
+  seq++;
+  return {
+    id: extra.id ?? `${role}-${seq}`, role, tier, extraordinaryId: null,
+    name: `${role} ${tier}`, status: "ativo", readyAtRest: null, suspect: false, count: 1, ...extra
+  };
+}
+const xo = (role, extraordinaryId, extra = {}) => st(role, null, { extraordinaryId, name: "", ...extra });
+const cl = (id, clientId, amount, extra = {}) => {
+  const def = defaultCatalog().clients[clientId];
+  return { id, clientId, name: def.name, amount, item: null, flags: { warningUsed: false }, ...extra };
+};
+
+/** Banco aberto no nível dado, com a equipe exigida comum e cofre câmara. */
+function mkBank({
+  level = 1, founder = 1000, city = 2000, clients = [], staff = [], modules = [], defenses = [], items = [],
+  rest = 0, opened = 0, businesses = []
+} = {}) {
+  const b = blankBank();
+  Object.assign(b, { id: "b", name: "Banco", founderActorId: "a", authorized: true, level });
+  b.clock = { rest, openedAtRest: opened };
+  b.vault = { ...b.vault, size: "camara" };
+  b.funds = { founder, items };
+  b.deposits = { city, debt: 0 };
+  b.clients = clients;
+  b.modules = modules;
+  b.defenses = defenses;
+  b.businesses = businesses;
+  const req = defaultCatalog().levels[level]?.requiredStaff ?? {};
+  for (const [role, n] of Object.entries(req)) for (let i = 0; i < n; i++) b.staff.push(st(role, "comum", { id: `${role}-${i + 1}` }));
+  b.staff.push(...staff);
+  return b;
+}
+const sec = (bank, opts) => computeSecurity(bank, undefined, opts).total;
+/** d20 que dá total = CD + margem. */
+const d20For = (bank, margin, opts) => assaultDc(bank).dc + margin - sec(bank, opts);
+const ctxWith = (values) => ({ roller: scriptedRoller(values) });
+
+describe("CD e d6 do assalto", () => {
+  it("[R-ASS-01] [R-ASS-02] CD do nível: 13, 15, 17", () => {
+    expect(assaultDc(mkBank({ level: 1 })).dc).toBe(13);
+    expect(assaultDc(mkBank({ level: 2 })).dc).toBe(15);
+    expect(assaultDc(mkBank({ level: 3 }))).toEqual({ dc: 17, base: 17, bonus: 0 });
+  });
+
+  it("[R-CLI-36] Tesouro de um reino exilado: CD dos assaltos +2", () => {
+    const b = mkBank({ level: 3, clients: [cl("x", "tesouro-de-um-reino-exilado", 25000)] });
+    expect(assaultDc(b)).toEqual({ dc: 19, base: 17, bonus: 2 });
+  });
+
+  it("[R-ASS-01] sem banco aberto não há assalto (NOT_OPEN)", () => {
+    const b = mkBank({ level: 0 });
+    b.clock.openedAtRest = null;
+    expect(code(() => assaultDc(b))).toBe("NOT_OPEN");
+    const c = mkBank({ level: 1 });
+    c.clock.openedAtRest = null;
+    expect(code(() => assaultFaces(c))).toBe("NOT_OPEN");
+  });
+
+  it("[R-ASS-07] [R-ASS-08] faces: [1] nos níveis 1–2, [1, 2] no nível 3", () => {
+    expect(assaultFaces(mkBank({ level: 1 }))).toEqual([1]);
+    expect(assaultFaces(mkBank({ level: 2 }))).toEqual([1]);
+    expect(assaultFaces(mkBank({ level: 3 }))).toEqual([1, 2]);
+  });
+
+  it("[R-CLI-30] Relíquia sob custódia: um resultado a mais no d6", () => {
+    const relic = cl("r", "reliquia-sob-custodia", 0, { item: { name: "Cálice" } });
+    expect(assaultFaces(mkBank({ level: 2, clients: [relic] }))).toEqual([1, 2]);
+    expect(assaultFaces(mkBank({ level: 3, clients: [relic] }))).toEqual([1, 2, 3]);
+  });
+
+  it("[R-CLI-30] faces nunca passam de 6 (clientes personalizados em excesso)", () => {
+    const custom = { ...defaultCatalog(), clients: { ...defaultCatalog().clients } };
+    const b = mkBank({ level: 3 });
+    for (let i = 0; i < 6; i++) b.clients.push({ id: `r${i}`, clientId: "x", name: "R", amount: 0, effects: { extraAssaultFace: true } });
+    expect(assaultFaces(b, { catalog: custom })).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("assalto aleatório (d6 a cada 7 descansos)", () => {
+  it("[R-ASS-07] fora do fim de ciclo não rola nada", async () => {
+    const ctx = ctxWith([]);
+    for (const rest of [0, 3, 6, 8]) {
+      const r = await randomAssaultCheck(mkBank({ rest }), ctx);
+      expect(r).toMatchObject({ events: [], pending: [], d6: null, assault: false });
+    }
+    const closed = mkBank({ rest: 7 });
+    closed.clock.openedAtRest = null;
+    expect((await randomAssaultCheck(closed, ctx)).d6).toBeNull();
+    expect(ctx.roller.calls).toEqual([]);
+  });
+
+  it("[R-ASS-07] no fim do ciclo (desde a abertura) rola 1d6; com 1 há assalto e pendência", async () => {
+    const b = mkBank({ rest: 9, opened: 2 });
+    const ctx = ctxWith([1]);
+    const r = await randomAssaultCheck(b, ctx);
+    expect(ctx.roller.calls).toEqual(["1d6"]);
+    expect(r.assault).toBe(true);
+    expect(r.d6).toBe(1);
+    expect(r.bank.cooldowns[RANDOM_ASSAULT_COOLDOWN]).toBe(9);
+    expect(r.events[0]).toMatchObject({ type: "random-assault-check", faces: [1], assault: true });
+    expect(r.pending[0]).toMatchObject({ kind: "resolve-assault", context: { great: false, source: "random", beggarEntryId: null } });
+    expect(r.pending[0].options.map((o) => o.id)).toEqual(["roll", "narrate"]);
+    expect(b.cooldowns[RANDOM_ASSAULT_COOLDOWN]).toBeUndefined();
+  });
+
+  it("[R-ASS-07] com 2 no nível 1 não há assalto; não rola duas vezes no mesmo descanso", async () => {
+    const r = await randomAssaultCheck(mkBank({ rest: 14 }), ctxWith([2]));
+    expect(r.assault).toBe(false);
+    expect(r.pending).toEqual([]);
+    expect(r.events[0].text).toMatch(/Nenhum assalto/);
+    const again = await randomAssaultCheck(r.bank, ctxWith([]));
+    expect(again.d6).toBeNull();
+  });
+
+  it("[R-ASS-08] no nível 3, 2 também causa assalto", async () => {
+    const r = await randomAssaultCheck(mkBank({ level: 3, rest: 7 }), ctxWith([2]));
+    expect(r.assault).toBe(true);
+  });
+
+  it("[R-CLI-30] com a Relíquia, 2 causa assalto no nível 2", async () => {
+    const relic = cl("r", "reliquia-sob-custodia", 0, { item: { name: "Cálice" } });
+    const r = await randomAssaultCheck(mkBank({ level: 2, rest: 7, clients: [relic] }), ctxWith([2]));
+    expect(r.assault).toBe(true);
+  });
+
+  it("[R-ASS-13] [R-CLI-27] a pendência oferece cena narrada e o aviso do mendigo quando disponível", () => {
+    const b = mkBank({ clients: [cl("m", "moedas-do-mendigo", 300)] });
+    const p = assaultPrompt(b, { great: true, source: "complication" });
+    expect(p.options.map((o) => o.id)).toEqual(["roll", "roll-beggar", "narrate"]);
+    expect(p.context).toEqual({ great: true, source: "complication", beggarEntryId: "m" });
+    expect(p.prompt).toMatch(/grande assalto \(complicação de negócio\)/);
+    expect(assaultPrompt(b, {}).prompt).toMatch(/um assalto \(assalto aleatório\)/);
+    expect(assaultPrompt(b, { source: "outra" }).prompt).toMatch(/\(outra\)/);
+    b.clients[0].flags.warningUsed = true;
+    expect(assaultPrompt(b).options.map((o) => o.id)).toEqual(["roll", "narrate"]);
+  });
+});
+
+describe("resolução do assalto", () => {
+  it("[R-ASS-01] [R-ASS-03] sucesso (total ≥ CD): os ladrões fogem de mãos vazias", async () => {
+    const b = mkBank();
+    const ctx = ctxWith([d20For(b, 0)]);
+    const r = await resolveAssault(b, {}, ctx);
+    expect(ctx.roller.calls).toEqual(["1d20"]);
+    expect(r.roll).toMatchObject({ success: true, margin: 0, dc: 13, security: sec(b) });
+    expect(r.losses).toBeNull();
+    expect(vaultContents(r.bank)).toEqual(vaultContents(b));
+    expect(r.events.map((e) => e.type)).toEqual(["assault-roll", "assault-repelled"]);
+    expect(r.events[0].text).toMatch(/Sucesso/);
+  });
+
+  it("[R-ASS-04] [R-ASS-11] falha: 10% do cofre, fundador e depositantes na mesma proporção", async () => {
+    const b = mkBank({ founder: 1000, city: 2000 });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -4)]));
+    expect(r.roll).toMatchObject({ success: false, failBy: false, lossPct: 0.1 });
+    expect(r.losses).toMatchObject({ founder: 100, city: 200, items: 0, total: 300, fraction: 0.1 });
+    expect(r.bank.funds.founder).toBe(900);
+    expect(r.bank.deposits.city).toBe(1800);
+    expect(depositDebt(r.bank).city).toBe(200);
+    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "assalto", amount: -100, source: "vault" });
+    expect(r.events.map((e) => e.type)).toEqual(["assault-roll", "assault-losses", "founder-loss", "depositor-loss"]);
+    expect(r.events[1].text).toMatch(/fundador 100 po; depósitos da cidade 200 po/);
+    expect(r.pending).toEqual([]);
+  });
+
+  it("[R-ASS-05] falha por 5 ou mais: 25%", async () => {
+    const b = mkBank({ founder: 1000, city: 2000 });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -5)]));
+    expect(r.roll).toMatchObject({ failBy: true, lossPct: 0.25 });
+    expect(r.losses).toMatchObject({ founder: 250, city: 500 });
+    expect(r.events[0].text).toMatch(/Falha por 5 ou mais/);
+  });
+
+  it("[R-ASS-10] [R-COM-20] grande assalto: 20% na falha e 50% na falha por 5+", async () => {
+    const b = mkBank({ founder: 1000, city: 2000 });
+    const r1 = await resolveAssault(b, { great: true, source: "complication" }, ctxWith([d20For(b, -1)]));
+    expect(r1.losses).toMatchObject({ founder: 200, city: 400 });
+    expect(r1.events[0].text).toMatch(/^Grande assalto/);
+    const r2 = await resolveAssault(b, { great: true, source: "complication" }, ctxWith([d20For(b, -7)]));
+    expect(r2.losses).toMatchObject({ founder: 500, city: 1000 });
+    expect(r2.events[2].reason).toBe("Grande assalto");
+  });
+
+  it("[R-COM-19] assalto médio de complicação: resolve um assalto comum", async () => {
+    const b = mkBank({ founder: 1000, city: 0 });
+    const r = await resolveAssault(b, { source: "complication" }, ctxWith([d20For(b, -1)]));
+    expect(r.events[0]).toMatchObject({ source: "complication", great: false });
+    expect(r.losses).toMatchObject({ founder: 100, city: 0 });
+    expect(r.events.map((e) => e.type)).not.toContain("depositor-loss");
+  });
+
+  it("[R-ASS-11] clientes perdem na mesma proporção; dragão cobra em dobro; Nove Infernos em favores", async () => {
+    const b = mkBank({
+      level: 3, founder: 1001, city: 0,
+      clients: [cl("d", "hoard-de-um-dragao", 1000), cl("n", "contas-de-um-senhor-dos-nove-infernos", 2000), cl("r", "reliquia-sob-custodia", 0)]
+    });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.losses.clients).toEqual({ d: 100, n: 200, r: 0 });
+    expect(r.losses.founder).toBe(100);
+    expect(r.bank.clients.map((x) => x.amount)).toEqual([900, 1800, 0]);
+    expect(depositDebt(r.bank).clients).toEqual({ d: 200 });
+    expect(r.pending.map((p) => p.kind)).toEqual(["client-favor"]);
+    expect(r.events.map((e) => e.type)).toContain("client-loss-multiplied");
+    expect(r.events[1].text).toMatch(/Hoard de um dragão 100 po/);
+    const old = mkBank({ founder: 100, city: 0, clients: [{ id: "z", clientId: "moedas-do-mendigo", name: "Z" }] });
+    expect((await resolveAssault(old, {}, ctxWith([d20For(old, -1)]))).losses.clients).toEqual({ z: 0 });
+  });
+
+  it("[R-ASS-12] o capital emprestado a um negócio não fica exposto", async () => {
+    const b = mkBank({
+      founder: 1000, city: 1000,
+      businesses: [{ id: "n1", capitalSources: { founder: 500, city: 1000, clients: {} } }]
+    });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.losses).toMatchObject({ founder: 100, city: 100, total: 200 });
+    expect(r.bank.businesses).toEqual(b.businesses);
+  });
+
+  it("[R-EXT-39] Mímico domesticado: um quarto fica a salvo", async () => {
+    const b = mkBank({ founder: 1000, city: 2000, staff: [xo("tesoureiro", "mimico-domesticado")] });
+    expect(assaultProtection(b)).toEqual({ mimic: 0.25, offPlane: 0, total: 0.25 });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.losses).toMatchObject({ founder: 75, city: 150 });
+    expect(r.events[1].text).toMatch(/Mímico/);
+  });
+
+  it("[R-EXT-39] Mímico + Abóbada somam: 3/4 protegidos (D-45)", async () => {
+    const b = mkBank({ level: 3, founder: 1000, city: 2000, staff: [xo("tesoureiro", "mimico-domesticado")], modules: ["abobada-entre-planos"] });
+    expect(assaultProtection(b).total).toBe(0.75);
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -5)]));
+    expect(r.losses).toMatchObject({ founder: 63, city: 125 });
+    expect(r.events[1].text).toMatch(/Abóbada/);
+    const only = mkBank({ level: 3, modules: ["abobada-entre-planos"] });
+    expect(assaultProtection(only)).toEqual({ mimic: 0, offPlane: 0.5, total: 0.5 });
+  });
+
+  it("[R-ASS-04] gemas/objetos: valor proporcional e pendência para o Mestre escolher", async () => {
+    const items = [{ id: "g1", name: "Rubi", value: 500 }, { id: "g2", name: "Cálice", value: 500 }];
+    const b = mkBank({ founder: 0, city: 0, items });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.losses).toMatchObject({ items: 100, total: 100 });
+    expect(r.bank.funds.items).toHaveLength(2);
+    expect(r.pending[0]).toMatchObject({ kind: "assault-items", context: { value: 100 } });
+    expect(r.pending[0].context.items).toHaveLength(2);
+    expect(r.events[1].text).toMatch(/gemas\/objetos 100 po/);
+    const t = takeVaultItems(r.bank, ["g1"]);
+    expect(t.value).toBe(500);
+    expect(t.bank.funds.items.map((i) => i.id)).toEqual(["g2"]);
+    expect(t.events[0].text).toMatch(/Rubi \(500 po\)/);
+    expect(takeVaultItems(b).events).toEqual([]);
+    expect(code(() => takeVaultItems(b, ["zz"]))).toBe("NOT_FOUND");
+  });
+
+  it("[R-EXT-37] Naga guardiã: lembrete de que só protege dinheiro de origem limpa", async () => {
+    const b = mkBank({ staff: [xo("tesoureiro", "naga-guardia")] });
+    const r = await resolveAssault(b, {}, ctxWith([20]));
+    expect(r.events.find((e) => e.type === "assault-reminder").text).toMatch(/origem limpa/);
+  });
+
+  it("[R-ASS-04] redução de perda externa (Fundo da Guilda) multiplica a fração; validações", async () => {
+    const b = mkBank({ founder: 1000, city: 2000 });
+    const r = await resolveAssault(b, { lossMultiplier: 0.5 }, ctxWith([d20For(b, -1)]));
+    expect(r.losses).toMatchObject({ founder: 50, city: 100 });
+    expect(r.events[1].text).toMatch(/multiplicada por 0.5/);
+    expect(await acode(resolveAssault(b, { lossMultiplier: 2 }, ctxWith([1])))).toBe("INVALID_ASSAULT");
+    expect(await acode(resolveAssault(b, { lossMultiplier: "x" }, ctxWith([1])))).toBe("INVALID_ASSAULT");
+    expect(await acode(resolveAssault(b, { source: "x" }, ctxWith([1])))).toBe("INVALID_ASSAULT");
+    const closed = mkBank();
+    closed.clock.openedAtRest = null;
+    expect(await acode(resolveAssault(closed, {}, ctxWith([1])))).toBe("NOT_OPEN");
+  });
+});
+
+describe("Moedas do mendigo", () => {
+  it("[R-CLI-27] uma única vez, a Segurança recebe +3 contra o assalto", async () => {
+    const b = mkBank({ founder: 1000, city: 0, clients: [cl("m", "moedas-do-mendigo", 300)] });
+    const base = sec(b);
+    const ctx = ctxWith([d20For(b, -1)]); // falharia sem o aviso
+    const r = await resolveAssault(b, { useBeggarWarning: true }, ctx);
+    expect(r.roll.security).toBe(base + 3);
+    expect(r.roll.success).toBe(true);
+    expect(r.bank.clients[0].flags.warningUsed).toBe(true);
+    expect(r.events[0].type).toBe("client-perk-used");
+    expect(await acode(resolveAssault(r.bank, { useBeggarWarning: true }, ctxWith([1])))).toBe("PERK_UNAVAILABLE");
+    expect(await acode(resolveAssault(r.bank, { useBeggarWarning: "m" }, ctxWith([1])))).toBe("PERK_UNAVAILABLE");
+    const byId = await resolveAssault(b, { useBeggarWarning: "m" }, ctxWith([1]));
+    expect(byId.roll.security).toBe(base + 3);
+  });
+
+  it("[R-CLI-27] o +3 respeita o limite de Segurança +10 (D-47)", async () => {
+    const b = mkBank({ clients: [cl("m", "moedas-do-mendigo", 300)] });
+    b.effects.push({ id: "e", kind: "security-bonus", untilRest: null, data: { value: 10 - sec(b) - 1, name: "x" } });
+    expect(sec(b)).toBe(9);
+    const r = await resolveAssault(b, { useBeggarWarning: true }, ctxWith([1]));
+    expect(r.roll.security).toBe(10);
+  });
+});
+
+describe("Mural dos Procurados (rolar de novo)", () => {
+  const withMural = (o = {}) => mkBank({ founder: 1000, city: 2000, modules: ["mural-dos-procurados"], rest: 3, ...o });
+
+  it("[R-ASS-04] após uma falha, oferece rolar de novo sem aplicar perdas ainda", async () => {
+    const b = withMural();
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.losses).toBeNull();
+    expect(vaultContents(r.bank)).toEqual(vaultContents(b));
+    expect(r.pending[0]).toMatchObject({ kind: "assault-reroll", context: { great: false, source: "random", lossMultiplier: 1 } });
+    expect(r.pending[0].options.map((o) => o.id)).toEqual(["reroll", "accept"]);
+    // rerrolar: usa o Mural e o novo resultado vale
+    const ctx = ctxWith([20]);
+    const rr = await applyAssaultReroll(r.bank, r.pending[0].context, ctx);
+    expect(rr.bank.cooldowns[moduleCooldownKey("mural-dos-procurados")]).toBe(3);
+    expect(rr.roll.success).toBe(true);
+    expect(rr.losses).toBeNull();
+    expect(rr.events[0].type).toBe("module-used");
+    // aceitar: aplica as perdas do resultado original
+    const { extraBonus, ...noBonus } = r.pending[0].context;
+    expect(extraBonus).toBe(0);
+    const rr2 = await applyAssaultReroll(r.bank, noBonus, ctxWith([20]));
+    expect(rr2.roll.security).toBe(sec(b));
+    const ac = acceptAssaultResult(r.bank, r.pending[0].context);
+    expect(ac.losses).toMatchObject({ founder: 100, city: 200 });
+    expect(ac.events[0].type).toBe("assault-losses");
+  });
+
+  it("[R-ASS-01] rerrolar mantém o aviso do mendigo e o grande assalto", async () => {
+    const b = withMural({ clients: [cl("m", "moedas-do-mendigo", 300)] });
+    const r = await resolveAssault(b, { great: true, useBeggarWarning: true }, ctxWith([d20For(b, -8, { extraBonus: 3 })]));
+    expect(r.pending[0].context).toMatchObject({ great: true, extraBonus: 3, extraLabel: "Aviso do mendigo" });
+    const rr = await applyAssaultReroll(r.bank, r.pending[0].context, ctxWith([d20For(r.bank, -1, { extraBonus: 3 })]));
+    expect(rr.roll.security).toBe(sec(b) + 3);
+    expect(rr.losses).toMatchObject({ founder: 200, city: 400 });
+    expect(await acode(applyAssaultReroll(rr.bank, r.pending[0].context, ctxWith([1])))).toBe("REROLL_UNAVAILABLE");
+  });
+
+  it("[R-ASS-04] reroll: true usa o Mural automaticamente; false não oferece; sucesso não oferece", async () => {
+    const b = withMural();
+    const auto = await resolveAssault(b, { reroll: true }, ctxWith([d20For(b, -1), d20For(b, -6)]));
+    expect(auto.events[0]).toMatchObject({ type: "assault-roll", superseded: true });
+    expect(auto.events[1].type).toBe("module-used");
+    expect(auto.losses).toMatchObject({ founder: 250 });
+    const no = await resolveAssault(b, { reroll: false }, ctxWith([d20For(b, -1)]));
+    expect(no.pending).toEqual([]);
+    expect(no.losses.founder).toBe(100);
+    const ok = await resolveAssault(b, {}, ctxWith([20]));
+    expect(ok.pending).toEqual([]);
+    const used = { ...b, cooldowns: { [moduleCooldownKey("mural-dos-procurados")]: 1 } };
+    const r = await resolveAssault(used, {}, ctxWith([d20For(b, -1)]));
+    expect(r.pending).toEqual([]);
+    expect(r.losses.founder).toBe(100);
+  });
+
+  it("[R-ASS-04] com o mendigo, reroll: true registra o uso do aviso antes da rolagem", async () => {
+    const b = withMural({ clients: [cl("m", "moedas-do-mendigo", 300)] });
+    const r = await resolveAssault(b, { reroll: true, useBeggarWarning: "m" }, ctxWith([1, 20]));
+    expect(r.events.map((e) => e.type).slice(0, 3)).toEqual(["client-perk-used", "assault-roll", "module-used"]);
+  });
+});
+
+describe("assalto narrado", () => {
+  it("[R-ASS-15] [R-DEF-04] [R-ASS-13] [R-EXT-49] ficha da cena: etapas em ordem, defesas com CDs, ficha do cofre, sem rolar Segurança", () => {
+    const b = mkBank({
+      level: 3,
+      defenses: ["fechadura-ana", "sinos-e-fios", "glyph-of-warding", "mastins-de-guarda"],
+      staff: [xo("guarda", "gargulas-de-fachada"), xo("guarda", "esqueletos-vigias", { count: 2 }), xo("tesoureiro", "naga-guardia")],
+      modules: ["abobada-entre-planos"]
+    });
+    const s = narratedAssaultSheet(b);
+    expect(s.noSecurityRoll).toBe(true);
+    expect(s.steps.map((x) => x.id)).toEqual(["aproximacao", "interior", "porta-do-cofre", "cofre", "fuga"]);
+    expect(s.steps[0].defenses.map((d) => d.id)).toEqual(["sinos-e-fios"]);
+    expect(s.steps[1].defenses.map((d) => d.id).sort()).toEqual(["glyph-of-warding", "mastins-de-guarda"]);
+    expect(s.steps[1].guards.some((g) => g.extraordinaryId === "esqueletos-vigias" && g.count === 2)).toBe(true);
+    expect(s.steps[1].notes.join(" ")).toMatch(/Corrida ao balcão média/);
+    expect(s.steps[2]).toMatchObject({ minutesPerAttempt: 1, notes: [] });
+    expect(s.steps[2].defenses[0].lockDc).toBe(20);
+    expect(s.steps[3].vault).toMatchObject({ ac: expect.any(Number), hp: expect.any(Number) });
+    expect(s.steps[3].vault.immunities.length).toBeGreaterThan(0);
+    expect(s.steps[3].notes.join(" ")).toMatch(/barulho/);
+    expect(s.steps[4].notes.join(" ")).toMatch(/não perseguem ladrões fora do prédio/);
+    expect(s.reminders.join(" ")).toMatch(/origem limpa/);
+    expect(s.reminders.join(" ")).toMatch(/50%/);
+    expect(s.protection.total).toBe(0.5);
+    expect(s.exposedCoins).toBe(1500);
+    expect(s.text).toMatch(/não se rola a Segurança/);
+  });
+
+  it("[R-ASS-18] o Mestre pode criar um assalto na aventura: ficha sem d6 nem complicação; sem fechadura avisa", () => {
+    const s = narratedAssaultSheet(mkBank());
+    expect(s.steps[2].notes).toEqual(["Nenhuma fechadura instalada."]);
+    expect(s.reminders).toEqual([]);
+    expect(s.steps[1].guards.length).toBe(1);
+    expect(s.steps[1].guards[0]).toMatchObject({ tier: "comum", extraordinaryId: null, count: 1 });
+    const old = mkBank();
+    delete old.staff.find((x) => x.role === "guarda").count;
+    expect(narratedAssaultSheet(old).steps[1].guards[0].count).toBe(1);
+  });
+
+  it("[R-ASS-18] um assalto criado pelo Mestre também pode ser rolado (source manual)", async () => {
+    const b = mkBank();
+    const r = await resolveAssault(b, { source: "manual" }, ctxWith([20]));
+    expect(r.events[0].source).toBe("manual");
+  });
+
+  it("[R-ASS-16] [R-ASS-11] o Mestre digita quanto foi levado; dividido na mesma proporção", () => {
+    const items = [{ id: "g1", name: "Rubi", value: 400 }];
+    const b = mkBank({ founder: 1000, city: 2000, clients: [cl("d", "hoard-de-um-dragao", 1000)], items });
+    const r = applyNarratedTheft(b, { amount: 400, items: ["g1"] });
+    expect(r.losses).toMatchObject({ founder: 100, city: 200, clients: { d: 100 }, items: 400, total: 800 });
+    expect(r.bank.funds.founder).toBe(900);
+    expect(r.bank.deposits.city).toBe(1800);
+    expect(r.bank.funds.items).toEqual([]);
+    expect(depositDebt(r.bank)).toMatchObject({ city: 200, clients: { d: 200 } });
+    expect(r.events[0].text).toMatch(/400 po em moedas/);
+  });
+
+  it("[R-ASS-16] divisão exata (maiores restos) e limites", () => {
+    const b = mkBank({ founder: 1, city: 1, clients: [cl("c", "moedas-do-mendigo", 1)] });
+    const r = applyNarratedTheft(b, { amount: 2 });
+    const l = r.losses;
+    expect(l.founder + l.city + l.clients.c).toBe(2);
+    expect(applyNarratedTheft(b).losses.total).toBe(0);
+    expect(code(() => applyNarratedTheft(b, { amount: 4 }))).toBe("EXCEEDS_EXPOSED");
+    expect(code(() => applyNarratedTheft(b, { amount: -1 }))).toBe("INVALID_AMOUNT");
+    expect(code(() => applyNarratedTheft(b, { amount: 1.5 }))).toBe("INVALID_AMOUNT");
+    const mim = mkBank({ founder: 1000, city: 0, staff: [xo("tesoureiro", "mimico-domesticado")] });
+    expect(code(() => applyNarratedTheft(mim, { amount: 751 }))).toBe("EXCEEDS_EXPOSED");
+    expect(applyNarratedTheft(mim, { amount: 750 }).bank.funds.founder).toBe(250);
+    const empty = mkBank({ founder: 0, city: 0 });
+    expect(applyNarratedTheft(empty, { amount: 0 }).losses.founder).toBe(0);
+    const noAmount = mkBank({ founder: 100, city: 0, clients: [{ id: "z", clientId: "moedas-do-mendigo", name: "Z" }] });
+    expect(applyNarratedTheft(noAmount, { amount: 10 }).losses.clients).toEqual({ z: 0 });
+  });
+
+  it("[R-ASS-17] ouro recuperado repõe primeiro os depositantes e depois o fundador", () => {
+    const b = mkBank({ founder: 1000, city: 2000 });
+    const stolen = applyNarratedTheft(b, { amount: 300 }).bank;
+    const r = recoverStolen(stolen, { amount: 250 });
+    expect(r).toMatchObject({ toDepositors: 200, toFounder: 50 });
+    expect(r.bank.deposits.city).toBe(2000);
+    expect(r.bank.deposits.debt).toBe(0);
+    expect(r.bank.funds.founder).toBe(950);
+    expect(r.events[0].type).toBe("stolen-recovered");
+    const part = recoverStolen(stolen, { amount: 50 });
+    expect(part).toMatchObject({ toDepositors: 50, toFounder: 0 });
+    expect(depositDebt(part.bank).city).toBe(150);
+  });
+
+  it("[R-ASS-17] recuperar só para o fundador, itens de volta e valor zero", () => {
+    const b = mkBank({ founder: 0, city: 0 });
+    const r = recoverStolen(b, { amount: 100, items: [{ name: "Rubi", value: 400 }] });
+    expect(r).toMatchObject({ toDepositors: 0, toFounder: 100 });
+    expect(r.bank.funds.items.map((i) => i.name)).toEqual(["Rubi"]);
+    const z = recoverStolen(b);
+    expect(z.bank).not.toBe(b);
+    expect(z.bank).toEqual(b);
+    expect(code(() => recoverStolen(b, { amount: -5 }))).toBe("INVALID_AMOUNT");
+  });
+});
+
+describe("Esqueletos vigias descobertos", () => {
+  it("[R-EXT-43] geram uma Corrida ao balcão média (pendência para a F09)", () => {
+    const b = mkBank({ staff: [xo("guarda", "esqueletos-vigias", { id: "sk", count: 3 })] });
+    const r = skeletonsDiscovered(b);
+    expect(r.pending[0]).toMatchObject({
+      kind: "complication",
+      context: { complication: { type: "corrida", severity: "media" }, cause: "esqueletos-vigias", staffId: "sk" }
+    });
+    expect(r.events[0].text).toMatch(/Corrida ao balcão média/);
+    expect(r.bank.staff).toEqual(b.staff);
+    expect(code(() => skeletonsDiscovered(mkBank()))).toBe("NOT_ELIGIBLE");
+  });
+});

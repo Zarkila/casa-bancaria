@@ -103,7 +103,7 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - [ ] F08 Negócios: catálogo, disponibilidade, iniciar (capital + folha), teste por descanso, progresso, conclusão/lucro, cortes (Dragonete/Dao), restrições (Modron/Esfinge/Ogro/Gerente Mestre), d6 do Diabrete/Mímico
 - [ ] F09 Complicações: gatilho por risco, d6, gravidade, graus (+/−), 18 efeitos, limite ao capital, reduções (escriba/avaliador/extraordinários/Fundo)
 - [x] F10 Módulos anti-complicação: compra, requisitos, recargas 7/15, efeitos, Corvos, Abóbada
-- [ ] F11 Assaltos: d6 a cada 7 (nível 3 e Relíquia), resolução 1d20+Seg × CD, grande assalto, proteções (Mímico/Abóbada), perdas proporcionais, assalto narrado, recuperação
+- [x] F11 Assaltos: d6 a cada 7 (nível 3 e Relíquia), resolução 1d20+Seg × CD, grande assalto, proteções (Mímico/Abóbada), perdas proporcionais, assalto narrado, recuperação
 - [x] F12 Vantagens de nível: carta de crédito (nível 2), saque de 3.000 po (nível 3) e quitação
 - [ ] F13 Motor do descanso longo completo (ordem dos eventos) + decisões pendentes
 - [ ] F14 Integração Foundry: settings/armazenamento, dados, ouro das fichas, hook de descanso, chat
