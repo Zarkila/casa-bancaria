@@ -24,7 +24,7 @@ concluída (lista em `tests/unit/rastreio-features.json`) não aparecer em nenhu
 | R-REQ-07 | O banco é montado em peças (nível, cofre, defesas, módulos); apenas o nível e um cofre são obrigatórios, as demais peças são compradas quando o fundador quiser. | 1 | F02 |
 | R-REQ-08 | Todas as obras correm em paralelo. | D-19 | F02 |
 | R-REQ-09 | Renda, d6 de assalto aleatório e recargas de 7 descansos contam a partir da abertura (fim da montagem do nível 1), no mesmo momento. | D-20 | F02 |
-| R-REQ-10 | Saldo do fundador = ouro dele guardado no cofre; transferências com a ficha; aliados podem contribuir. | D-15 | F04 |
+| R-REQ-10 | Saldo do fundador = ouro dele guardado no cofre; transferências com a ficha; aliados podem contribuir. | D-15 | F02 |
 | R-REQ-11 | Um descanso longo processa, em ordem: obras, ciclos de 7/15 (renda, d6 de assalto, recargas) e testes dos negócios, devolvendo eventos e decisões pendentes. | D-20 | F13 |
 | R-NIV-01 | Tabela de níveis — nível 1: Casa de Câmbio, 4.000 po, montagem 5 descansos longos. | 1 | F01 |
 | R-NIV-02 | Tabela de níveis — nível 2: Casa Bancária, +6.500 po, montagem 7 descansos longos. | 1 | F01 |
@@ -33,7 +33,7 @@ concluída (lista em `tests/unit/rastreio-features.json`) não aparecer em nenhu
 | R-NIV-05 | O custo do nível inclui terreno, obras, licenças e a contratação de uma equipe comum. | 1 | F02 |
 | R-NIV-06 | Durante uma ampliação, o banco continua operando. | 1 | F02 |
 | R-NIV-07 | Casa de Câmbio inclui uma arca de carvalho (reforçado). | 1 | F02 |
-| R-NIV-08 | O fundador e seus aliados podem guardar moedas e gemas no cofre. | 1 | F04 |
+| R-NIV-08 | O fundador e seus aliados podem guardar moedas e gemas no cofre. | 1 | F02 |
 | R-NIV-09 | Casa Bancária: uma vez a cada 7 descansos longos, o fundador pode emitir carta de crédito de até 1.000 po, descontada do próprio saldo. | 1 | F12 |
 | R-NIV-10 | Grande Banco: permite dois negócios diferentes ao mesmo tempo (níveis 1 e 2: um negócio). | 1 | F08 |
 | R-NIV-11 | Grande Banco: uma vez a cada 15 descansos longos, o fundador pode sacar até 3.000 po além do saldo. | 1 | F12 |
@@ -145,7 +145,7 @@ concluída (lista em `tests/unit/rastreio-features.json`) não aparecer em nenhu
 | R-COF-12 | PV e custo — Mithral: Arca 45 PV / 1.500 po, Armário 75 PV / 3.500 po, Câmara 140 PV / 7.000 po. | 3 | F01 |
 | R-COF-13 | PV e custo — Adamantina: Arca 60 PV / 3.000 po, Armário 100 PV / 7.000 po, Câmara 180 PV / 14.000 po. | 3 | F01 |
 | R-COF-14 | A arca de carvalho reforçado vem inclusa (custo 0) com o nível 1. | 3 | F01 |
-| R-COF-15 | O conteúdo do cofre não pode exceder a capacidade do tamanho. | 3 | F04 |
+| R-COF-15 | O conteúdo do cofre não pode exceder a capacidade do tamanho. | 3 | F02 |
 | R-COF-16 | Todos os cofres são imunes a dano Venenoso e Psíquico. | 3 | F01 |
 | R-COF-17 | Carvalho reforçado: vulnerável a Ígneo. | 3 | F01 |
 | R-COF-18 | Pedra: resistente a Perfurante e Ígneo; vulnerável a Trovejante. | 3 | F01 |
@@ -155,8 +155,8 @@ concluída (lista em `tests/unit/rastreio-features.json`) não aparecer em nenhu
 | R-COF-22 | Ficha do cofre: CA, PV, resistências, vulnerabilidades e imunidades efetivas (material + encantamentos), incluindo a regra de críticos da adamantina. | 3 | F04 |
 | R-COF-23 | A Segurança do material do cofre soma na Segurança do banco (limite +10). | 3 | F05 |
 | R-COF-24 | Montar/trocar o cofre leva os descansos longos do material (coluna Montagem). | 3 | F04 |
-| R-COF-25 | Gemas e objetos guardados têm nome e valor em po e contam na capacidade. | D-16 | F04 |
-| R-COF-26 | Cofre cheio: depósitos da cidade e de clientes têm prioridade; ouro do fundador excedente vai para a ficha dele, com aviso. | D-18 | F04 |
+| R-COF-25 | Gemas e objetos guardados têm nome e valor em po e contam na capacidade. | D-16 | F02 |
+| R-COF-26 | Cofre cheio: depósitos da cidade e de clientes têm prioridade; ouro do fundador excedente vai para a ficha dele, com aviso. | D-18 | F02 |
 | R-ENC-01 | Limite de encantamentos por tamanho: Arca 1, Armário 2, Câmara 3. | 3 | F01 |
 | R-ENC-02 | Não se pode aplicar mais encantamentos do que o tamanho do cofre aceita. | 3 | F04 |
 | R-ENC-03 | Cada encantamento só pode ser aplicado uma vez. | 3 | F04 |
