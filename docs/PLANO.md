@@ -99,7 +99,7 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - [x] F04 Cofre: materiais × tamanhos, capacidade, CA/PV/resistências, encantamentos (1/2/3), troca de cofre, conteúdo e transferências
 - [x] F05 Segurança e defesas: catálogo, uma fechadura, guardiões, guardas, limite +10
 - [x] F06 Depósitos da cidade e renda: chegada, capacidade, renda por tesoureiro, capital de depósitos (metade), dívida, pânico (14 descansos)
-- [ ] F07 Clientes especiais: limites por nível, renda, todas as particularidades
+- [x] F07 Clientes especiais: limites por nível, renda, todas as particularidades
 - [ ] F08 Negócios: catálogo, disponibilidade, iniciar (capital + folha), teste por descanso, progresso, conclusão/lucro, cortes (Dragonete/Dao), restrições (Modron/Esfinge/Ogro/Gerente Mestre), d6 do Diabrete/Mímico
 - [ ] F09 Complicações: gatilho por risco, d6, gravidade, graus (+/−), 18 efeitos, limite ao capital, reduções (escriba/avaliador/extraordinários/Fundo)
 - [x] F10 Módulos anti-complicação: compra, requisitos, recargas 7/15, efeitos, Corvos, Abóbada
