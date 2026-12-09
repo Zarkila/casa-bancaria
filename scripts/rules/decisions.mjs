@@ -8,11 +8,14 @@
  *   complication .............. business.startBusiness (folha não paga), assault.skeletonsDiscovered
  *                               → resolvePendingComplication; pode virar "complication-choice".  bloqueia
  *   complication-choice ....... complications (checkAndResolve, complicationOptions)
- *                               → resposta = as escolhas `{ modules, bards, revoltaLeve, devilFavor, assault,
- *                                 assaultReroll, payNow }` (D-245).                               bloqueia
+ *                               → resposta = as escolhas `{ modules, bards, skeletons, revoltaLeve, devilFavor,
+ *                                 assault, assaultReroll, disableDefense, payNow }` (D-245).       bloqueia
+ *   open-case ................. complications (complicação com suspeitos — R-SUS-01) → "open". PROVISÓRIO (G04):
+ *                               só registra o evento "case-open-requested"; a G05 abre o caso.      bloqueia
  *   resolve-assault ........... assault.randomAssaultCheck / assaultPrompt
  *                               → "roll" | "roll-beggar" (resolveAssault) | "narrate" (evento).   bloqueia
- *   assault-reroll ............ assault.resolveAssault (Mural) → "reroll" (applyAssaultReroll) | "accept".  bloqueia
+ *   assault-reroll ............ assault.resolveAssault (Mural/Ogro) → "reroll" | "reroll-extra:<staffId>"
+ *                               (applyAssaultReroll com rerollBy) | "accept".                     bloqueia
  *   assault-items ............. assault (perdas em gemas/objetos) → `{ items: [ids] }` (takeVaultItems).  bloqueia
  *   business-founder-test ..... business.businessTest (gerente vago, fundador sem bônus)
  *                               → `{ bonus: n }` testa (businessTest + checkAndResolve); sem bônus = sem teste.  bloqueia
@@ -54,8 +57,9 @@ import { rerollClientBroker } from "./modules.mjs";
 export const PENDING_KINDS = Object.freeze({
   "complication": { blocking: true, title: "Complicação" },
   "complication-choice": { blocking: true, title: "Complicação: escolhas do Mestre" },
+  "open-case": { blocking: true, title: "Suspeitos: abrir um caso" },
   "resolve-assault": { blocking: true, title: "Assalto" },
-  "assault-reroll": { blocking: true, title: "Mural dos Procurados" },
+  "assault-reroll": { blocking: true, title: "Rolar o assalto de novo (Mural/Ogro)" },
   "assault-items": { blocking: true, title: "Gemas e objetos levados" },
   "business-founder-test": { blocking: true, title: "Teste do fundador" },
   "client-offer": { blocking: false, title: "Cliente especial" },
@@ -229,10 +233,24 @@ export async function applyDecision(bank, pending, answer, ctx, opts = {}) {
         reroll: a.reroll
       }, c);
     }
-    case "assault-reroll":
-      return choiceOf(pending, a) === "reroll"
-        ? applyAssaultReroll(bank, context, c)
-        : acceptAssaultResult(bank, context, c);
+    case "assault-reroll": {
+      const choice = choiceOf(pending, a);
+      return choice === "accept"
+        ? acceptAssaultResult(bank, context, c)
+        : applyAssaultReroll(bank, { ...context, rerollBy: choice }, c);
+    }
+    case "open-case": {
+      // PROVISÓRIO (G04): a G05 substitui por abrir o caso (suspeitos escolhidos pelo Mestre).
+      choiceOf(pending, a);
+      return {
+        bank: clone(bank),
+        events: [{
+          type: "case-open-requested", pendingId: pending.id, context: clone(context),
+          text: `Caso a abrir: ${pending.prompt}`
+        }],
+        pending: []
+      };
+    }
     case "assault-items": {
       const items = a.items ?? [];
       if (!Array.isArray(items)) throw new RuleError("INVALID_ANSWER", "Informe a lista de itens levados.");

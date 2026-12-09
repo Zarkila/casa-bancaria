@@ -132,3 +132,5 @@
 /* Cartões de chat */
 .cb-card-title { margin: 0 0 0.2rem; font-size: var(--font-size-14, 14px); }
 .cb-card-lines { margin: 0; padding-left: 1rem; font-size: var(--font-size-12, 12px); }
+.cb-app .cb-custom-actions { display: inline-flex; gap: 0.2rem; margin-left: 0.3rem; vertical-align: middle; }
+.cb-dialog .cb-check-preview { margin: 0.4rem 0 0; }

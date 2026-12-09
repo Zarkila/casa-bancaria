@@ -104,6 +104,7 @@ export function installedDefenses(bank, ctx) {
  * (guardas: o maior entre a categoria mais baixa dos normais e os guardas extraordinários — R-EXT-74, D-138;
  * outras funções: extraordinário com Segurança, ex.: Naga +1) + penalidade das vagas de guarda + bônus
  * temporários ativos + extraBonus. O limite +10 vale para a soma de tudo; não há piso (D-153).
+ * Defesas inutilizadas pela Sabotagem grave (`bank.disabledDefenses`, G04 — R-COM-40) não somam até o reparo.
  * Partes: "guardas" (função guarda, mostrada mesmo com +0) e "extraordinario" (outras funções).
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @param {{extraBonus?:number, extraLabel?:string}} [opts] bônus de uma rolagem só (ex.: Mendigo +3)
@@ -123,6 +124,7 @@ export function computeSecurity(bank, ctx, opts = {}) {
     parts.push({ source: "encantamentos", label: "Encantamentos do cofre", value: stats.enchantmentSecurity });
   }
   for (const d of installedDefenses(bank, c)) {
+    if ((bank.disabledDefenses ?? []).includes(d.id)) continue; // G04: inutilizada pela Sabotagem grave até o reparo
     parts.push({ source: "defesa", label: `${d.categoryName}: ${d.name}`, value: d.security });
   }
   // R-EXT-74, R-FUN-11, D-138: um bônus de Segurança só por função — o maior entre a categoria mais baixa dos

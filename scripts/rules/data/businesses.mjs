@@ -4,24 +4,84 @@
  * 2.400, Mercadoria 2.950, Caravana 2.100, Mina 2.600, Ruínas 9.800, Resgate 12.200, Frota 7.000,
  * Colônia 8.600, Mercenários 32.900, Coroa 46.700.
  *
- * SKILLS[abrev dnd5e]: ability (abrev. dnd5e), abilityName, name, text ("Inteligência (Investigação)").
+ * ABILITIES[abrev dnd5e]: name ("Inteligência"), short ("Int").
+ * SKILLS[abrev dnd5e]: as 18 perícias do 5.5 — ability (atributo padrão), abilityName, name, text
+ *   ("Inteligência (Investigação)"). checkAbility/checkLabel/checkKey: atributo escolhido (B1, D-380/D-381).
  * BUSINESSES[id]: name, level, risk (id de RISKS em complications.mjs), capital (po), dc, progress
  *   (pontos necessários), profit (lucro em po, além do capital que retorna), skill (abrev. dnd5e),
- *   skillText (texto do PDF).
+ *   ability (atributo do teste; nos do PDF = o padrão da perícia), skillText (checkLabel — texto do PDF).
  * BUSINESS_RULES: progresso por teste e demais regras de condução.
  *   progressOnMeet: igualar ou superar a CD = 1 · progressOnBeatBy: superar por `margin`+ = `progress`.
  */
 import { deepFreeze } from "./freeze.mjs";
 
-export const SKILLS = deepFreeze({
-  inv: { id: "inv", ability: "int", abilityName: "Inteligência", name: "Investigação", text: "Inteligência (Investigação)" },
-  his: { id: "his", ability: "int", abilityName: "Inteligência", name: "História", text: "Inteligência (História)" },
-  sur: { id: "sur", ability: "wis", abilityName: "Sabedoria", name: "Sobrevivência", text: "Sabedoria (Sobrevivência)" },
-  ins: { id: "ins", ability: "wis", abilityName: "Sabedoria", name: "Intuição", text: "Sabedoria (Intuição)" },
-  per: { id: "per", ability: "cha", abilityName: "Carisma", name: "Persuasão", text: "Carisma (Persuasão)" },
-  dec: { id: "dec", ability: "cha", abilityName: "Carisma", name: "Enganação", text: "Carisma (Enganação)" },
-  itm: { id: "itm", ability: "cha", abilityName: "Carisma", name: "Intimidação", text: "Carisma (Intimidação)" }
+/** Atributos (abreviações dnd5e) — B1 (pedido v1.1, D-380). */
+export const ABILITIES = deepFreeze({
+  str: { id: "str", name: "Força", short: "For" },
+  dex: { id: "dex", name: "Destreza", short: "Des" },
+  con: { id: "con", name: "Constituição", short: "Con" },
+  int: { id: "int", name: "Inteligência", short: "Int" },
+  wis: { id: "wis", name: "Sabedoria", short: "Sab" },
+  cha: { id: "cha", name: "Carisma", short: "Car" }
 });
+
+/** @param {string} id @param {string} name @param {string} ability */
+function sk(id, name, ability) {
+  const abilityName = ABILITIES[ability].name;
+  return { id, ability, abilityName, name, text: `${abilityName} (${name})` };
+}
+
+/** As 18 perícias do D&D 5.5 (ordem alfabética em português) com o atributo padrão — B1 (D-380). */
+export const SKILLS = deepFreeze(Object.fromEntries([
+  sk("acr", "Acrobacia", "dex"),
+  sk("ani", "Adestrar Animais", "wis"),
+  sk("arc", "Arcanismo", "int"),
+  sk("ath", "Atletismo", "str"),
+  sk("prf", "Atuação", "cha"),
+  sk("dec", "Enganação", "cha"),
+  sk("ste", "Furtividade", "dex"),
+  sk("his", "História", "int"),
+  sk("itm", "Intimidação", "cha"),
+  sk("ins", "Intuição", "wis"),
+  sk("inv", "Investigação", "int"),
+  sk("med", "Medicina", "wis"),
+  sk("nat", "Natureza", "int"),
+  sk("prc", "Percepção", "wis"),
+  sk("per", "Persuasão", "cha"),
+  sk("slt", "Prestidigitação", "dex"),
+  sk("rel", "Religião", "int"),
+  sk("sur", "Sobrevivência", "wis")
+].map((x) => [x.id, x])));
+
+/**
+ * Atributo efetivo do teste: o escolhido, se válido; senão o padrão da perícia (B1, D-380).
+ * @param {string} skill abreviação dnd5e @param {string|null} [ability] @returns {string|null}
+ */
+export function checkAbility(skill, ability) {
+  if (ability && Object.hasOwn(ABILITIES, ability)) return ability;
+  return Object.hasOwn(SKILLS, skill) ? SKILLS[skill].ability : null;
+}
+
+/**
+ * Texto do teste no formato "Atributo (Perícia)", ex.: checkLabel("itm", "int") → "Inteligência (Intimidação)".
+ * Sem atributo (ou inválido) usa o padrão da perícia; perícia desconhecida → a própria abreviação.
+ * @param {string} skill @param {string|null} [ability] @returns {string}
+ */
+export function checkLabel(skill, ability) {
+  if (!Object.hasOwn(SKILLS, skill)) return String(skill ?? "");
+  return `${ABILITIES[checkAbility(skill, ability)].name} (${SKILLS[skill].name})`;
+}
+
+/**
+ * Chave do bônus do fundador no mapa `founderSkillBonus` (D-381): a própria perícia quando o atributo é o
+ * padrão (ou não informado); "perícia:atributo" quando é outro (ex.: "itm:int").
+ * @param {string} skill @param {string|null} [ability] @returns {string}
+ */
+export function checkKey(skill, ability) {
+  if (!Object.hasOwn(SKILLS, skill)) return skill;
+  const a = checkAbility(skill, ability);
+  return a === SKILLS[skill].ability ? skill : `${skill}:${a}`;
+}
 
 export const BUSINESS_RULES = deepFreeze({
   payCapitalAndPayrollAtStart: true,
@@ -39,7 +99,7 @@ export const BUSINESS_RULES = deepFreeze({
 
 /** @param {string} id @param {string} name @param {number} level @param {string} risk @param {number} capital @param {number} dc @param {number} progress @param {number} profit @param {string} skill */
 function b(id, name, level, risk, capital, dc, progress, profit, skill) {
-  return { id, name, level, risk, capital, dc, progress, profit, skill, skillText: SKILLS[skill].text };
+  return { id, name, level, risk, capital, dc, progress, profit, skill, ability: SKILLS[skill].ability, skillText: SKILLS[skill].text };
 }
 
 export const BUSINESSES = deepFreeze(Object.fromEntries([

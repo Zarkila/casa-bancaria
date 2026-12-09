@@ -1,10 +1,17 @@
 /**
- * Assaltos: d6 de assalto aleatório, teste de assalto (1d20 + Segurança), perdas proporcionais, Mural dos
- * Procurados, assalto narrado (ficha da cena, valor levado, recuperação) e Esqueletos descobertos.
- * Fonte: PDF p.4 ("Assaltos", "Assaltos narrados", "Depósitos — Capital dos depósitos / Perdas"), p.2 (Mímico
- * domesticado, Naga guardiã, Esqueletos vigias, Gárgulas de fachada), p.5 (Moedas do mendigo, Relíquia sob
- * custódia, Tesouro de um reino exilado), p.6 (Assalto médio/grave; Mural dos Procurados; Abóbada Entre
- * Planos); D-20, D-37, D-45..D-48, D-152, D-163, D-172, D-173, D-199, D-220..D-227.
+ * Assaltos: d6 de assalto aleatório, teste de assalto (1d20 + Segurança), grande assalto, perdas proporcionais,
+ * rolar de novo (Mural dos Procurados, Ogro porteiro), assalto narrado (ficha da cena, valor levado,
+ * recuperação) e Esqueletos descobertos.
+ * Fonte (v1.1): `A Casa Bancaria2.pdf` p.5 ("Assaltos", "Assaltos narrados", "Depósitos — Perdas"), p.2–3
+ * (Mímico, Naga, Esqueletos, Ogro, Gárgulas), p.6 (Moedas do mendigo, Relíquia, Tesouro de um reino exilado),
+ * p.7 (Assalto médio/grave), p.9 (Mural dos Procurados; Abóbada Entre Planos); D-20, D-45..D-48, D-152, D-163,
+ * D-172, D-173, D-199, D-220..D-227, D-301, D-345, D-346.
+ *
+ * Teste (R-ASS-01..05, R-ASS-10): 1d20 + Segurança contra a CD do nível (+2 do Tesouro de um reino exilado).
+ *   Falha: 10%; falha por 5+: 25% (Gárgulas de fachada: 10% — R-EXT-59). Grande assalto (Assalto grave): o
+ *   mesmo teste com a CD +2 e QUALQUER falha leva 25%; as Gárgulas não valem nele (D-301).
+ *   O d20 vai ao roller com `meta` { kind: "assault", label, dc, bonusParts (partes da Segurança), mode: null,
+ *   context } (ARQUITETURA v1.1; a G06 troca por rollCheck). O d6 aleatório leva `meta.table` com as 6 faces.
  *
  * Perdas (D-46, D-223): fração = % do resultado × (1 − proteção) × lossMultiplier, aplicada a cada parte do
  *   cofre: ouro do fundador (funds.founder), depósitos da cidade (deposits.city) e cada cliente
@@ -14,9 +21,11 @@
  *   crime da Coroa — D-199). Gemas/objetos: o módulo calcula o valor proporcional e o mestre escolhe os itens
  *   (pendência "assault-items" → takeVaultItems).
  *
- * Mural dos Procurados (D-222): após uma FALHA, se o Mural estiver disponível, as perdas ficam suspensas e a
- *   pendência "assault-reroll" oferece "reroll" (applyAssaultReroll) ou "accept" (acceptAssaultResult); o
- *   `context` da pendência é o que essas funções recebem.
+ * Rolar de novo (D-222, D-345): após uma FALHA, se o Mural dos Procurados (opção "reroll") ou o Ogro porteiro
+ *   (opção "reroll-extra:<staffId>", 1×/7, recarga em cooldowns[ogreRerollKey(staffId)]) estiver disponível,
+ *   as perdas ficam suspensas e a pendência "assault-reroll" oferece cada fonte ou "accept"
+ *   (acceptAssaultResult). applyAssaultReroll(bank, { ...context, rerollBy: idDaOpção }) usa a fonte e rola
+ *   de novo; se falhar outra vez e ainda houver outra fonte, a pendência volta (cada fonte é um uso próprio).
  *
  * API — consultas
  *   assaultDc(bank, ctx) → { dc, base, bonus }                       CD do nível + clientes (reino exilado)
@@ -28,21 +37,26 @@
  * API — operações ({ bank, events, pending, ... })
  *   async randomAssaultCheck(bank, ctx) → { ..., d6, assault }       seguro chamar a cada descanso
  *   async resolveAssault(bank, { great, source, useBeggarWarning, reroll, lossMultiplier }, ctx)
- *       → { ..., roll, losses }   losses null enquanto a pendência do Mural estiver aberta
- *   async applyAssaultReroll(bank, context, ctx) → { ..., roll, losses }   usa o Mural e rola de novo
+ *       → { ..., roll, losses }   losses null enquanto a pendência "assault-reroll" estiver aberta
+ *       reroll: undefined = oferecer; true = usar a primeira fonte disponível; id da opção = essa fonte; false = não
+ *   async applyAssaultReroll(bank, context, ctx) → { ..., roll, losses }   usa a fonte (context.rerollBy;
+ *       padrão: a primeira disponível) e rola de novo
+ *   rerollSources(bank, ctx) → [{ id, kind: "module"|"extra", label, ... }]  fontes de "rolar de novo" agora
+ *   ogreRerollKey(staffId) → chave da recarga do Ogro porteiro
  *   acceptAssaultResult(bank, context, ctx) → { ..., roll, losses }        aceita o resultado sem rerrolar
  *   takeVaultItems(bank, itemIds, ctx, { reason }) → { ..., items, value }  gemas/objetos levados
  *   applyNarratedTheft(bank, { amount, items }, ctx) → { ..., losses }       assalto narrado: valor digitado
  *   recoverStolen(bank, { amount, items }, ctx) → { ..., toDepositors, toFounder }
  *   skeletonsDiscovered(bank, ctx) → pendência "complication" (Corrida ao balcão média) para a F09
  *
- * Chave de recarga: RANDOM_ASSAULT_COOLDOWN = "random-assault" (descanso da última rolagem do d6).
+ * Chaves de recarga: RANDOM_ASSAULT_COOLDOWN = "random-assault" (descanso da última rolagem do d6);
+ *   ogreRerollKey(staffId) = "extra-reroll-assault:<staffId>".
  * Códigos de erro: NOT_OPEN, INVALID_ASSAULT, INVALID_AMOUNT, PERK_UNAVAILABLE, REROLL_UNAVAILABLE,
  *   EXCEEDS_EXPOSED, NOT_FOUND, NOT_ELIGIBLE (+ os de deposits.mjs, clients.mjs, modules.mjs, funds.mjs).
  */
 import { RuleError, clone, roundPo } from "./util.mjs";
 import { withDefaults } from "./state.mjs";
-import { isCycleBoundary } from "./clock.mjs";
+import { isCycleBoundary, canUse, markUsed } from "./clock.mjs";
 import { computeSecurity, defensesByStage } from "./security.mjs";
 import { vaultStats } from "./vault.mjs";
 import { moduleOptions, useModule, offPlaneFraction } from "./modules.mjs";
@@ -55,6 +69,14 @@ import {
 
 /** Chave em bank.cooldowns com o descanso da última rolagem do d6 de assalto aleatório. */
 export const RANDOM_ASSAULT_COOLDOWN = "random-assault";
+
+/**
+ * Chave de recarga do "refaz uma rolagem de assalto" de um extraordinário (Ogro porteiro, 1×/7 — D-345).
+ * @param {string} staffId @returns {string}
+ */
+export function ogreRerollKey(staffId) {
+  return `extra-reroll-assault:${staffId}`;
+}
 
 const SOURCES = Object.freeze(["random", "complication", "manual"]);
 const SOURCE_TEXT = Object.freeze({
@@ -169,7 +191,15 @@ export async function randomAssaultCheck(bank, ctx) {
     return { bank, events: [], pending: [], d6: null, assault: false };
   }
   const faces = assaultFaces(bank, c);
-  const { total: d6 } = await c.roller(c.catalog.assault.randomDie);
+  const meta = {
+    kind: "random-assault",
+    label: "d6 de assalto aleatório",
+    table: {
+      title: "Assalto aleatório (d6)",
+      rows: [1, 2, 3, 4, 5, 6].map((f) => ({ range: [f, f], label: faces.includes(f) ? "O banco sofre um assalto" : "Nada acontece" }))
+    }
+  };
+  const { total: d6 } = await c.roller(c.catalog.assault.randomDie, meta);
   const next = clone(bank);
   next.cooldowns[RANDOM_ASSAULT_COOLDOWN] = next.clock.rest;
   const assault = faces.includes(d6);
@@ -191,26 +221,44 @@ function checkSpec(spec) {
   return { great: great === true, source, lossMultiplier };
 }
 
-/** Rola 1d20 + Segurança contra a CD e classifica o resultado (D-221). */
+/**
+ * Rola 1d20 + Segurança contra a CD e classifica o resultado (D-221). Grande assalto: CD +2 e 25% em qualquer
+ * falha (R-ASS-10). Gárgulas de fachada: falha por 5+ leva 10% (R-EXT-59), nunca no grande assalto (D-301).
+ */
 async function rollTest(bank, c, spec) {
+  const rules = c.catalog.assault;
   const security = computeSecurity(bank, c, { extraBonus: spec.extraBonus, extraLabel: spec.extraLabel });
-  const { dc } = assaultDc(bank, c);
-  const { total: d20 } = await c.roller(c.catalog.assault.roll);
+  const base = assaultDc(bank, c).dc;
+  const dc = spec.great ? base + rules.great.dcBonus : base;
+  const what = spec.great ? "Grande assalto" : "Assalto";
+  const meta = {
+    kind: "assault",
+    label: `${what}: 1d20 + Segurança contra CD ${dc}`,
+    dc,
+    bonusParts: security.parts.map((p) => ({ label: p.label, value: p.value })),
+    mode: null,
+    context: { great: spec.great, source: spec.source }
+  };
+  const { total: d20 } = await c.roller(rules.roll, meta);
   const total = d20 + security.total;
   const margin = total - dc;
-  const rules = c.catalog.assault;
   const success = margin >= 0;
   const failBy = !success && -margin >= rules.failByMargin;
   const table = spec.great ? rules.great : rules;
-  const lossPct = success ? rules.successLossPct : failBy ? table.failByLossPct : table.failLossPct;
-  return { d20, security: security.total, dc, total, margin, success, failBy, lossPct };
+  const cut = failBy && !spec.great
+    ? extraordinaryOf(bank, c).find((e) => typeof e.effects.assaultFailByLossPct === "number")
+    : undefined;
+  let lossPct = success ? rules.successLossPct : failBy ? table.failByLossPct : table.failLossPct;
+  if (cut) lossPct = Math.min(lossPct, cut.effects.assaultFailByLossPct);
+  return { d20, security: security.total, dc, total, margin, success, failBy, lossPct, reducedBy: cut ? cut.name : null };
 }
 
 function rollText(roll, great) {
   const what = great ? "Grande assalto" : "Assalto";
   const head = `${what}: 1d20 (${roll.d20}) + Segurança ${roll.security} = ${roll.total} contra CD ${roll.dc}`;
   if (roll.success) return `${head}. Sucesso: os ladrões fogem de mãos vazias.`;
-  return `${head}. Falha${roll.failBy ? " por 5 ou mais" : ""}: os ladrões levam ${pct(roll.lossPct)} do conteúdo do cofre.`;
+  const cut = roll.reducedBy ? ` (${roll.reducedBy}: em vez de 25%)` : "";
+  return `${head}. Falha${roll.failBy ? " por 5 ou mais" : ""}: os ladrões levam ${pct(roll.lossPct)} do conteúdo do cofre${cut}.`;
 }
 
 /** Divide `amount` proporcionalmente às partes, somando exatamente `amount` (maiores restos). */
@@ -308,32 +356,102 @@ function applyOutcome(bank, c, roll, spec) {
   return { bank: applied.bank, events, pending, roll, losses };
 }
 
-function rerollOption(bank, c) {
-  return moduleOptions(bank, { context: "assault-roll" }, c).find((o) => o.action === "reroll") ?? null;
-}
-
-async function rerollAndApply(bank, c, context) {
-  const option = rerollOption(bank, c);
-  if (!option) throw new RuleError("REROLL_UNAVAILABLE", "Não há Mural dos Procurados disponível para rolar de novo.");
-  const used = useModule(bank, { moduleId: option.moduleId, action: "reroll", complication: { context: "assault-roll" } }, c);
-  const spec = { ...checkSpec(context), extraBonus: context.extraBonus ?? 0, extraLabel: context.extraLabel };
-  const roll = await rollTest(used.bank, c, spec);
-  const out = applyOutcome(used.bank, c, roll, spec);
-  out.events.unshift(...used.events);
+/**
+ * Fontes de "rolar de novo um teste de assalto" disponíveis agora (D-222, D-345): Mural dos Procurados (módulo,
+ * opção "reroll") e extraordinários com rerollAssaultOncePer (Ogro porteiro, opção "reroll-extra:<staffId>").
+ * @param {object} bank @param {{catalog?:object}} [ctx]
+ * @returns {{id:string, kind:"module"|"extra", label:string, name:string, moduleId?:string, staffId?:string, every?:number}[]}
+ */
+export function rerollSources(bank, ctx) {
+  const c = withDefaults(ctx);
+  const out = [];
+  for (const o of moduleOptions(bank, { context: "assault-roll" }, c).filter((x) => x.action === "reroll")) {
+    const name = c.catalog.modules[o.moduleId].name;
+    out.push({ id: "reroll", kind: "module", moduleId: o.moduleId, name, label: `Rolar novamente (${name})` });
+  }
+  for (const e of extraordinaryOf(bank, c)) {
+    const every = e.effects.rerollAssaultOncePer;
+    if (!every || !canUse(bank, ogreRerollKey(e.staffId), every)) continue;
+    out.push({
+      id: `reroll-extra:${e.staffId}`, kind: "extra", staffId: e.staffId, name: e.name, every,
+      label: `Rolar novamente (${e.name}, uma vez a cada ${every} descansos longos)`
+    });
+  }
   return out;
 }
 
+/** Gasta a fonte de "rolar de novo" (uso do módulo ou recarga do extraordinário). */
+function useSource(bank, src, c) {
+  if (src.kind === "module") {
+    return useModule(bank, { moduleId: src.moduleId, action: "reroll", complication: { context: "assault-roll" } }, c);
+  }
+  return {
+    bank: markUsed(bank, ogreRerollKey(src.staffId)),
+    events: [{
+      type: "extra-reroll-used", staffId: src.staffId,
+      text: `${src.name} refaz a rolagem de assalto (uma vez a cada ${src.every} descansos longos).`
+    }],
+    pending: []
+  };
+}
+
+const rollEvent = (roll, spec, extra = {}) => ({ type: "assault-roll", great: spec.great, source: spec.source, ...roll, ...extra });
+
 /**
- * Resolve um assalto (R-ASS-01, R-ASS-03..R-ASS-05, R-ASS-10..R-ASS-12; D-37, D-45, D-46, D-221..D-223):
- * 1d20 + Segurança contra a CD do nível (+2 com o Tesouro de um reino exilado). Sucesso: nada é levado.
- * Falha: 10% (25% por 5 ou mais) do conteúdo exposto; grande assalto 20% / 50%.
+ * Depois de uma rolagem: aplica o resultado, ou (falha com fonte de "rolar de novo") oferece a pendência
+ * "assault-reroll" (mode undefined) ou usa a fonte pedida (true = a primeira; string = id da opção).
+ */
+async function settle(bank, c, roll, spec, mode, pre) {
+  const sources = roll.success || mode === false ? [] : rerollSources(bank, c);
+  if (sources.length === 0) {
+    const out = applyOutcome(bank, c, roll, spec);
+    out.events.unshift(...pre);
+    return out;
+  }
+  const context = {
+    great: spec.great, source: spec.source, lossMultiplier: spec.lossMultiplier,
+    extraBonus: spec.extraBonus, extraLabel: spec.extraLabel ?? null, roll
+  };
+  if (mode === undefined) {
+    return {
+      bank,
+      events: [...pre, rollEvent(roll, spec, { text: rollText(roll, spec.great) })],
+      pending: [{
+        id: `assault-reroll-${bank.clock.rest}-${bank.ledger.length}-${sources.length}`,
+        kind: "assault-reroll",
+        prompt: `${rollText(roll, spec.great)} Rolar o teste de novo?`,
+        options: [...sources.map((s) => ({ id: s.id, label: s.label })), { id: "accept", label: "Aceitar o resultado" }],
+        context
+      }],
+      roll,
+      losses: null
+    };
+  }
+  const src = mode === true ? sources[0] : sources.find((s) => s.id === mode);
+  if (!src) throw new RuleError("REROLL_UNAVAILABLE", `Não há como rolar de novo com "${mode}" agora.`);
+  const superseded = rollEvent(roll, spec, { superseded: true, text: `${rollText(roll, spec.great)} ${src.name}: rola de novo.` });
+  return rerollWith(bank, c, spec, src, [...pre, superseded], false);
+}
+
+async function rerollWith(bank, c, spec, src, pre, nextMode) {
+  const used = useSource(bank, src, c);
+  const roll = await rollTest(used.bank, c, spec);
+  return settle(used.bank, c, roll, spec, nextMode, [...pre, ...used.events]);
+}
+
+/**
+ * Resolve um assalto (R-ASS-01, R-ASS-03..R-ASS-05, R-ASS-10..R-ASS-12; D-45, D-46, D-221..D-223, D-301):
+ * 1d20 + Segurança contra a CD do nível (+2 com o Tesouro de um reino exilado; +2 no grande assalto).
+ * Sucesso: nada é levado. Falha: 10% (25% por 5 ou mais; Gárgulas 10%) do conteúdo exposto; grande assalto:
+ * 25% em qualquer falha.
  * - useBeggarWarning: true (primeiro mendigo disponível) ou id da entrada — Segurança +3 neste assalto (D-152).
- * - reroll: undefined = após uma falha, se o Mural estiver disponível, devolve pendência "assault-reroll" sem
- *   aplicar perdas; true = usa o Mural automaticamente; false = não oferece.
+ * - reroll: undefined = após uma falha, se houver Mural ou Ogro disponível, devolve pendência "assault-reroll"
+ *   sem aplicar perdas; true = usa a primeira fonte automaticamente (uma vez); id da opção ("reroll",
+ *   "reroll-extra:<staffId>") = essa fonte; false = não oferece.
  * - lossMultiplier: reduções de perda vindas de fora (Fundo da Guilda 0,5 — D-41/D-170); padrão 1.
  * @param {object} bank
  * @param {{great?:boolean, source?:"random"|"complication"|"manual", useBeggarWarning?:boolean|string,
- *   reroll?:boolean, lossMultiplier?:number}} opts
+ *   reroll?:boolean|string, lossMultiplier?:number}} opts
  * @param {{catalog?:object, roller:Function}} ctx
  * @returns {Promise<{bank:object, events:object[], pending:object[], roll:object, losses:object|null}>}
  */
@@ -354,43 +472,26 @@ export async function resolveAssault(bank, opts = {}, ctx) {
     spec.extraLabel = "Aviso do mendigo";
   }
   const roll = await rollTest(next, c, spec);
-  const context = {
-    great: spec.great, source: spec.source, lossMultiplier: spec.lossMultiplier,
-    extraBonus: spec.extraBonus, extraLabel: spec.extraLabel ?? null, roll
-  };
-  if (!roll.success && opts.reroll !== false && rerollOption(next, c)) {
-    if (opts.reroll === true) {
-      const out = await rerollAndApply(next, c, context);
-      out.events.unshift(...pre, { type: "assault-roll", great: spec.great, source: spec.source, ...roll, superseded: true, text: `${rollText(roll, spec.great)} O Mural dos Procurados rola de novo.` });
-      return out;
-    }
-    return {
-      bank: next,
-      events: [...pre, { type: "assault-roll", great: spec.great, source: spec.source, ...roll, text: rollText(roll, spec.great) }],
-      pending: [{
-        id: `assault-reroll-${bank.clock.rest}-${bank.ledger.length}`,
-        kind: "assault-reroll",
-        prompt: `${rollText(roll, spec.great)} Usar o Mural dos Procurados para rolar o teste de novo?`,
-        options: [{ id: "reroll", label: "Rolar novamente (Mural dos Procurados)" }, { id: "accept", label: "Aceitar o resultado" }],
-        context
-      }],
-      roll,
-      losses: null
-    };
-  }
-  const out = applyOutcome(next, c, roll, spec);
-  out.events.unshift(...pre);
-  return out;
+  return settle(next, c, roll, spec, opts.reroll, pre);
 }
 
 /**
- * Mural dos Procurados (R-MOD-17; D-173, D-222): gasta o uso do Mural e rola o teste de assalto de novo; o novo
- * resultado vale. `context` = context da pendência "assault-reroll".
+ * Rolar de novo (R-MOD-17, R-EXT-58; D-173, D-222, D-345): gasta a fonte (`context.rerollBy` = id da opção da
+ * pendência; padrão: a primeira disponível — Mural, depois Ogro) e rola o teste de assalto de novo; o novo
+ * resultado vale. Se falhar e ainda houver outra fonte, devolve outra pendência "assault-reroll".
+ * `context` = context da pendência "assault-reroll" (+ rerollBy).
  * @param {object} bank @param {object} context @param {{catalog?:object, roller:Function}} ctx
  * @returns {Promise<{bank:object, events:object[], pending:object[], roll:object, losses:object|null}>}
+ * @throws {RuleError} REROLL_UNAVAILABLE
  */
 export async function applyAssaultReroll(bank, context, ctx) {
-  return rerollAndApply(bank, withDefaults(ctx), context);
+  const c = withDefaults(ctx);
+  const spec = { ...checkSpec(context), extraBonus: context.extraBonus ?? 0, extraLabel: context.extraLabel };
+  const sources = rerollSources(bank, c);
+  const by = context.rerollBy ?? null;
+  const src = by === null ? sources[0] : sources.find((s) => s.id === by);
+  if (!src) throw new RuleError("REROLL_UNAVAILABLE", "Não há Mural dos Procurados nem Ogro porteiro disponível para rolar de novo.");
+  return rerollWith(bank, c, spec, src, [], undefined);
 }
 
 /**

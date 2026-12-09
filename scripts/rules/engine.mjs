@@ -7,14 +7,16 @@
  * Etapas (D-261), na ordem:
  *   1. advanceRest (clock.mjs): descanso + 1, efeitos vencidos.
  *   2. obras prontas, NA ORDEM da fila: level → completeLevel + syncCityDeposits; vault → completeVault +
- *      syncCityDeposits; enchantment → completeEnchantment; defense → completeDefense; module → completeModule;
+ *      syncCityDeposits; enchantment → completeEnchantment; defense → completeDefenseWork (complications.mjs:
+ *      instala, ou conclui o reparo de defesa inutilizada); module → completeModule;
  *      hire → completeHire. Obra que não pode ser aplicada (RuleError) vira evento "construction-failed" (D-264).
  *   3. renda: eventos de fim de ciclo de 7/15 (recargas renovadas), collectDepositIncome e collectClientIncome
  *      (ambas quitam antes o saque do Grande Banco).
  *   4. clientes: clientRestCheck (data de devolução).
  *   5. d6 de assalto aleatório: randomAssaultCheck (só no fim do ciclo de 7); assalto → "resolve-assault".
  *   6. negócios (os em andamento no início da etapa, na ordem): businessTest (founderPresent do banco,
- *      founderSkillBonus, remote) → checkAndResolve → se o negócio ainda existe e o progresso está completo,
+ *      founderSkillBonus, remote) → checkAndResolve (complicação só se o teste FALHOU — R-COM-03; suspeitos →
+ *      pendência "open-case", que bloqueia) → se o negócio ainda existe e o progresso está completo,
  *      completeBusiness (D-206, D-265).
  *
  * Cursor (D-260): `bank.restRun` = { rest, step, queue, businessIds, businessIdx, phase, open, opts } | null,
@@ -42,14 +44,13 @@ import { withDefaults } from "./state.mjs";
 import { advanceRest, isCycleBoundary } from "./clock.mjs";
 import { completeLevel } from "./construction.mjs";
 import { completeVault, completeEnchantment } from "./vault.mjs";
-import { completeDefense } from "./security.mjs";
 import { completeModule } from "./modules.mjs";
 import { completeHire } from "./staff.mjs";
 import { syncCityDeposits, collectDepositIncome } from "./deposits.mjs";
 import { collectClientIncome, clientRestCheck } from "./clients.mjs";
 import { randomAssaultCheck } from "./assault.mjs";
 import { businessTest, completeBusiness } from "./business.mjs";
-import { checkAndResolve } from "./complications.mjs";
+import { checkAndResolve, completeDefenseWork } from "./complications.mjs";
 import { applyDecision, isBlockingPending } from "./decisions.mjs";
 
 /** Ciclos com recargas avisadas no fim do ciclo (D-20, D-268). */
@@ -66,7 +67,7 @@ const COMPLETERS = {
   level: thenSync(completeLevel),
   vault: thenSync(completeVault),
   enchantment: completeEnchantment,
-  defense: completeDefense,
+  defense: completeDefenseWork, // instala a defesa, ou conclui o reparo da Sabotagem grave (G04)
   module: completeModule,
   hire: completeHire
 };

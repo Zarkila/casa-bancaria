@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   businessDef, availableBusinesses, setOffer, setDishonest, startQuote, startBusiness, businessTest,
-  completeBusiness, cancelBusiness, addBusinessLoss, setBusinessFlag, loseProgress, resetProgress
+  completeBusiness, cancelBusiness, addBusinessLoss, setBusinessFlag, loseProgress, resetProgress,
+  upsertCustomBusiness, removeCustomBusiness, customBusinessUsage
 } from "../../scripts/rules/business.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog, mergeCustom } from "../../scripts/rules/data/index.mjs";
@@ -318,7 +319,7 @@ describe("teste de negócio", () => {
     const r = await businessTest(bank, id, ctxR([6]));
     expect(r.test).toMatchObject({ tested: true, roller: "gerente", bonus: 4, d20: 6, total: 10, dc: 10, margin: 0, progressGained: 1, complete: false });
     expect(r.bank.businesses[0]).toMatchObject({ progress: 1, lastTestedAtRest: 6 });
-    expect(r.events[0].text).toMatch(/O gerente testa — d20 6 \+ 4 = 10 contra CD 10/);
+    expect(r.events[0].text).toMatch(/O gerente testa Inteligência \(Investigação\) — d20 6 \+ 4 = 10 contra CD 10/);
     expect(await acode(businessTest(r.bank, id, ctxR([6])))).toBe("ALREADY_TESTED");
     expect(await acode(businessTest(bank, "nada", ctxR([6])))).toBe("NOT_FOUND");
   });
@@ -705,3 +706,98 @@ describe("iniciar um negócio com o ouro da ficha do fundador (D-289)", () => {
     expect(semFolha.events[0].text).toContain("ouro após o capital: 10 po");
   });
 });
+
+describe("B1/B2 — perícia com atributo escolhido e negócios personalizados", () => {
+  const feira = { id: "feira", name: "Feira", level: 1, risk: "baixo", capital: 100, dc: 9, progress: 1, profit: 50, skill: "itm", ability: "int" };
+  const withFeira = (extra = []) => mergeCustom(defaultCatalog(), { businesses: [feira, ...extra] });
+
+  async function runningFeira(opts = {}) {
+    const catalog = withFeira();
+    const s = await startBusiness(mkBank({ offers: ["feira"], ...opts }), { businessId: "feira" }, { catalog, roller: scriptedRoller([]) });
+    return { bank: at(s.bank, 6), id: s.entry.id, entry: s.entry, catalog };
+  }
+
+  it("[R-B1-06] a entrada do negócio guarda perícia, atributo e o texto \"Atributo (Perícia)\"", async () => {
+    const { entry } = await runningFeira();
+    expect(entry).toMatchObject({ skill: "itm", ability: "int", skillText: "Inteligência (Intimidação)", dc: 9, required: 1, profit: 50, capital: 100 });
+    const book = await started(mkBank(), "penhores");
+    expect(book.entry).toMatchObject({ skill: "inv", ability: "int", skillText: "Inteligência (Investigação)" });
+  });
+
+  it("[R-B1-05] o fundador usa o bônus do par (perícia, atributo); sem ele, o gerente testa com o próprio bônus", async () => {
+    const { bank, id, catalog } = await runningFeira();
+    const ctx = (v) => ({ catalog, roller: scriptedRoller(v) });
+    const r = await businessTest(bank, id, ctx([3]), { founderPresent: true, founderSkillBonus: { itm: 9, "itm:int": 2 } });
+    expect(r.test).toMatchObject({ roller: "fundador", bonus: 2, total: 5 });
+    expect(r.events[0]).toMatchObject({ skillText: "Inteligência (Intimidação)" });
+    expect(r.events[0].text).toMatch(/O fundador testa Inteligência \(Intimidação\) — d20 3 \+ 2 = 5/);
+    const onlyDefault = await businessTest(bank, id, ctx([3]), { founderPresent: true, founderSkillBonus: { itm: 9 } });
+    expect(onlyDefault.test).toMatchObject({ roller: "gerente", bonus: 4 });
+    expect(onlyDefault.events[0].text).toMatch(/O gerente testa Inteligência \(Intimidação\)/);
+  });
+
+  it("[R-B1-05] [R-B1-03] gerente vago: o pedido ao fundador mostra o teste com o atributo escolhido", async () => {
+    const { bank, id, catalog } = await runningFeira({ staff: [st("escriba"), st("guarda")] });
+    const ask = await businessTest(bank, id, { catalog, roller: scriptedRoller([]) }, { founderPresent: true });
+    expect(ask.pending[0].context).toEqual({ entryId: id, skill: "itm", ability: "int", skillText: "Inteligência (Intimidação)" });
+    expect(ask.pending[0].prompt).toMatch(/com Inteligência \(Intimidação\)/);
+  });
+
+  it("[R-B1-06] entrada antiga sem atributo usa o atributo padrão da perícia", async () => {
+    const s = await started(mkBank(), "penhores");
+    const old = at(s.bank, 6);
+    delete old.businesses[0].ability;
+    const r = await businessTest(old, s.entry.id, ctxR([3]), { founderPresent: true, founderSkillBonus: { inv: 5 } });
+    expect(r.test).toMatchObject({ roller: "fundador", bonus: 5 });
+    expect(r.events[0].text).toMatch(/testa Inteligência \(Investigação\)/);
+  });
+
+  it("[R-B2-02] o negócio em andamento continua até o fim mesmo depois de excluído ou editado (D-382)", async () => {
+    const { bank, id, catalog } = await runningFeira();
+    const edited = mergeCustom(defaultCatalog(), { businesses: [{ ...feira, dc: 30, profit: 1, ability: "cha" }] });
+    const gone = defaultCatalog();
+    const t = await businessTest(bank, id, { catalog: gone, roller: scriptedRoller([10]) }, { founderPresent: true, founderSkillBonus: { "itm:int": 0 } });
+    expect(t.test).toMatchObject({ tested: true, dc: 9, complete: true });
+    const done = completeBusiness(t.bank, id, { catalog: gone });
+    expect(done.bank.businesses).toEqual([]);
+    expect(done.bank.funds.founder).toBe(bank.funds.founder + 150);
+    const t2 = await businessTest(bank, id, { catalog: edited, roller: scriptedRoller([10]) });
+    expect(t2.test).toMatchObject({ dc: 9 });
+    expect(t2.events[0].text).toMatch(/Inteligência \(Intimidação\)/);
+    expect(catalog.businesses.feira.dc).toBe(9);
+  });
+
+  it("[R-B1-04] [R-B2-01] criar/editar negócio personalizado valida perícia e atributo", () => {
+    const a = upsertCustomBusiness(undefined, feira);
+    expect(a.custom.businesses).toEqual([feira]);
+    expect(a.item).toMatchObject({ id: "feira", ability: "int", skillText: "Inteligência (Intimidação)", custom: true });
+    const b = upsertCustomBusiness({ clients: [{ id: "c" }], businesses: [feira, { ...feira, id: "outra" }] }, { ...feira, name: "Feira nova", ability: "wis" });
+    expect(b.custom.businesses.map((x) => [x.id, x.name])).toEqual([["outra", "Feira"], ["feira", "Feira nova"]]);
+    expect(b.custom.clients).toEqual([{ id: "c" }]);
+    expect(b.item.skillText).toBe("Sabedoria (Intimidação)");
+    expect(code(() => upsertCustomBusiness({}, { ...feira, ability: "sorte" }))).toBe("CUSTOM_INVALID");
+    expect(code(() => upsertCustomBusiness({}, { ...feira, skill: "xyz" }))).toBe("CUSTOM_INVALID");
+    expect(code(() => upsertCustomBusiness({}, { ...feira, id: "penhores" }))).toBe("CUSTOM_ID_CONFLICT");
+  });
+
+  it("[R-B2-01] excluir: só negócios personalizados; os do livro não podem ser excluídos", () => {
+    const custom = { clients: [], businesses: [feira, { ...feira, id: "outra" }] };
+    const next = removeCustomBusiness(custom, "feira");
+    expect(next.businesses.map((x) => x.id)).toEqual(["outra"]);
+    expect(custom.businesses).toHaveLength(2);
+    expect(code(() => removeCustomBusiness(custom, "penhores"))).toBe("BOOK_BUSINESS");
+    expect(code(() => removeCustomBusiness(custom, "nada"))).toBe("UNKNOWN_BUSINESS");
+    expect(code(() => removeCustomBusiness(undefined, "nada"))).toBe("UNKNOWN_BUSINESS");
+  });
+
+  it("[R-B2-03] aviso antes de excluir: lista os bancos em que o negócio está em andamento", async () => {
+    const { bank, id } = await runningFeira();
+    const other = { ...mkBank(), id: "b2", name: "Outro", businesses: [{ id: "x", businessId: "penhores" }] };
+    expect(customBusinessUsage({ b: bank, b2: other }, "feira")).toEqual([
+      { bankId: "b", bankName: "Banco", entryId: id, progress: 0, required: 1 }
+    ]);
+    expect(customBusinessUsage([other, null, {}], "feira")).toEqual([]);
+    expect(customBusinessUsage(undefined, "feira")).toEqual([]);
+  });
+});
+

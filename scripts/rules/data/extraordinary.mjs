@@ -70,8 +70,8 @@
  *   visionsOncePer .......... só tem visões uma vez a cada N descansos longos
  *
  * LEGADO v1.0 (D-312; lido pelo código antigo até a etapa indicada; a regra nova está na chave nova ao lado):
- *   corridaSeverityShift (Vampiro, G04 troca por severityChanges + panicRests) ·
- *   sentimentalObjectPerBusiness (Bruxa, G04 troca por sentimentalObjectOn) ·
+ *   sentimentalObjectPerBusiness (Bruxa; a G04 já usa sentimentalObjectOn nas complicações, mas
+ *   scripts/rules/business.mjs — G03 — ainda lê esta chave ao iniciar negócio; sai quando aquele trecho sair) ·
  *   effects.ignoreFraud/fiscalLossReduction/incomeRate do Modron (G03/G04 passam a ler byRole).
  */
 import { deepFreeze } from "./freeze.mjs";
@@ -149,8 +149,7 @@ export const EXTRAORDINARY = deepFreeze({
       calotSeverityShift: -1,
       severityChanges: [{ type: "corrida", from: "media", to: "grave" }],
       panicRests: 28,
-      neverCulprit: true,
-      corridaSeverityShift: 1
+      neverCulprit: true
     }
   },
   "modron-contador": {

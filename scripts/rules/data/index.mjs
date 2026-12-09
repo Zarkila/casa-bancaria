@@ -5,9 +5,9 @@
  *   levels, levelPerks, bankRules · tiers, roles, roleOrder, hiring, vacancyCauses, vacancies ·
  *   extraordinary, extraordinaryRules · damageTypes, materials, materialOrder, sizes, sizeOrder,
  *   vaultGrid, vaultImmunities, vaultRules, enchantments · defenseCategories, defenses, security ·
- *   deposits · clients, clientRules · skills, businesses, businessRules · risks, severities,
- *   severityOrder, severityByResult, complications, complicationOrder, complicationRules ·
- *   severityByFailure (v1.1), severityByResult (legado v1.0) · cases, echoRules, echoes, echoOrder ·
+ *   deposits · clients, clientRules · abilities, skills, businesses, businessRules · risks, severities,
+ *   severityOrder, complications, complicationOrder, complicationRules ·
+ *   severityByFailure (v1.1) · cases, echoRules, echoes, echoOrder ·
  *   modules, moduleRules · assault, narratedRules, narratedSteps.
  *
  * mergeCustom(catalog, custom) → novo catálogo com itens personalizados do mestre (D-31):
@@ -27,9 +27,9 @@ import {
 import { DEFENSE_CATEGORIES, DEFENSES, SECURITY_RULES } from "./defenses.mjs";
 import { DEPOSIT_RULES } from "./deposits.mjs";
 import { CLIENTS, CLIENT_RULES } from "./clients.mjs";
-import { SKILLS, BUSINESSES, BUSINESS_RULES } from "./businesses.mjs";
+import { ABILITIES, SKILLS, BUSINESSES, BUSINESS_RULES, checkLabel } from "./businesses.mjs";
 import {
-  RISKS, SEVERITIES, SEVERITY_ORDER, SEVERITY_BY_RESULT, SEVERITY_BY_FAILURE, COMPLICATIONS,
+  RISKS, SEVERITIES, SEVERITY_ORDER, SEVERITY_BY_FAILURE, COMPLICATIONS,
   COMPLICATION_ORDER, COMPLICATION_RULES
 } from "./complications.mjs";
 import { CASE_RULES, ECHO_RULES, ECHOES, ECHO_ORDER } from "./cases.mjs";
@@ -79,13 +79,13 @@ export function defaultCatalog() {
     deposits: DEPOSIT_RULES,
     clients: CLIENTS,
     clientRules: CLIENT_RULES,
+    abilities: ABILITIES,
     skills: SKILLS,
     businesses: BUSINESSES,
     businessRules: BUSINESS_RULES,
     risks: RISKS,
     severities: SEVERITIES,
     severityOrder: SEVERITY_ORDER,
-    severityByResult: SEVERITY_BY_RESULT,
     severityByFailure: SEVERITY_BY_FAILURE,
     complications: COMPLICATIONS,
     complicationOrder: COMPLICATION_ORDER,
@@ -158,7 +158,10 @@ function normalizeBusiness(item, catalog) {
     throw invalid("negócio", item, "progresso precisa ser um inteiro ≥ 1");
   }
   if (!has(catalog.skills, item.skill)) throw invalid("negócio", item, "perícia inválida");
-  return { skillText: catalog.skills[item.skill].text, ...item, custom: true };
+  // B1 (D-380): atributo opcional; padrão = o da perícia. O texto do teste é sempre recalculado.
+  const ability = item.ability ?? catalog.skills[item.skill].ability;
+  if (!has(catalog.abilities, ability)) throw invalid("negócio", item, "atributo inválido (use str, dex, con, int, wis ou cha)");
+  return { ...item, ability, skillText: checkLabel(item.skill, ability), custom: true };
 }
 
 function normalizeClient(item, catalog) {

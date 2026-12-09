@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   complicationTrigger, baseSeverity, rollComplicationType, adjustSeverity, complicationOptions,
-  applyComplication, resolvePendingComplication, checkAndResolve
+  applyComplication, resolvePendingComplication, checkAndResolve, complicationTypeTable, disabledDefenses,
+  skeletonsCooldownKey, repairDefense, completeDefenseWork
 } from "../../scripts/rules/complications.mjs";
 import { completeBusiness } from "../../scripts/rules/business.mjs";
 import { skeletonsDiscovered } from "../../scripts/rules/assault.mjs";
@@ -9,6 +10,9 @@ import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
 import { PANIC_EFFECT } from "../../scripts/rules/deposits.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
+import { computeSecurity } from "../../scripts/rules/security.mjs";
+import { runLongRest, resumeLongRest } from "../../scripts/rules/engine.mjs";
+import { isBlockingPending, describePending, applyDecision } from "../../scripts/rules/decisions.mjs";
 import { scriptedRoller } from "./helpers.mjs";
 
 function code(fn) {
@@ -76,40 +80,56 @@ const apply = (bank, args, rolls = []) => applyComplication(bank, { businessId: 
 const adj = (bank, type, severity) => adjustSeverity(bank, { type, severity });
 
 describe("gatilho e gravidade", () => {
-  it("[R-COM-03] [R-COM-35] o gatilho depende do risco e da margem (D-113)", () => {
-    expect(complicationTrigger("baixo", -1)).toBe(true);
-    expect(complicationTrigger("baixo", 0)).toBe(false);
-    expect(complicationTrigger("medio", 0)).toBe(true);
-    expect(complicationTrigger("medio", 1)).toBe(true);
-    expect(complicationTrigger("medio", 2)).toBe(false);
-    expect(complicationTrigger("alto", 0)).toBe(true);
-    expect(complicationTrigger("alto", 4)).toBe(true);
-    expect(complicationTrigger("alto", 5)).toBe(false);
+  it("[R-COM-03] só um teste que FALHA gera complicação; sucesso (inclusive igualar a CD) nunca gera", () => {
+    for (const risk of ["baixo", "medio", "alto"]) {
+      expect(complicationTrigger(risk, -1)).toBe(true);
+      expect(complicationTrigger(risk, -9)).toBe(true);
+      expect(complicationTrigger(risk, 0)).toBe(false);
+      expect(complicationTrigger(risk, 1)).toBe(false);
+      expect(complicationTrigger(risk, 4)).toBe(false);
+    }
     expect(code(() => complicationTrigger("enorme", 0))).toBe("INVALID_RISK");
     expect(code(() => complicationTrigger("baixo", "x"))).toBe("INVALID_MARGIN");
     expect(code(() => complicationTrigger("baixo", NaN))).toBe("INVALID_MARGIN");
   });
 
-  it("[R-COM-06] gravidade pelo resultado, sempre limitada à gravidade máxima do risco", () => {
-    expect(baseSeverity(-10, "baixo")).toBe("leve");
-    expect(baseSeverity(0, "medio")).toBe("leve");
-    expect(baseSeverity(-4, "medio")).toBe("media");
-    expect(baseSeverity(-10, "medio")).toBe("media");
-    expect(baseSeverity(3, "alto")).toBe("leve");
-    expect(baseSeverity(-1, "alto")).toBe("media");
-    expect(baseSeverity(-4, "alto")).toBe("media");
-    expect(baseSeverity(-5, "alto")).toBe("grave");
+  it("[R-COM-05] [R-COM-06] gravidade pela falha (1–2 leve, 3–4 média, 5+ grave), limitada pelo risco", () => {
+    expect([-1, -2, -3, -4, -5, -12].map((m) => baseSeverity(m, "alto"))).toEqual(["leve", "leve", "media", "media", "grave", "grave"]);
+    expect([-1, -3, -5].map((m) => baseSeverity(m, "medio"))).toEqual(["leve", "media", "media"]);
+    expect([-1, -3, -10].map((m) => baseSeverity(m, "baixo"))).toEqual(["leve", "leve", "leve"]);
+    // sucesso: não há gravidade (não há complicação)
+    expect(baseSeverity(0, "alto")).toBeNull();
+    expect(baseSeverity(3, "baixo")).toBeNull();
     expect(code(() => baseSeverity(null, "alto"))).toBe("INVALID_MARGIN");
+    expect(code(() => baseSeverity(-1, "enorme"))).toBe("INVALID_RISK");
   });
 
-  it("[R-COM-04] o d6 define o tipo: 1 Calote, 2 Assalto, 3 Fiscal, 4 Corrida, 5 Revolta, 6 Fraude", async () => {
-    const ctx = ctxR([1, 2, 3, 4, 5, 6]);
+  it("[R-COM-04] o d8 define o tipo: 1 Calote … 6 Fraude, 7 Sabotagem, 8 Vazamento; o roller recebe a tabela", async () => {
+    const calls = [];
+    const roller = async (formula, meta) => {
+      calls.push({ formula, meta });
+      return { total: calls.length };
+    };
     const types = [];
-    for (let i = 0; i < 6; i++) types.push((await rollComplicationType(ctx)).type);
-    expect(types).toEqual(["calote", "assalto", "fiscal", "corrida", "revolta", "fraude"]);
-    expect(ctx.roller.calls).toEqual(Array(6).fill("1d6")); // legado: o d8 (v1.1) entra na G04
-    // v1.1: a ordem tem 8 tipos (7 Sabotagem, 8 Vazamento); fora dela, resultado inválido
-    expect(await acode(rollComplicationType(ctxR([9])))).toBe("INVALID_ROLL");
+    for (let i = 0; i < 8; i++) types.push((await rollComplicationType({ roller }, { businessId: "a" })).type);
+    expect(types).toEqual(["calote", "assalto", "fiscal", "corrida", "revolta", "fraude", "sabotagem", "vazamento"]);
+    expect(calls.every((x) => x.formula === "1d8")).toBe(true);
+    const meta = calls[0].meta;
+    expect(meta).toMatchObject({ kind: "complication-type", label: "Tipo de complicação (d8)", context: { businessId: "a" } });
+    expect(meta.table.rows).toHaveLength(8);
+    expect(meta.table.rows[6]).toMatchObject({ range: [7, 7], label: "Sabotagem" });
+    expect(meta.table.rows[6].grades.map((g) => g.severity)).toEqual(["leve", "media", "grave"]);
+    expect(meta.table.rows[6].detail).toContain("Grave: Fogo no cofre: perde-se 12%");
+    expect(meta.table.rows[0].detail).toBe(
+      "Leve: Atraso: perde-se 3% · Média: O devedor renegocia: perde-se 10% · Grave: O devedor some: perde-se 50%, e o negócio não gera lucro"
+    );
+    expect(complicationTypeTable().rows.map((r) => r.label)).toEqual([
+      "Calote", "Assalto", "Fiscal", "Corrida ao balcão", "Revolta da equipe", "Fraude", "Sabotagem", "Vazamento"
+    ]);
+    // sem contexto, o meta leva {}; fora de 1..8, resultado inválido
+    const ctx = ctxR([9, 0]);
+    expect(await acode(rollComplicationType(ctx))).toBe("INVALID_ROLL");
+    expect(await acode(rollComplicationType(ctx))).toBe("INVALID_ROLL");
   });
 });
 
@@ -130,13 +150,35 @@ describe("ajustes de grau", () => {
     expect(adj(b, "calote", "grave").severity).toBe("grave");
   });
 
-  it("[R-EXT-11] Vampiro banqueiro: toda Corrida ao balcão um grau mais grave", () => {
+  it("[R-EXT-11] Vampiro banqueiro: a Corrida média se torna grave (a leve e a grave não mudam)", () => {
     const b = mkBank({ extraStaff: [xo("gerente", "vampiro-banqueiro")] });
-    expect(adj(b, "corrida", "leve").severity).toBe("media");
-    expect(adj(b, "corrida", "media").severity).toBe("grave");
-    expect(adj(b, "fiscal", "leve").severity).toBe("leve");
-    // v1.1 (R-EXT-55, dado lido pelo código atual): Vampiro deixa o Calote um grau menos grave
+    expect(adj(b, "corrida", "leve").severity).toBe("leve");
+    const m = adj(b, "corrida", "media");
+    expect(m.severity).toBe("grave");
+    expect(m.steps).toEqual([{
+      source: "vampiro-banqueiro", kind: "change", from: "media", to: "grave",
+      text: "Vampiro banqueiro: Corrida ao balcão média se torna grave."
+    }]);
+    expect(adj(b, "corrida", "grave").severity).toBe("grave");
+    expect(adj(b, "fiscal", "media").severity).toBe("media");
+  });
+
+  it("[R-EXT-55] [R-COM-33] Vampiro banqueiro: Calote um grau menos grave (leve = ignorado)", () => {
+    const b = mkBank({ extraStaff: [xo("gerente", "vampiro-banqueiro")] });
+    expect(adj(b, "calote", "grave").severity).toBe("media");
     expect(adj(b, "calote", "media").severity).toBe("leve");
+    expect(adj(b, "calote", "leve")).toMatchObject({ ignored: true, ignoredBy: "D-40" });
+  });
+
+  it("[R-EXT-53] Diabo contratual: um Calote grave se torna médio (depois das mudanças de grau — D-340)", () => {
+    const b = mkBank({ without: ["gerente"], extraStaff: [xo("gerente", "diabo-contratual")] });
+    expect(adj(b, "calote", "grave")).toMatchObject({ severity: "media", steps: [{ kind: "change", from: "grave", to: "media" }] });
+    expect(adj(b, "calote", "media").severity).toBe("media");
+    expect(adj(b, "fiscal", "grave").severity).toBe("grave");
+    // vaga de avaliador: Calote médio +1 = grave → o Diabo o torna médio
+    const vaga = mkBank({ without: ["gerente", "avaliador"], extraStaff: [xo("gerente", "diabo-contratual")] });
+    expect(adj(vaga, "calote", "media")).toMatchObject({ severity: "media" });
+    expect(adj(vaga, "calote", "media").steps.map((x) => x.kind)).toEqual(["shift", "change"]);
   });
 
   it("[R-CLI-31] Ouro sem nome: Fiscal um grau mais grave, com lembrete do dono perigoso", async () => {
@@ -170,13 +212,15 @@ describe("ajustes de grau", () => {
     const v = mkBank({ clients: [cl("t", "fundos-do-templo", 500)], extraStaff: [xo("gerente", "vampiro-banqueiro")] });
     const r = adj(v, "corrida", "media");
     expect(r.severity).toBe("media");
-    expect(r.steps.map((s) => s.kind)).toEqual(["shift", "grave-to-media"]);
+    expect(r.steps.map((s) => s.kind)).toEqual(["change", "grave-to-media"]);
   });
 
-  it("[R-EXT-13] Modron contador ignora Fraude", () => {
+  it("[R-EXT-13] Modron contador como escriba ignora Fraude (como tesoureiro, não — D-313)", () => {
     const b = mkBank({ extraStaff: [xo("escriba", "modron-contador")] });
     expect(adj(b, "fraude", "grave")).toMatchObject({ ignored: true, ignoredBy: "modron-contador", severity: "grave" });
     expect(adj(b, "calote", "grave").ignored).toBe(false);
+    const tes = mkBank({ extraStaff: [xo("tesoureiro", "modron-contador")] });
+    expect(adj(tes, "fraude", "grave").ignored).toBe(false);
   });
 
   it("[R-EXT-23] Dragonete avaliador ignora Fraude", () => {
@@ -418,11 +462,13 @@ describe("efeitos por tipo", () => {
     expect(sem.events.some((e) => e.type === "staff-suspect" && e.staffId === null)).toBe(true);
   });
 
-  it("[R-COM-07] um teste bem-sucedido mantém o progresso concedido, mesmo com complicação", async () => {
-    const b = mkBank({ businesses: [biz("a", { progress: 2 })] });
-    const r = await checkAndResolve(b, "a", { tested: true, margin: 1 }, ctxR([4]), {});
-    expect(r.complication).toMatchObject({ type: "corrida", severity: "leve", roll: 4 });
-    expect(entry(r.bank)).toMatchObject({ progress: 2, losses: { accrued: 30, paid: 0 } });
+  it("[R-COM-03] um teste bem-sucedido não gera complicação, qualquer que seja o risco", async () => {
+    const b = mkBank({ businesses: [biz("a", { progress: 2, risk: "alto" })] });
+    const ctx = ctxR([4]);
+    const r = await checkAndResolve(b, "a", { tested: true, margin: 1 }, ctx, {});
+    expect(r.complication).toBeNull();
+    expect(entry(r.bank)).toMatchObject({ progress: 2, losses: { accrued: 0, paid: 0 } });
+    expect(ctx.roller.calls).toEqual([]);
   });
 });
 
@@ -493,20 +539,20 @@ describe("módulos, bardos e o Diabo contratual", () => {
 
   it("[R-EXT-05] recusar o favor encerra o contrato: o diabo sai (vaga de gerente) e o negócio é cancelado (D-43)", async () => {
     const b = mkBank({ without: ["gerente"], extraStaff: [xo("gerente", "diabo-contratual")], founder: 0 });
-    const r = await apply(b, { type: "calote", severity: "grave", choices: { devilFavor: "refuse" } });
+    const r = await apply(b, { type: "fiscal", severity: "grave", choices: { devilFavor: "refuse" } });
     expect(r.bank.staff.some((s) => s.extraordinaryId === "diabo-contratual")).toBe(false);
     expect(r.events.find((e) => e.type === "staff-removed")).toMatchObject({ reason: "saida", opensVacancy: 1 });
     expect(r.bank.businesses).toEqual([]);
     expect(r.result.cancelledBusinessIds).toEqual(["a"]);
     const cancelled = r.events.find((e) => e.type === "business-cancelled");
-    expect(cancelled).toMatchObject({ losses: 500, founderBack: 500, netProfit: 0 });
+    expect(cancelled).toMatchObject({ losses: 200, founderBack: 800, netProfit: 0 });
   });
 
   it("[R-EXT-05] complicação grave anulada por módulo não cobra favor; sem negócio, recusar só encerra o contrato", async () => {
     const b = mkBank({ without: ["gerente"], extraStaff: [xo("gerente", "diabo-contratual")], modules: ["arauto-da-praca"] });
     const r = await apply(b, { type: "corrida", severity: "grave", choices: { modules: ["arauto-da-praca:ignore"] } });
     expect(r.events.some((e) => e.type === "devil-favor")).toBe(false);
-    const pend = { kind: "complication", context: { complication: { type: "calote", severity: "grave" } } };
+    const pend = { kind: "complication", context: { complication: { type: "fiscal", severity: "grave" } } };
     const none = await resolvePendingComplication({ ...b, businesses: [] }, pend, { devilFavor: "refuse" }, ctxR());
     expect(none.bank.staff.some((s) => s.extraordinaryId === "diabo-contratual")).toBe(false);
     expect(none.result.cancelledBusinessIds).toEqual([]);
@@ -666,9 +712,363 @@ describe("checkAndResolve (motor F13)", () => {
 
   it("pendência mostra ajustes e perda prevista no texto", async () => {
     const b = mkBank({ without: ["avaliador"], modules: ["cobradores-de-dividas"] });
-    const r = await checkAndResolve(b, "a", { tested: true, margin: 1 }, ctxR([1]));
+    const r = await checkAndResolve(b, "a", { tested: true, margin: -1 }, ctxR([1]));
     expect(r.pending[0].context.severity).toBe("media");
     expect(r.pending[0].prompt).toContain("Vaga de avaliador");
     expect(r.pending[0].prompt).toContain("100 po");
+  });
+});
+
+// ------------------------------------------------------------------ G04 (v1.1)
+/** Roller que registra a fórmula e o meta de cada rolagem. */
+function metaRoller(values) {
+  const queue = [...values];
+  const calls = [];
+  const roller = async (formula, meta) => {
+    calls.push({ formula, meta });
+    if (queue.length === 0) throw new Error(`metaRoller sem valores para "${formula}"`);
+    return { total: queue.shift() };
+  };
+  roller.calls = calls;
+  return roller;
+}
+const openCase = (r) => r.pending.find((p) => p.kind === "open-case");
+
+describe("G04 — gatilho só na falha e d8 no motor", () => {
+  it("[R-COM-03] [R-COM-04] [R-COM-06] falha → gravidade pela falha e pelo risco → d8 com a tabela no meta", async () => {
+    const b = mkBank({ businesses: [biz("a", { risk: "alto" })] });
+    const roller = metaRoller([7]);
+    const r = await checkAndResolve(b, "a", { tested: true, margin: -3 }, { roller });
+    expect(r.complication).toEqual({ type: "sabotagem", severity: "media", roll: 7, businessId: "a" });
+    expect(r.events[0]).toMatchObject({ type: "complication-triggered", failBy: 3, roll: 7, complication: "sabotagem", severity: "media" });
+    expect(r.events[0].text).toBe("Negócio a: o teste falhou por 3 (risco alto, no máximo grave). d8 = 7: Sabotagem média.");
+    expect(roller.calls[0].formula).toBe("1d8");
+    expect(roller.calls[0].meta).toMatchObject({
+      kind: "complication-type", context: { businessId: "a", businessName: "Negócio a", risk: "alto", failBy: 3, severity: "media" }
+    });
+    expect(roller.calls[0].meta.table.rows).toHaveLength(8);
+    // risco baixo: mesmo falhando por 8, a complicação é leve
+    const low = await checkAndResolve(mkBank({ businesses: [biz("a", { risk: "baixo" })] }), "a", { tested: true, margin: -8 }, ctxR([1]));
+    expect(low.complication.severity).toBe("leve");
+    expect(entry(low.bank).losses.accrued).toBe(30);
+  });
+});
+
+describe("G04 — Sabotagem e Vazamento", () => {
+  it("[R-COM-38] Sabotagem leve: perde-se o valor de uma folha", async () => {
+    const r = await apply(mkBank(), { type: "sabotagem", severity: "leve" });
+    expect(entry(r.bank).losses.accrued).toBe(45);
+    expect(r.result.suspects).toBeNull();
+    expect(r.pending).toEqual([]);
+  });
+
+  it("[R-COM-39] [R-SUS-01] Sabotagem média: 5% e dois suspeitos (pendência open-case para a G05)", async () => {
+    const r = await apply(mkBank(), { type: "sabotagem", severity: "media" });
+    expect(entry(r.bank).losses.accrued).toBe(50);
+    expect(r.result.suspects).toEqual({ count: 2, mustInclude: null });
+    const p = openCase(r);
+    expect(p).toMatchObject({
+      kind: "open-case",
+      options: [{ id: "open", label: "Abrir o caso" }],
+      context: {
+        complication: { type: "sabotagem", base: "media", severity: "media" }, businessId: "a", businessIds: ["a"],
+        loss: 50, lossPending: false, count: 2, wanted: 2, mustInclude: null, source: "complicação"
+      }
+    });
+    expect(p.context.candidates.map((x) => x.role)).toEqual(["gerente", "escriba", "avaliador", "guarda", "guarda", "guarda"]);
+    expect(p.context.candidates[0]).toEqual({ staffId: "gerente-1", name: "gerente comum", role: "gerente", extraordinaryId: null });
+    expect(r.events.find((e) => e.type === "suspects-required").text).toBe("Sabotagem média: 2 funcionário(s) passam a ser suspeitos.");
+  });
+
+  it("[R-COM-40] Sabotagem grave: 12%, três suspeitos e uma defesa escolhida pelo Mestre fica inutilizada", async () => {
+    const b = { ...mkBank(), defenses: ["fechadura-de-ferro", "sinos-e-fios"] };
+    const opts = complicationOptions(b, { businessId: "a", type: "sabotagem", severity: "grave" });
+    const group = opts.groups.find((g) => g.key === "disableDefense");
+    expect(group).toMatchObject({ required: true, options: [{ id: "fechadura-de-ferro", value: "fechadura-de-ferro" }, { id: "sinos-e-fios" }] });
+    expect(opts.needsDecision).toBe(true);
+    expect(await acode(apply(b, { type: "sabotagem", severity: "grave" }))).toBe("CHOICE_REQUIRED");
+    expect(await acode(apply(b, { type: "sabotagem", severity: "grave", choices: { disableDefense: "gansos-de-vigia" } }))).toBe("INVALID_CHOICE");
+    const sec0 = computeSecurity(b).total;
+    const r = await apply(b, { type: "sabotagem", severity: "grave", choices: { disableDefense: "sinos-e-fios" } });
+    expect(entry(r.bank).losses.accrued).toBe(120);
+    expect(entry(r.bank).progress).toBe(1);
+    expect(r.bank.disabledDefenses).toEqual(["sinos-e-fios"]);
+    expect(disabledDefenses(r.bank)).toEqual(["sinos-e-fios"]);
+    expect(disabledDefenses(b)).toEqual([]);
+    expect(r.result.disabledDefense).toBe("sinos-e-fios");
+    expect(r.events.find((e) => e.type === "defense-disabled").text)
+      .toBe("Sinos e fios fica inutilizada (não soma Segurança) até ser reparada: 1 descanso longo e 75 po (metade do custo).");
+    // a defesa inutilizada não soma Segurança (continua instalada)
+    expect(r.bank.defenses).toEqual(["fechadura-de-ferro", "sinos-e-fios"]);
+    expect(computeSecurity(r.bank).total).toBe(sec0 - 1);
+    expect(computeSecurity(r.bank).parts.some((p) => p.label.includes("Sinos"))).toBe(false);
+    expect(r.result.suspects).toEqual({ count: 3, mustInclude: null });
+    expect(openCase(r).context).toMatchObject({ count: 3, loss: 120 });
+    // a defesa já inutilizada não é oferecida de novo
+    const again = complicationOptions(r.bank, { businessId: "a", type: "sabotagem", severity: "grave" });
+    expect(again.groups.find((g) => g.key === "disableDefense").options.map((o) => o.id)).toEqual(["fechadura-de-ferro"]);
+  });
+
+  it("[R-COM-40] sem defesas (ou todas já inutilizadas): cada negócio em andamento perde 1 ponto de progresso", async () => {
+    const b = mkBank({ level: 3, businesses: [biz("a", { progress: 2 }), biz("b", { progress: 1 })] });
+    const opts = complicationOptions(b, { businessId: "a", type: "sabotagem", severity: "grave" });
+    expect(opts.groups.map((g) => g.key)).toEqual(["payNow"]);
+    const r = await apply(b, { type: "sabotagem", severity: "grave" });
+    expect(entry(r.bank).progress).toBe(1);
+    expect(entry(r.bank, "b").progress).toBe(0);
+    expect(entry(r.bank, "b").losses.accrued).toBe(0);
+    expect(r.events.find((e) => e.type === "sabotage-no-defense").businessIds).toEqual(["a", "b"]);
+    const allOff = { ...b, defenses: ["sinos-e-fios"], disabledDefenses: ["sinos-e-fios"] };
+    const r2 = await apply(allOff, { type: "sabotagem", severity: "grave" });
+    expect(r2.result.disabledDefense).toBeNull();
+    expect(entry(r2.bank, "b").progress).toBe(0);
+  });
+
+  it("[R-COM-40] reparo: 1 descanso longo e metade do custo da defesa (D-315); depois ela volta a somar", async () => {
+    const b = { ...mkBank({ businesses: [] }), defenses: ["fechadura-de-ferro", "sinos-e-fios"], disabledDefenses: ["sinos-e-fios"] };
+    expect(code(() => repairDefense(b, "fechadura-de-ferro"))).toBe("NOT_DISABLED");
+    expect(code(() => repairDefense({ ...b, disabledDefenses: ["gansos-de-vigia"] }, "gansos-de-vigia"))).toBe("NOT_DISABLED");
+    const r = repairDefense(b, "sinos-e-fios");
+    expect(r.bank.funds.founder).toBe(10000 - 75);
+    expect(r.item).toMatchObject({ kind: "defense", targetId: "sinos-e-fios", readyAtRest: 6, cost: 75, data: { name: "Reparo: Sinos e fios", repair: true } });
+    expect(r.events.at(-1).type).toBe("defense-repair-started");
+    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "reparo", amount: -75 });
+    expect(code(() => repairDefense(r.bank, "sinos-e-fios"))).toBe("REPAIR_IN_PROGRESS");
+    const free = repairDefense(b, "sinos-e-fios", undefined, null);
+    expect(free.bank.funds.founder).toBe(10000);
+    // o motor conclui a obra no descanso seguinte
+    const rest = await runLongRest(r.bank, ctxR([]));
+    expect(rest.bank.disabledDefenses).toEqual([]);
+    expect(rest.events.some((e) => e.type === "defense-repaired")).toBe(true);
+    expect(rest.bank.construction).toEqual([]);
+    expect(computeSecurity(rest.bank).total).toBe(computeSecurity({ ...b, disabledDefenses: [] }).total);
+  });
+
+  it("[R-COM-40] completeDefenseWork: reparo ou instalação normal (security.completeDefense)", () => {
+    const b = { ...mkBank(), defenses: ["sinos-e-fios"] };
+    const plain = completeDefenseWork(b, { id: "o", kind: "defense", targetId: "gansos-de-vigia", data: {} });
+    expect(plain.bank.defenses).toEqual(["sinos-e-fios", "gansos-de-vigia"]);
+    const noData = completeDefenseWork(b, { id: "o", kind: "defense", targetId: "gansos-de-vigia" });
+    expect(noData.bank.defenses).toEqual(["sinos-e-fios", "gansos-de-vigia"]);
+    expect(code(() => completeDefenseWork(b, null))).toBe("INVALID_CONSTRUCTION");
+    expect(code(() => completeDefenseWork(b, { kind: "vault", data: { repair: true } }))).toBe("INVALID_CONSTRUCTION");
+    const fixed = completeDefenseWork(b, { id: "o", kind: "defense", targetId: "sinos-e-fios", data: { repair: true } });
+    expect(fixed.bank.disabledDefenses).toEqual([]);
+    expect(fixed.events[0].text).toBe("Defesa reparada: Sinos e fios volta a somar Segurança.");
+  });
+
+  it("[R-COM-41] Vazamento leve: perde-se 1 ponto de progresso", async () => {
+    const r = await apply(mkBank(), { type: "vazamento", severity: "leve" });
+    expect(entry(r.bank)).toMatchObject({ progress: 0, losses: { accrued: 0 } });
+    expect(r.result.suspects).toBeNull();
+  });
+
+  it("[R-COM-42] Vazamento médio: 6% e dois suspeitos", async () => {
+    const r = await apply(mkBank(), { type: "vazamento", severity: "media" });
+    expect(entry(r.bank).losses.accrued).toBe(60);
+    expect(r.result.suspects).toEqual({ count: 2, mustInclude: null });
+  });
+
+  it("[R-COM-43] Vazamento grave: 15% e 1 ponto de progresso, e três suspeitos", async () => {
+    const r = await apply(mkBank({ businesses: [biz("a", { progress: 2 })] }), { type: "vazamento", severity: "grave" });
+    expect(entry(r.bank)).toMatchObject({ progress: 1, losses: { accrued: 150 } });
+    expect(r.result.suspects).toEqual({ count: 3, mustInclude: null });
+  });
+});
+
+describe("G04 — Fraude e Assalto grave com suspeitos", () => {
+  it("[R-COM-30] [R-COM-31] Fraude média: 10% e 2 suspeitos; grave: 25% e 2 suspeitos incluindo o gerente", async () => {
+    const m = await apply(mkBank(), { type: "fraude", severity: "media" });
+    expect(m.result.suspects).toEqual({ count: 2, mustInclude: null });
+    const g = await apply(mkBank(), { type: "fraude", severity: "grave" });
+    expect(entry(g.bank).losses.accrued).toBe(250);
+    expect(g.result.suspects).toEqual({ count: 2, mustInclude: "gerente" });
+    expect(openCase(g).prompt).toBe(
+      "Fraude grave: 2 funcionário(s) passam a ser suspeitos (um deles gerente). O Mestre escolhe os suspeitos, e um caso é aberto (eles continuam trabalhando)."
+    );
+    expect(openCase(g).context.loss).toBe(250);
+  });
+
+  it("[R-COM-20] [R-ASS-10] Assalto grave: grande assalto (CD +2, 25% em qualquer falha) e 2 suspeitos (guarda ou escriba)", async () => {
+    const b = mkBank({ founder: 1000, city: 2000 });
+    const roller = metaRoller([1]);
+    const real = await applyComplication(b, { businessId: "a", type: "assalto", severity: "grave", choices: { assault: "roll" } }, { roller });
+    expect(roller.calls[0].meta).toMatchObject({ kind: "assault", dc: 17, mode: null });
+    expect(real.result.assault.roll).toMatchObject({ dc: 17, lossPct: 0.25 });
+    expect(real.result.suspects).toEqual({ count: 2, mustInclude: ["guarda", "escriba"] });
+    const p = openCase(real);
+    expect(p.context).toMatchObject({ loss: real.result.assault.losses.total, lossPending: false, mustInclude: ["guarda", "escriba"] });
+    expect(p.context.loss).toBe(750);
+    expect(p.prompt).toContain("(um deles guarda ou escriba)");
+    // narrado: perda ainda desconhecida; sucesso: perda 0
+    const nar = await apply(b, { type: "assalto", severity: "grave", choices: { assault: "narrate" } });
+    expect(openCase(nar).context).toMatchObject({ loss: 0, lossPending: true });
+    const ok = await apply(b, { type: "assalto", severity: "grave", choices: { assault: "roll" } }, [20]);
+    expect(openCase(ok).context).toMatchObject({ loss: 0, lossPending: false });
+    // Mural disponível: a pendência de rolar de novo fica aberta, e a perda ainda é desconhecida
+    const mural = await apply({ ...b, modules: ["mural-dos-procurados"] }, { type: "assalto", severity: "grave", choices: { assault: "roll" } }, [1]);
+    expect(mural.pending.map((x) => x.kind)).toEqual(["assault-reroll", "open-case"]);
+    expect(openCase(mural).context).toMatchObject({ loss: 0, lossPending: true });
+  });
+});
+
+describe("G04 — número de suspeitos (o caso é da G05)", () => {
+  it("[R-SUS-02] [R-SUS-03] nível 1: sempre 2; equipe menor que o número: todos; sem equipe: sem caso", async () => {
+    const l1 = await apply(mkBank({ level: 1 }), { type: "vazamento", severity: "grave" });
+    expect(l1.result.suspects).toEqual({ count: 2, mustInclude: null });
+    expect(openCase(l1).context).toMatchObject({ count: 2, wanted: 2 });
+    const small = await apply(mkBank({ staff: [st("gerente", "comum", { id: "g" }), st("escriba", "comum", { id: "e" })] }), { type: "vazamento", severity: "grave" });
+    expect(small.result.suspects).toEqual({ count: 2, mustInclude: null });
+    expect(openCase(small).context).toMatchObject({ count: 2, wanted: 3 });
+    const none = await apply(mkBank({ staff: [] }), { type: "sabotagem", severity: "media" });
+    expect(none.result.suspects).toEqual({ count: 0, mustInclude: null });
+    expect(none.pending).toEqual([]);
+    expect(none.events.find((e) => e.type === "suspects-none").text).toBe("Sabotagem média: não há funcionários para ficarem sob suspeita.");
+  });
+
+  it("[R-SUS-01] complicação com suspeitos anulada ou ignorada não abre caso", async () => {
+    const b = mkBank({ extraStaff: [xo("escriba", "modron-contador")] });
+    const r = await apply(b, { type: "fraude", severity: "media" });
+    expect(r.result.ignored).toBe(true);
+    expect(r.pending).toEqual([]);
+  });
+
+  it("[R-SUS-04] a pendência open-case bloqueia o descanso até o Mestre responder (tratamento provisório)", async () => {
+    const b = mkBank({ businesses: [biz("a", { risk: "medio" })] });
+    b.clock.rest = 5;
+    // d20 1 + gerente: falha por muito (média no risco médio); d8 8 = Vazamento médio (6% e 2 suspeitos)
+    const r = await runLongRest(b, ctxR([1, 8]));
+    expect(r.done).toBe(false);
+    expect(r.pending.map((p) => p.kind)).toEqual(["open-case"]);
+    expect(isBlockingPending(r.pending[0])).toBe(true);
+    expect(describePending(r.pending[0])).toMatchObject({ title: "Suspeitos: abrir um caso", blocking: true });
+    expect(entry(r.bank).losses.accrued).toBe(60);
+    expect(await acode(applyDecision(r.bank, r.pending[0], "fechar", ctxR([])))).toBe("INVALID_ANSWER");
+    const done = await resumeLongRest(r.bank, { [r.pending[0].id]: "open" }, ctxR([]));
+    expect(done.done).toBe(true);
+    const ev = done.events.find((e) => e.type === "case-open-requested");
+    expect(ev).toMatchObject({ pendingId: r.pending[0].id, context: { count: 2, complication: { type: "vazamento" } } });
+  });
+});
+
+describe("G04 — extraordinários nas complicações", () => {
+  it("[R-EXT-11] Vampiro banqueiro: o pânico (Corrida grave) dura 28 descansos, em vez de 14", async () => {
+    const v = mkBank({ extraStaff: [xo("gerente", "vampiro-banqueiro")] });
+    const r = await apply(v, { type: "corrida", severity: "media" });
+    expect(r.result.severity).toBe("grave");
+    expect(entry(r.bank).losses.accrued).toBe(150);
+    expect(r.bank.effects.find((e) => e.kind === PANIC_EFFECT).untilRest).toBe(5 + 28);
+    const other = await apply(mkBank({ extraStaff: [xo("avaliador", "bruxa")] }), { type: "corrida", severity: "grave" });
+    expect(other.bank.effects.find((e) => e.kind === PANIC_EFFECT).untilRest).toBe(5 + 14);
+  });
+
+  it("[R-EXT-56] Modron contador como escriba: perdas do Fiscal à metade (como tesoureiro, não)", async () => {
+    const esc = mkBank({ without: ["escriba"], extraStaff: [xo("escriba", "modron-contador")] });
+    expect(entry((await apply(esc, { type: "fiscal", severity: "media" })).bank).losses.accrued).toBe(40);
+    const tes = mkBank({ extraStaff: [xo("tesoureiro", "modron-contador")] });
+    expect(entry((await apply(tes, { type: "fiscal", severity: "media" })).bank).losses.accrued).toBe(80);
+  });
+
+  it("[R-EXT-65] [R-COM-34] Anjo contador: perdas de Fraude e Sabotagem à metade (multiplica com o avaliador — D-41)", async () => {
+    const anjo = mkBank({ extraStaff: [xo("tesoureiro", "anjo-contador")] });
+    expect(entry((await apply(anjo, { type: "fraude", severity: "media" })).bank).losses.accrued).toBe(50);
+    expect(entry((await apply(anjo, { type: "sabotagem", severity: "media" })).bank).losses.accrued).toBe(25);
+    expect(entry((await apply(anjo, { type: "sabotagem", severity: "leve" })).bank).losses.accrued).toBe(68); // folha 45 + Anjo 90 = 135 → metade 67,5
+    expect(entry((await apply(anjo, { type: "calote", severity: "media" })).bank).losses.accrued).toBe(100);
+    const both = mkBank({ without: ["avaliador"], extraStaff: [st("avaliador", "mestre"), xo("tesoureiro", "anjo-contador")] });
+    const r = await apply(both, { type: "fraude", severity: "media" });
+    expect(entry(r.bank).losses.accrued).toBe(25);
+    expect(r.result.losses[0].reduction).toBe(0.75);
+    const opts = complicationOptions(anjo, { businessId: "a", type: "sabotagem", severity: "grave" });
+    expect(opts.lossPreview.total).toBe(60);
+  });
+
+  it("[R-EXT-30] Bruxa: cobra um objeto de valor sentimental em complicação média ou grave aplicada", async () => {
+    const b = mkBank({ extraStaff: [xo("avaliador", "bruxa", { id: "bx" })] });
+    const leve = await apply(b, { type: "fiscal", severity: "leve" });
+    expect(leve.pending).toEqual([]);
+    const media = await apply(b, { type: "fiscal", severity: "media" });
+    expect(media.pending).toEqual([expect.objectContaining({
+      kind: "sentimental-object", options: [{ id: "ok", label: "Entendido" }],
+      context: { entryId: "a", staffId: "bx", complication: { type: "fiscal", severity: "media" } }
+    })]);
+    expect(media.events.find((e) => e.type === "sentimental-object").text).toBe("Bruxa cobra um objeto de valor sentimental (Fiscal média).");
+    expect(isBlockingPending(media.pending[0])).toBe(false);
+    const grave = await resolvePendingComplication({ ...b, businesses: [] }, { kind: "complication", context: { complication: { type: "corrida", severity: "grave" } } }, {}, ctxR());
+    expect(grave.pending[0].context).toMatchObject({ entryId: null });
+    expect(grave.pending[0].id).toMatch(/^sentimental-corrida-banco-bx-/);
+    // anulada por módulo: não cobra
+    const cancelled = await apply({ ...b, modules: ["arauto-da-praca"] }, { type: "corrida", severity: "media", choices: { modules: ["arauto-da-praca:ignore"] } });
+    expect(cancelled.pending).toEqual([]);
+  });
+
+  it("[R-EXT-57] Esqueletos vigias: uma vez a cada 7 descansos, ignoram um Assalto leve", async () => {
+    const b = mkBank({ extraStaff: [xo("guarda", "esqueletos-vigias", { id: "sk", count: 3 })] });
+    const opts = complicationOptions(b, { businessId: "a", type: "assalto", severity: "leve" });
+    expect(opts.groups.map((g) => g.key)).toEqual(["skeletons"]);
+    expect(opts.groups[0].options).toEqual([{ id: "sk", label: "Esqueletos vigias: ignorar o Assalto leve", value: "sk" }]);
+    expect(opts.needsDecision).toBe(true);
+    expect(complicationOptions(b, { businessId: "a", type: "assalto", severity: "media" }).groups.map((g) => g.key)).toEqual(["assault"]);
+    const r = await apply(b, { type: "assalto", severity: "leve", choices: { skeletons: "sk" } });
+    expect(r.result).toMatchObject({ ignored: true, ignoredBy: "esqueletos-vigias" });
+    expect(entry(r.bank).progress).toBe(1);
+    expect(r.bank.cooldowns[skeletonsCooldownKey("sk")]).toBe(5);
+    expect(r.events.find((e) => e.type === "extra-ignore-used").text).toBe("Esqueletos vigias ignoram o Assalto leve (uma vez a cada 7 descansos longos).");
+    // na mesma janela de 7 não oferece nem aceita; na janela seguinte, sim (D-120)
+    expect(complicationOptions(r.bank, { businessId: "a", type: "assalto", severity: "leve" }).groups).toEqual([]);
+    expect(await acode(apply(r.bank, { type: "assalto", severity: "leve", choices: { skeletons: true } }))).toBe("PERK_UNAVAILABLE");
+    const later = { ...r.bank, clock: { rest: 7, openedAtRest: 0 } };
+    const again = await apply(later, { type: "assalto", severity: "leve", choices: { skeletons: true } });
+    expect(again.result.ignoredBy).toBe("esqueletos-vigias");
+    // só Assalto leve
+    expect(await acode(apply(b, { type: "calote", severity: "leve", choices: { skeletons: "sk" } }))).toBe("PERK_UNAVAILABLE");
+    const off = await apply(b, { type: "assalto", severity: "leve", choices: { skeletons: false } });
+    expect(entry(off.bank).progress).toBe(0);
+    // com o Mural também escolhido, só o Mural é gasto (D-241, D-344)
+    const both = await apply({ ...b, modules: ["mural-dos-procurados"] }, {
+      type: "assalto", severity: "leve", choices: { skeletons: "sk", modules: ["mural-dos-procurados:ignore"] }
+    });
+    expect(both.result.ignoredBy).toBe("mural-dos-procurados");
+    expect(both.bank.cooldowns[skeletonsCooldownKey("sk")]).toBeUndefined();
+  });
+
+  it("[R-EXT-58] Ogro porteiro no assalto de complicação: rolar de novo pela pendência (detalhes em assault.test)", async () => {
+    const b = mkBank({ level: 3, founder: 1000, city: 0, extraStaff: [xo("guarda", "ogro-porteiro", { id: "og" })] });
+    const r = await apply(b, { type: "assalto", severity: "media", choices: { assault: "roll" } }, [1]);
+    expect(r.pending[0]).toMatchObject({ kind: "assault-reroll" });
+    expect(r.pending[0].options.map((o) => o.id)).toEqual(["reroll-extra:og", "accept"]);
+    // a resposta da pendência (decisions) escolhe a fonte
+    const rr = await applyDecision(r.bank, r.pending[0], "reroll-extra:og", ctxR([20]));
+    expect(rr.roll.success).toBe(true);
+    expect(rr.events[0].type).toBe("extra-reroll-used");
+    const ac = await applyDecision(r.bank, r.pending[0], "accept", ctxR([]));
+    expect(ac.losses.founder).toBe(250); // falha por 5+ sem Gárgulas: 25%
+  });
+});
+
+describe("G04 — casos de borda", () => {
+  it("[R-COM-32] extraordinário personalizado que deixa um tipo um grau mais grave (texto 'mais')", () => {
+    const base = defaultCatalog();
+    const catalog = { ...base, extraordinary: { ...base.extraordinary, azarado: { ...base.extraordinary.bruxa, id: "azarado", name: "Azarado", effects: { calotSeverityShift: 1 } } } };
+    const b = mkBank({ extraStaff: [xo("avaliador", "azarado")] });
+    const r = adjustSeverity(b, { type: "calote", severity: "leve" }, { catalog });
+    expect(r.severity).toBe("media");
+    expect(r.steps[0].text).toBe("Azarado: Calote um grau mais grave.");
+  });
+
+  it("[R-EXT-65] Sabotagem com extraordinários sem redução em outras funções; checkAndResolve com escolhas aplica direto", async () => {
+    const b = mkBank({ extraStaff: [xo("tesoureiro", "anjo-contador"), xo("avaliador", "dragonete-avaliador")] });
+    expect(entry((await apply(b, { type: "sabotagem", severity: "media" })).bank).losses.accrued).toBe(25);
+    const r = await checkAndResolve(mkBank({ businesses: [biz("a", { risk: "alto" })] }), "a", { tested: true, margin: -5 }, ctxR([7]), { payNow: true });
+    expect(r.result).toMatchObject({ type: "sabotagem", severity: "grave" });
+    expect(entry(r.bank).losses).toEqual({ accrued: 120, paid: 120 });
+  });
+
+  it("[R-COM-40] completeDefenseWork tira a obra de reparo da fila quando chamada direto", () => {
+    const item = { id: "rep", kind: "defense", targetId: "sinos-e-fios", readyAtRest: 6, cost: 75, data: { repair: true } };
+    const b = { ...mkBank(), defenses: ["sinos-e-fios"], disabledDefenses: ["sinos-e-fios"], construction: [item, { ...item, id: "outra" }] };
+    const r = completeDefenseWork(b, item);
+    expect(r.bank.construction.map((x) => x.id)).toEqual(["outra"]);
+    expect(r.bank.disabledDefenses).toEqual([]);
   });
 });

@@ -3,7 +3,8 @@
  *
  *   registerRestRunner() ........ registra runBankRest em rest-hook (registerRestHandler); chamar no "ready".
  *   runBankRest(bank, opts) ..... avança o banco um descanso longo (ou continua um descanso parado):
- *       1. ctx = dice.makeCtx(); bônus do fundador nas perícias (inv, his, sur, ins, per, dec, itm) lidos da ficha;
+ *       1. ctx = dice.makeCtx(); bônus do fundador nas 18 perícias lidos da ficha, mais os pares
+ *          "perícia:atributo" dos negócios em andamento com atributo diferente do padrão (B1, D-381);
  *       2. runLongRest (ou resumeLongRest se já houver um descanso parado — restInProgress);
  *       3. enquanto houver decisão que bloqueia: diálogo de decisão → resumeLongRest; grava o banco após TODA
  *          chamada (se o mestre fechar o diálogo, o descanso fica parado e pode ser continuado depois);
@@ -12,7 +13,7 @@
  *       opts = { source: "manual"|"sheet", actorId, requestedBy }
  *       → { done, events, bank } ou null (erro)
  *   abortBankRest(bankId) ....... interrompe o descanso parado (abortLongRest) e grava.
- *   FOUNDER_SKILLS .............. perícias lidas da ficha do fundador.
+ *   FOUNDER_SKILLS .............. perícias lidas da ficha do fundador (as 18 do 5.5).
  */
 import { MODULE_ID } from "./settings.mjs";
 import * as storage from "./storage.mjs";
@@ -21,26 +22,36 @@ import { founderSkillBonus } from "./actors.mjs";
 import { postBankCard } from "./chat.mjs";
 import { registerRestHandler } from "./rest-hook.mjs";
 import { RuleError } from "../rules/util.mjs";
+import { SKILLS, checkKey } from "../rules/data/businesses.mjs";
 import { runLongRest, resumeLongRest, abortLongRest, restInProgress } from "../rules/engine.mjs";
 import { describePending, isBlockingPending } from "../rules/decisions.mjs";
 import { canRemoteTest } from "../rules/modules.mjs";
 import { askDecision } from "./apps/decision-dialog.mjs";
 import { resolvePendings, sheetEffects, applySheetOps, showError } from "./apps/common.mjs";
 
-/** Perícias do fundador usadas pelos negócios (abreviações dnd5e). */
-export const FOUNDER_SKILLS = Object.freeze(["inv", "his", "sur", "ins", "per", "dec", "itm"]);
+/** Perícias do fundador usadas pelos negócios (abreviações dnd5e; as 18 do 5.5 — B1). */
+export const FOUNDER_SKILLS = Object.freeze(Object.keys(SKILLS));
 
-/** Bônus do fundador por perícia, lidos da ficha; null sem ficha. @param {object} bank @returns {Record<string,number>|null} */
+/**
+ * Bônus do fundador lidos da ficha, por checkKey(perícia, atributo): as 18 perícias com o atributo padrão e,
+ * para cada negócio em andamento com outro atributo, o par "perícia:atributo" (D-381). null sem ficha.
+ * @param {object} bank @returns {Record<string,number>|null}
+ */
 export function founderSkills(bank) {
   const actor = game.actors.get(bank.founderActorId);
   if (!actor) return null;
   const out = {};
-  for (const skill of FOUNDER_SKILLS) {
+  const read = (key, skill, ability) => {
     try {
-      out[skill] = founderSkillBonus(actor, skill);
+      out[key] = founderSkillBonus(actor, skill, ability);
     } catch {
       /* ficha sem a perícia: o gerente testa */
     }
+  };
+  for (const skill of FOUNDER_SKILLS) read(skill, skill);
+  for (const e of bank.businesses ?? []) {
+    const key = checkKey(e.skill, e.ability);
+    if (key !== e.skill) read(key, e.skill, e.ability);
   }
   return Object.keys(out).length ? out : null;
 }

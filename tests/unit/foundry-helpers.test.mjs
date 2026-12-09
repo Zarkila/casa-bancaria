@@ -81,6 +81,18 @@ describe("F14 moedas das fichas (D-230)", () => {
     expect(founderSkillBonus(actor, "his")).toBe(0);
     expect(() => founderSkillBonus(actor, "xyz")).toThrow(expect.objectContaining({ code: "UNKNOWN_SKILL" }));
   });
+
+  it("[R-B1-05] perícia com outro atributo: total − mod do atributo da perícia + mod do escolhido", () => {
+    const actor = { system: {
+      skills: { itm: { total: 7, ability: "cha" } },
+      abilities: { cha: { mod: 3 }, int: { mod: -1 }, str: {} }
+    } };
+    expect(founderSkillBonus(actor, "itm")).toBe(7);
+    expect(founderSkillBonus(actor, "itm", "cha")).toBe(7);
+    expect(founderSkillBonus(actor, "itm", "int")).toBe(3);
+    expect(founderSkillBonus(actor, "itm", "str")).toBe(4);
+    expect(founderSkillBonus({ system: { skills: { itm: { total: 2 } } } }, "itm", "int")).toBe(2);
+  });
 });
 
 describe("F14 auxiliares da camada Foundry", () => {

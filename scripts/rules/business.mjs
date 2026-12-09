@@ -9,7 +9,10 @@
  * Entrada de negócio em bank.businesses (só negócios EM ANDAMENTO — D-162):
  *   { id ............... id da entrada (único, inclusive frente aos já usados pelo favor da doca)
  *     businessId ....... id do catálogo (ctx.catalog.businesses; personalizados do mestre — D-31)
- *     name, level, risk, skill, skillText, dc, required (pontos de progresso), profit, capital ... cópia
+ *     name, level, risk, skill, ability, skillText, dc, required (pontos de progresso), profit, capital ... cópia
+ *                        (a entrada guarda tudo o que o teste e a conclusão usam: o negócio continua mesmo se o
+ *                        personalizado for editado ou excluído do catálogo — D-382; entradas antigas sem
+ *                        `ability` usam o atributo padrão da perícia)
  *     capitalSources ... { founder, city, clients: { [clientEntryId]: po } } (deposits.mjs lê city/clients)
  *     progress ......... pontos acumulados (0..required)
  *     startedAtRest .... descanso em que começou (o 1º teste é no descanso seguinte)
@@ -41,6 +44,11 @@
  *   addBusinessLoss(bank, entryId, amount, { payNow, source }, ctx) → { ..., applied, capped }
  *   setBusinessFlag(bank, entryId, key, value) · loseProgress(bank, entryId, n) · resetProgress(bank, entryId)
  *
+ * API — negócios personalizados do mestre (B1/B2, D-380..D-383; puras, sobre a lista `custom` da setting)
+ *   upsertCustomBusiness(custom, item) → { custom, item }   cria/substitui pelo id (valida com mergeCustom)
+ *   removeCustomBusiness(custom, businessId) → custom       BOOK_BUSINESS (do livro), UNKNOWN_BUSINESS
+ *   customBusinessUsage(banks, businessId) → [{ bankId, bankName, entryId, progress, required }]
+ *
  * Pendências criadas (kind): "complication" (context: { complication:{type, severity}, businessIds, source } — mesmo formato
  *   de modules.mjs/F11),
  *   "sentimental-object" (Bruxa), "business-founder-test" (gerente vago, fundador presente sem bônus informado).
@@ -58,6 +66,8 @@ import { takeDepositCapital, returnDepositCapital, recordDepositorLoss } from ".
 import { applyToOverdraft } from "./perks.mjs";
 import { canRemoteTest } from "./modules.mjs";
 import { PERKS, clientPerks, fishermenBonusAvailable, useClientPerk, recordClientLoss } from "./clients.mjs";
+import { checkAbility, checkLabel, checkKey, BUSINESSES } from "./data/businesses.mjs";
+import { defaultCatalog, mergeCustom } from "./data/index.mjs";
 
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
@@ -327,7 +337,8 @@ export async function startBusiness(bank, args, ctx) {
     level: def.level,
     risk: def.risk,
     skill: def.skill,
-    skillText: def.skillText,
+    ability: checkAbility(def.skill, def.ability),
+    skillText: checkLabel(def.skill, def.ability),
     dc: def.dc,
     required: def.progress,
     profit: def.profit,
@@ -406,9 +417,10 @@ function noTest(bank, entry, reason, text, pending = []) {
   };
 }
 
-function founderBonusFor(founderSkillBonus, skill) {
+/** Bônus do fundador para o teste da entrada: número direto ou mapa por checkKey(perícia, atributo) (D-381). */
+function founderBonusFor(founderSkillBonus, entry) {
   if (typeof founderSkillBonus === "number") return founderSkillBonus;
-  const value = founderSkillBonus?.[skill];
+  const value = founderSkillBonus?.[checkKey(entry.skill, entry.ability)];
   return typeof value === "number" ? value : null;
 }
 
@@ -448,7 +460,8 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     throw new RuleError("REMOTE_TEST_UNAVAILABLE", "Testar à distância exige os Corvos Mensageiros.");
   }
   const present = (opts.founderPresent ?? bank.founderPresent) === true;
-  const founderBonus = founderBonusFor(opts.founderSkillBonus, entry.skill);
+  const founderBonus = founderBonusFor(opts.founderSkillBonus, entry);
+  const label = checkLabel(entry.skill, entry.ability);
   const managerBonus = managerTestBonus(bank, c);
   const vac = vacancyEffects(bank, c);
   let roller;
@@ -460,13 +473,13 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     roller = "gerente";
     base = managerBonus;
   } else if (present || remote) {
-    const text = `Gerente vago: o fundador precisa testar ${entry.name} com ${entry.skillText}.`;
+    const text = `Gerente vago: o fundador precisa testar ${entry.name} com ${label}.`;
     return noTest(bank, entry, "founder-bonus-missing", text, [{
       id: `founder-test-${entry.id}-${rest}`,
       kind: "business-founder-test",
       prompt: `${text} Informe o bônus da perícia na ficha.`,
       options: [{ id: "ok", label: "Entendido" }],
-      context: { entryId: entry.id, skill: entry.skill }
+      context: { entryId: entry.id, skill: entry.skill, ability: checkAbility(entry.skill, entry.ability), skillText: label }
     }]);
   } else {
     return noTest(bank, entry, "manager-vacant", `Gerente vago e fundador ausente: ${entry.name} não é testado.`);
@@ -554,7 +567,8 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     progress: target.progress,
     required: target.required,
     complete,
-    text: `${entry.name}: ${who} testa${mode} — d20 ${d20} ${sign} ${Math.abs(bonus)} = ${total} contra CD ${entry.dc}` +
+    skillText: label,
+    text: `${entry.name}: ${who} testa ${label}${mode} — d20 ${d20} ${sign} ${Math.abs(bonus)} = ${total} contra CD ${entry.dc}` +
       ` (${gained > 0 ? `+${gained} de progresso` : "falha"}; progresso ${target.progress}/${target.required})` +
       `${complete ? ". Negócio completo!" : "."}`
   });
@@ -773,4 +787,53 @@ export function loseProgress(bank, entryId, n) {
  */
 export function resetProgress(bank, entryId) {
   return loseProgress(bank, entryId, findBusiness(bank, entryId).progress);
+}
+
+/* ------------------------- negócios personalizados (B1/B2) ------------------------- */
+
+/**
+ * Cria ou substitui (mesmo id) um negócio personalizado na lista `custom.businesses`, validando com mergeCustom
+ * (perícia e atributo válidos — B1). Não mexe nas entradas em andamento (D-382).
+ * @param {{businesses?:object[]}} custom @param {object} item
+ * @returns {{custom:object, item:object}} nova lista e o item normalizado (com ability e skillText)
+ * @throws {RuleError} CUSTOM_INVALID, CUSTOM_ID_CONFLICT
+ */
+export function upsertCustomBusiness(custom, item) {
+  const list = (custom?.businesses ?? []).filter((x) => x.id !== item?.id);
+  const next = { ...clone(custom ?? {}), businesses: [...clone(list), clone(item)] };
+  const merged = mergeCustom(defaultCatalog(), { businesses: next.businesses });
+  return { custom: next, item: clone(merged.businesses[item.id]) };
+}
+
+/**
+ * Exclui um negócio personalizado da lista (B2). Negócios do livro não podem ser excluídos.
+ * @param {{businesses?:object[]}} custom @param {string} businessId @returns {object} novo `custom`
+ * @throws {RuleError} BOOK_BUSINESS, UNKNOWN_BUSINESS
+ */
+export function removeCustomBusiness(custom, businessId) {
+  if (Object.hasOwn(BUSINESSES, businessId)) {
+    throw new RuleError("BOOK_BUSINESS", "Negócios das regras do livro não podem ser excluídos.");
+  }
+  const list = custom?.businesses ?? [];
+  if (!list.some((x) => x.id === businessId)) {
+    throw new RuleError("UNKNOWN_BUSINESS", `Negócio personalizado não encontrado: ${businessId}.`);
+  }
+  return { ...clone(custom), businesses: clone(list.filter((x) => x.id !== businessId)) };
+}
+
+/**
+ * Bancos em que o negócio está em andamento (aviso antes de excluir — B2).
+ * @param {object[]|Record<string,object>} banks @param {string} businessId
+ * @returns {{bankId:string, bankName:string, entryId:string, progress:number, required:number}[]}
+ */
+export function customBusinessUsage(banks, businessId) {
+  const out = [];
+  for (const bank of Object.values(banks ?? {})) {
+    for (const e of bank?.businesses ?? []) {
+      if (e.businessId === businessId) {
+        out.push({ bankId: bank.id, bankName: bank.name, entryId: e.id, progress: e.progress, required: e.required });
+      }
+    }
+  }
+  return out;
 }

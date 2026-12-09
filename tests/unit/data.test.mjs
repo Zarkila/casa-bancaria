@@ -11,8 +11,8 @@ import {
   VAULT_RULES, ENCHANTMENTS,
   DEFENSE_CATEGORIES, DEFENSES, SECURITY_RULES,
   DEPOSIT_RULES, CLIENTS, CLIENT_RULES,
-  SKILLS, BUSINESSES, BUSINESS_RULES,
-  RISKS, SEVERITIES, SEVERITY_ORDER, SEVERITY_BY_RESULT, COMPLICATIONS, COMPLICATION_ORDER,
+  SKILLS, ABILITIES, BUSINESSES, BUSINESS_RULES, checkLabel, checkKey, checkAbility,
+  RISKS, SEVERITIES, SEVERITY_ORDER, COMPLICATIONS, COMPLICATION_ORDER,
   COMPLICATION_RULES, SEVERITY_BY_FAILURE, MODULES, MODULE_RULES,
   ASSAULT_RULES, NARRATED_RULES, NARRATED_STEPS,
   CASE_RULES, ECHO_RULES, ECHOES, ECHO_ORDER
@@ -195,8 +195,7 @@ describe("funcionários extraordinários", () => {
         refusesBusinesses: ["mercadoria-sem-procedencia", "companhia-de-mercenarios"] }],
     ["[R-EXT-09]", "vampiro-banqueiro", "Vampiro banqueiro", ["gerente"], 2000, "2.000 po", 120, "120 po",
       { managerBonus: 8, depositIncomeBonus: 0.02, calotSeverityShift: -1,
-        severityChanges: [{ type: "corrida", from: "media", to: "grave" }], panicRests: 28, neverCulprit: true,
-        corridaSeverityShift: 1 /* legado v1.0 até a G04 */ }],
+        severityChanges: [{ type: "corrida", from: "media", to: "grave" }], panicRests: 28, neverCulprit: true }],
     ["[R-EXT-12]", "modron-contador", "Modron contador", ["escriba", "tesoureiro"], 2000, "2.000 po", 0, "sem folha",
       { refusesHighRisk: true, ignoreFraud: true, fiscalLossReduction: 0.5, incomeRate: 0.07 }],
     ["[R-EXT-16]", "diabrete-arquivista", "Diabrete arquivista", ["escriba"], 800, "800 po", 30, "30 po",
@@ -208,7 +207,7 @@ describe("funcionários extraordinários", () => {
     ["[R-EXT-25]", "automato-das-lentes", "Automato das lentes", ["avaliador"], 1000, "1.000 po", 90, "90 po",
       { fraudSeverityShift: -1, businessTestBonus: 1 }],
     ["[R-EXT-28]", "bruxa", "Bruxa", ["avaliador"], 500, "500 po", 40, "40 po",
-      { calotSeverityShift: -1, sentimentalObjectOn: ["media", "grave"], sentimentalObjectPerBusiness: true /* legado até a G04 */ }],
+      { calotSeverityShift: -1, sentimentalObjectOn: ["media", "grave"], sentimentalObjectPerBusiness: true /* legado: ainda lido por business.mjs (G03) */ }],
     ["[R-EXT-31]", "dao-contador-de-gemas", "Dao contador de gemas", ["tesoureiro"], 3000, "3.000 po", 100, "100 po",
       { incomeRate: 0.05, depositIncomeBonus: 0.03, profitCutPct: 0.05 }],
     ["[R-EXT-34]", "naga-guardia", "Naga guardiã", ["tesoureiro"], 2500, "2.500 po", 90, "90 po",
@@ -621,11 +620,11 @@ describe("negócios", () => {
   for (const [rid, id, name, level, risk, capital, dc, progress, profit, skill] of rows) {
     it(`${rid} ${name}: nível ${level}, ${risk}, ${capital} po, CD ${dc}, prog. ${progress}, lucro ${profit} po`, () => {
       const x = BUSINESSES[id];
-      expect(x).toEqual({ id, name, level, risk, capital, dc, progress, profit, skill, skillText: SKILLS[skill].text });
+      expect(x).toEqual({ id, name, level, risk, capital, dc, progress, profit, skill, ability: SKILLS[skill].ability, skillText: SKILLS[skill].text });
     });
   }
-  it("[R-NEG-31] perícias: habilidade, nome em português e abreviação dnd5e", () => {
-    expect(Object.values(SKILLS).map((s) => [s.id, s.ability, s.text])).toEqual([
+  it("[R-NEG-31] perícias do PDF: habilidade, nome em português e abreviação dnd5e", () => {
+    expect(["inv", "his", "sur", "ins", "per", "dec", "itm"].map((k) => [k, SKILLS[k].ability, SKILLS[k].text])).toEqual([
       ["inv", "int", "Inteligência (Investigação)"],
       ["his", "int", "Inteligência (História)"],
       ["sur", "wis", "Sabedoria (Sobrevivência)"],
@@ -634,6 +633,47 @@ describe("negócios", () => {
       ["dec", "cha", "Carisma (Enganação)"],
       ["itm", "cha", "Carisma (Intimidação)"]
     ]);
+  });
+  it("[R-B1-01] as 18 perícias do D&D 5.5 com o atributo padrão (abreviações dnd5e), em ordem alfabética", () => {
+    expect(Object.values(SKILLS).map((s) => [s.id, s.ability, s.name])).toEqual([
+      ["acr", "dex", "Acrobacia"], ["ani", "wis", "Adestrar Animais"], ["arc", "int", "Arcanismo"],
+      ["ath", "str", "Atletismo"], ["prf", "cha", "Atuação"], ["dec", "cha", "Enganação"],
+      ["ste", "dex", "Furtividade"], ["his", "int", "História"], ["itm", "cha", "Intimidação"],
+      ["ins", "wis", "Intuição"], ["inv", "int", "Investigação"], ["med", "wis", "Medicina"],
+      ["nat", "int", "Natureza"], ["prc", "wis", "Percepção"], ["per", "cha", "Persuasão"],
+      ["slt", "dex", "Prestidigitação"], ["rel", "int", "Religião"], ["sur", "wis", "Sobrevivência"]
+    ]);
+    for (const s of Object.values(SKILLS)) {
+      expect(s.abilityName).toBe(ABILITIES[s.ability].name);
+      expect(s.text).toBe(`${s.abilityName} (${s.name})`);
+    }
+    expect(Object.values(ABILITIES).map((a) => [a.id, a.name, a.short])).toEqual([
+      ["str", "Força", "For"], ["dex", "Destreza", "Des"], ["con", "Constituição", "Con"],
+      ["int", "Inteligência", "Int"], ["wis", "Sabedoria", "Sab"], ["cha", "Carisma", "Car"]
+    ]);
+    expect(defaultCatalog().abilities).toBe(ABILITIES);
+    expect(defaultCatalog().skills).toBe(SKILLS);
+  });
+  it("[R-B1-02] negócios do livro usam o atributo padrão da perícia, igual ao texto do PDF", () => {
+    for (const x of Object.values(BUSINESSES)) {
+      expect(x.ability).toBe(SKILLS[x.skill].ability);
+      expect(x.skillText).toBe(checkLabel(x.skill, x.ability));
+    }
+    expect(BUSINESSES["companhia-de-mercenarios"].skillText).toBe("Carisma (Intimidação)");
+  });
+  it("[R-B1-03] checkLabel mostra \"Atributo (Perícia)\" com o atributo escolhido; checkKey/checkAbility", () => {
+    expect(checkLabel("itm", "int")).toBe("Inteligência (Intimidação)");
+    expect(checkLabel("itm")).toBe("Carisma (Intimidação)");
+    expect(checkLabel("ath", "xyz")).toBe("Força (Atletismo)");
+    expect(checkLabel("xyz", "int")).toBe("xyz");
+    expect(checkLabel(undefined)).toBe("");
+    expect(checkAbility("itm", "int")).toBe("int");
+    expect(checkAbility("itm", null)).toBe("cha");
+    expect(checkAbility("xyz")).toBeNull();
+    expect(checkKey("itm", "int")).toBe("itm:int");
+    expect(checkKey("itm", "cha")).toBe("itm");
+    expect(checkKey("itm")).toBe("itm");
+    expect(checkKey("xyz", "int")).toBe("xyz");
   });
   it("dados de progresso: igualar a CD = 1; superar por 5+ = 2 (comportamento em F08)", () => {
     expect(BUSINESS_RULES.progressOnMeet).toBe(1);
@@ -666,10 +706,9 @@ describe("complicações", () => {
       alwaysMoreThanOne: true, keepWorking: true
     });
   });
-  it("dados legados da v1.0 que o código antigo ainda lê (a G04 troca pela regra nova)", () => {
-    expect(Object.values(RISKS).map((r) => r.triggerMarginBelow)).toEqual([0, 2, 5]);
-    expect(SEVERITY_BY_RESULT.map((s) => [s.severity, s.minMargin])).toEqual([["leve", 0], ["media", -4], ["grave", null]]);
-    expect(COMPLICATION_RULES.die).toBe("1d6");
+  it("a G04 removeu os dados legados da v1.0 (gatilho no sucesso, gravidade pela margem, d6 — D-312)", () => {
+    expect(Object.values(RISKS).map((r) => r.triggerMarginBelow)).toEqual([undefined, undefined, undefined]);
+    expect(COMPLICATION_RULES.die).toBeUndefined();
   });
 
   it("d8: 1 Calote, 2 Assalto, 3 Fiscal, 4 Corrida, 5 Revolta, 6 Fraude, 7 Sabotagem, 8 Vazamento", () => {
@@ -986,7 +1025,7 @@ describe("catálogo", () => {
       payroll: 0, payrollText: "sem folha", perUnit: false, advantageText: "", priceText: "",
       effects: { securityBonus: 2 }, custom: true
     });
-    expect(merged.businesses["feira-de-gado"]).toEqual({ ...customBusiness, skillText: "Sabedoria (Sobrevivência)", custom: true });
+    expect(merged.businesses["feira-de-gado"]).toEqual({ ...customBusiness, ability: "wis", skillText: "Sabedoria (Sobrevivência)", custom: true });
     expect(merged.clients["cofre-do-ferreiro"]).toEqual({
       ...customClient, depositText: "450 po", text: "", effects: {}, custom: true
     });
@@ -1013,6 +1052,15 @@ describe("catálogo", () => {
     }
   });
 
+  it("[R-B1-02] [R-B1-04] negócio personalizado com atributo escolhido: texto \"Atributo (Perícia)\" recalculado", () => {
+    const m = mergeCustom(defaultCatalog(), { businesses: [
+      { ...customBusiness, skill: "itm", ability: "int", skillText: "texto velho" },
+      { ...customBusiness, id: "corrida", skill: "ath", ability: null }
+    ] });
+    expect(m.businesses["feira-de-gado"]).toMatchObject({ skill: "itm", ability: "int", skillText: "Inteligência (Intimidação)", custom: true });
+    expect(m.businesses.corrida).toMatchObject({ skill: "ath", ability: "str", skillText: "Força (Atletismo)" });
+  });
+
   const bad = [
     ["lista não é array", { clients: { id: "x" } }, "CUSTOM_INVALID"],
     ["item não é objeto", { clients: ["x"] }, "CUSTOM_INVALID"],
@@ -1036,7 +1084,9 @@ describe("catálogo", () => {
     ["lucro negativo", { businesses: [{ ...customBusiness, profit: -5 }] }, "CUSTOM_INVALID"],
     ["progresso 0", { businesses: [{ ...customBusiness, progress: 0 }] }, "CUSTOM_INVALID"],
     ["progresso fracionário", { businesses: [{ ...customBusiness, progress: 1.5 }] }, "CUSTOM_INVALID"],
-    ["perícia inválida", { businesses: [{ ...customBusiness, skill: "ath" }] }, "CUSTOM_INVALID"],
+    ["perícia inválida", { businesses: [{ ...customBusiness, skill: "xyz" }] }, "CUSTOM_INVALID"],
+    ["[R-B1-04] atributo inválido", { businesses: [{ ...customBusiness, ability: "sorte" }] }, "CUSTOM_INVALID"],
+    ["[R-B1-04] atributo herdado de Object", { businesses: [{ ...customBusiness, ability: "toString" }] }, "CUSTOM_INVALID"],
     ["cliente nível 0", { clients: [{ ...customClient, level: 0 }] }, "CUSTOM_INVALID"],
     ["depósito negativo", { clients: [{ ...customClient, deposit: -1 }] }, "CUSTOM_INVALID"],
     ["renda ausente", { clients: [{ ...customClient, income: undefined }] }, "CUSTOM_INVALID"],

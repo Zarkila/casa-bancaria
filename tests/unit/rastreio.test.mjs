@@ -11,7 +11,7 @@ const UNIT = join(ROOT, "tests", "unit");
 export function parseRastreio(markdown) {
   const rows = [];
   for (const line of markdown.split("\n")) {
-    const m = line.match(/^\|\s*(R-[A-Z]+-\d{2})\s*\|(.*)\|\s*([^|]*?)\s*\|\s*([FG]\d{2})\s*\|\s*$/);
+    const m = line.match(/^\|\s*(R-[A-Z][A-Z0-9]*-\d{2})\s*\|(.*)\|\s*([^|]*?)\s*\|\s*([FG]\d{2}|B\d{1,2})\s*\|\s*$/);
     if (m) rows.push({ id: m[1], rule: m[2].trim(), page: m[3], feature: m[4] });
   }
   return rows;
@@ -32,7 +32,7 @@ describe("rastreio das regras", () => {
       expect(r.page.length).toBeGreaterThan(0);
     }
     expect(Array.isArray(features)).toBe(true);
-    for (const f of features) expect(f).toMatch(/^[FG]\d{2}$/);
+    for (const f of features) expect(f).toMatch(/^([FG]\d{2}|B\d{1,2})$/);
   });
 
   it("nenhum R-ID duplicado", () => {
@@ -51,10 +51,11 @@ describe("rastreio das regras", () => {
 
   it("parseRastreio ignora linhas que não são regras", () => {
     const md = "| R-ID | Regra | Página | Funcionalidade |\n|---|---|---|---|\n| R-ABC-01 | x \\| y | 3 | F01 |\n" +
-      "| R-ABC-02 | nova | 7 | G05 |\n| R-ABC-03 | removida (só ID e motivo) |\ntexto";
+      "| R-ABC-02 | nova | 7 | G05 |\n| R-ABC-03 | removida (só ID e motivo) |\n| R-B1-01 | pedido | pedido v1.1 | B1 |\ntexto";
     expect(parseRastreio(md)).toEqual([
       { id: "R-ABC-01", rule: "x \\| y", page: "3", feature: "F01" },
-      { id: "R-ABC-02", rule: "nova", page: "7", feature: "G05" }
+      { id: "R-ABC-02", rule: "nova", page: "7", feature: "G05" },
+      { id: "R-B1-01", rule: "pedido", page: "pedido v1.1", feature: "B1" }
     ]);
   });
 });

@@ -25,7 +25,11 @@ import {
 } from "../../rules/clients.mjs";
 import { creditLetterStatus, issueCreditLetter, overdraftStatus, overdraftWithdraw, repayOverdraft } from "../../rules/perks.mjs";
 import { buyModule } from "../../rules/modules.mjs";
-import { setOffer, setDishonest, startQuote, startBusiness, cancelBusiness, availableBusinesses } from "../../rules/business.mjs";
+import {
+  setOffer, setDishonest, startQuote, startBusiness, cancelBusiness, availableBusinesses,
+  upsertCustomBusiness, removeCustomBusiness, customBusinessUsage
+} from "../../rules/business.mjs";
+import { checkLabel } from "../../rules/data/businesses.mjs";
 import { narratedAssaultSheet, applyNarratedTheft, recoverStolen, skeletonsDiscovered } from "../../rules/assault.mjs";
 import { restInProgress } from "../../rules/engine.mjs";
 import { fmtPo, signed } from "./view.mjs";
@@ -603,7 +607,7 @@ async function chooseBusiness(bank, ctx) {
     ui.notifications.warn(t("ui.noOffers"));
     return null;
   }
-  const opts = list.map((b) => ({ value: b.id, label: `${b.name} — risco ${ctx.catalog.risks[b.risk].name}, capital ${fmtPo(b.capital)}, lucro ${fmtPo(b.profit)}` }));
+  const opts = list.map((b) => ({ value: b.id, label: `${b.name} — risco ${ctx.catalog.risks[b.risk].name}, CD ${b.dc} (${checkLabel(b.skill, b.ability)}), capital ${fmtPo(b.capital)}, lucro ${fmtPo(b.profit)}` }));
   const r = await formDialog({ title: "Iniciar negócio", html: field("Negócio em oferta", select("businessId", opts)), okLabel: "Continuar", okIcon: "fa-solid fa-arrow-right" });
   return r?.businessId ?? null;
 }
@@ -694,25 +698,106 @@ async function cancelBusinessOp(bankId, dataset) {
   if (ok) await act(bankId, "Negócio cancelado", (b, c) => cancelBusiness(b, entry.id, { reason: "Cancelado pelo Mestre" }, c));
 }
 
-async function customBusiness(bankId) {
+/**
+ * Criar (sem dataset.businessId) ou editar (com ele) um negócio personalizado — B1/B2. Todas as 18 perícias e o
+ * atributo do teste (padrão da perícia ao trocar; prévia "Atributo (Perícia)"). Editar não mexe nos negócios já
+ * em andamento (D-382).
+ */
+async function customBusiness(bankId, dataset = {}) {
   const cat = makeCtx().catalog;
-  const html = para("Negócio criado pelo Mestre (D-31). Fica no catálogo do nível escolhido.", "cb-muted")
-    + field("Nome", textInput("name"))
-    + field("Nível", select("level", [1, 2, 3].map((l) => ({ value: String(l), label: cat.levels[l].name }))))
-    + field("Risco", select("risk", Object.values(cat.risks).map((x) => ({ value: x.id, label: x.name }))))
-    + field("Capital (po)", numInput("capital", { value: 500 }))
-    + field("CD", numInput("dc", { value: 12 }))
-    + field("Progresso necessário", numInput("progress", { value: 3, min: 1 }))
-    + field("Lucro (po)", numInput("profit", { value: 300 }))
-    + field("Perícia", select("skill", Object.values(cat.skills).map((s) => ({ value: s.id, label: s.text }))));
-  const r = await formDialog({ title: "Negócio personalizado", html, okLabel: "Criar", okIcon: "fa-solid fa-plus" });
+  const editId = dataset.businessId || null;
+  const old = editId ? (customItems().businesses ?? []).find((x) => x.id === editId) : null;
+  if (editId && !old) return ui.notifications.warn("Só negócios personalizados podem ser editados.");
+  const d = old ?? { name: "", level: 1, risk: "baixo", capital: 500, dc: 12, progress: 3, profit: 300, skill: "inv" };
+  const ability = d.ability ?? cat.skills[d.skill]?.ability ?? "int";
+  const skillOpts = Object.values(cat.skills).map((x) => ({ value: x.id, label: `${x.name} (padrão: ${cat.abilities[x.ability].name})` }));
+  const abilityOpts = Object.values(cat.abilities).map((a) => ({ value: a.id, label: a.name }));
+  const html = para(editId
+    ? "Editar negócio personalizado. Negócios dele já em andamento continuam com os dados de quando começaram."
+    : "Negócio criado pelo Mestre (D-31). Fica no catálogo do nível escolhido.", "cb-muted")
+    + field("Nome", textInput("name", d.name))
+    + field("Nível", select("level", [1, 2, 3].map((l) => ({ value: String(l), label: cat.levels[l].name })), String(d.level)))
+    + field("Risco", select("risk", Object.values(cat.risks).map((x) => ({ value: x.id, label: x.name })), d.risk))
+    + field("Capital (po)", numInput("capital", { value: d.capital }))
+    + field("CD", numInput("dc", { value: d.dc }))
+    + field("Progresso necessário", numInput("progress", { value: d.progress, min: 1 }))
+    + field("Lucro (po)", numInput("profit", { value: d.profit }))
+    + field("Perícia", select("skill", skillOpts, d.skill))
+    + field("Atributo do teste", select("ability", abilityOpts, ability), "Ao trocar a perícia, o atributo volta ao padrão dela; depois pode escolher outro.")
+    + `<p class="cb-check-preview">Teste: <strong>${esc(checkLabel(d.skill, ability))}</strong></p>`;
+  const r = await formDialog({
+    title: editId ? `Editar negócio — ${d.name}` : "Negócio personalizado", html,
+    okLabel: editId ? "Salvar" : "Criar", okIcon: editId ? "fa-solid fa-floppy-disk" : "fa-solid fa-plus",
+    classes: ["cb-custom-business-dialog"],
+    onRender: (root) => {
+      const form = root.querySelector("form");
+      const out = root.querySelector(".cb-check-preview strong");
+      const show = () => { out.textContent = checkLabel(form.elements.skill.value, form.elements.ability.value); };
+      form.elements.skill.addEventListener("change", () => {
+        form.elements.ability.value = cat.skills[form.elements.skill.value].ability;
+        show();
+      });
+      form.elements.ability.addEventListener("change", show);
+    }
+  });
   if (!r) return;
+  const item = {
+    name: String(r.name ?? "").trim(), level: num(r.level, 1), risk: r.risk, capital: num(r.capital), dc: num(r.dc),
+    progress: Math.max(1, Math.round(num(r.progress, 1))), profit: num(r.profit), skill: r.skill, ability: r.ability
+  };
   try {
-    await saveCustom("businesses", {
-      name: String(r.name ?? "").trim(), level: num(r.level, 1), risk: r.risk, capital: num(r.capital), dc: num(r.dc),
-      progress: Math.max(1, Math.round(num(r.progress, 1))), profit: num(r.profit), skill: r.skill
+    const custom = customItems();
+    let id = editId;
+    if (!id) {
+      const used = [
+        ...Object.keys(cat.businesses), ...(custom.businesses ?? []).map((x) => x.id),
+        ...Object.values(storage.getBanks()).flatMap((b) => (b.businesses ?? []).map((e) => e.businessId))
+      ];
+      id = uniqueId(used, `personalizado-${storage.slugify(item.name)}`);
+    }
+    const out = upsertCustomBusiness(custom, { ...(old ?? {}), ...item, id });
+    await game.settings.set(MODULE_ID, "custom", out.custom);
+    ui.notifications.info(editId ? `Negócio personalizado salvo: ${out.item.name} — ${out.item.skillText}.`
+      : `Negócio personalizado criado: ${out.item.name} — ${out.item.skillText}.`);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+/**
+ * Exclui um negócio personalizado (B2): confirmação; se estiver em andamento em algum banco, um segundo aviso
+ * lista os bancos. Os em andamento continuam até o fim com os dados da entrada (D-382/D-383).
+ */
+async function deleteCustomBusiness(bankId, dataset = {}) {
+  const id = dataset.businessId;
+  const custom = customItems();
+  const def = (custom.businesses ?? []).find((x) => x.id === id);
+  if (!def) return ui.notifications.warn("Negócios das regras do livro não podem ser excluídos.");
+  const ok = await confirmDialog({
+    title: "Excluir negócio personalizado",
+    html: para(`Excluir <strong>${esc(def.name)}</strong>? Ele sai do catálogo de todos os bancos. Isto não pode ser desfeito.`),
+    yesLabel: "Excluir", danger: true
+  });
+  if (!ok) return;
+  const banks = storage.getBanks();
+  const usage = customBusinessUsage(banks, id);
+  if (usage.length) {
+    const list = usage.map((u) => `<li><strong>${esc(u.bankName)}</strong> — progresso ${u.progress}/${u.required}</li>`).join("");
+    const sure = await confirmDialog({
+      title: "Negócio em andamento",
+      html: para(`<strong>${esc(def.name)}</strong> está em andamento em:`, "cb-negative") + `<ul class="cb-in-use">${list}</ul>`
+        + para("Se excluir, ele sai do catálogo, mas os negócios em andamento continuam até o fim com os dados de quando começaram (CD, perícia, atributo, capital, lucro e progresso). Excluir mesmo assim?"),
+      yesLabel: "Excluir mesmo assim", danger: true
     });
-    ui.notifications.info("Negócio personalizado criado.");
+    if (!sure) return;
+  }
+  try {
+    await game.settings.set(MODULE_ID, "custom", removeCustomBusiness(custom, id));
+    for (const bank of Object.values(banks)) {
+      if (!bank.offers.includes(id) && !bank.dishonest.includes(id)) continue;
+      await storage.saveBank({ ...bank, offers: bank.offers.filter((x) => x !== id), dishonest: bank.dishonest.filter((x) => x !== id) });
+    }
+    ui.notifications.info(`Negócio personalizado excluído: ${def.name}.`);
   } catch (err) {
     showError(err);
   }
@@ -828,6 +913,7 @@ export const OPS = Object.freeze({
   addItem: addItemOp, removeItem: removeItemOp, changeVault, buyEnchantment: buyEnchantmentOp, freeEnchantment,
   buyDefense: buyDefenseOp, removeDefense: removeDefenseOp, damageVault: damageVaultOp, repairVault: repairVaultOp,
   toggleOffer, toggleDishonest, startBusiness: startBusinessOp, cancelBusiness: cancelBusinessOp, customBusiness,
+  editCustomBusiness: customBusiness, deleteCustomBusiness,
   presentClient, removeClient: removeClientOp, ownerWithdraw: ownerWithdrawOp, setReturnDate, usePerk, customClient,
   buyModule: buyModuleOp
 });

@@ -30,7 +30,11 @@
       <tbody>
       {{#each items}}
         <tr class="cb-business-row" data-business-id="{{id}}">
-          <td>{{name}}{{#if custom}} <span class="cb-muted">(pers.)</span>{{/if}}{{#if needsApproval}} <i class="fa-solid fa-gavel" data-tooltip="Exige aprovação do Mestre"></i>{{/if}}</td>
+          <td>{{name}}{{#if custom}} <span class="cb-muted">(pers.)</span>{{/if}}{{#if needsApproval}} <i class="fa-solid fa-gavel" data-tooltip="Exige aprovação do Mestre"></i>{{/if}}
+            {{#if custom}}<span class="cb-custom-actions">
+              <button type="button" class="cb-icon-btn cb-edit-custom" data-action="editCustomBusiness" data-business-id="{{id}}" data-tooltip="Editar negócio personalizado" aria-label="Editar"><i class="fa-solid fa-pen"></i></button>
+              <button type="button" class="cb-icon-btn cb-danger cb-delete-custom" data-action="deleteCustomBusiness" data-business-id="{{id}}" data-tooltip="Excluir negócio personalizado" aria-label="Excluir"><i class="fa-solid fa-trash"></i></button>
+            </span>{{/if}}</td>
           <td class="cb-risk-{{riskId}}">{{risk}}</td><td>{{capital}}</td><td>{{dc}}</td><td>{{progress}}</td><td>{{profit}}</td><td>{{skill}}</td>
           <td><input type="checkbox" class="cb-offer" data-action="toggleOffer" data-business-id="{{id}}" {{checked offered}}></td>
           <td><input type="checkbox" class="cb-dishonest" data-action="toggleDishonest" data-business-id="{{id}}" {{checked dishonest}}></td>

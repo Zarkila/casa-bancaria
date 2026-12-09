@@ -86,7 +86,7 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
 - Janelas: `foundry.applications.api.ApplicationV2` + `HandlebarsApplicationMixin`, templates em `templates/`.
 - Rolagens: `new Roll(formula).evaluate()`; cartões de chat sussurrados ao GM (`ChatMessage.getWhisperRecipients("GM")`).
 - Ouro das fichas dnd5e: `actor.system.currency.{pp,gp,ep,sp,cp}` (converter para po).
-- Perícias do fundador: `actor.system.skills[abrev].total` (inv, his, sur, ins, per, dec, itm).
+- Perícias do fundador: `actor.system.skills[abrev].total` (as 18 do 5.5); com atributo escolhido diferente do da perícia, `founderSkillBonus(actor, skill, ability)` = total − mod do atributo da perícia + mod do escolhido (`system.abilities[x].mod`, D-381).
 - Hook de descanso: `dnd5e.restCompleted(actor, result, config)` com `result.longRest`.
 
 ## Versão 1.1 — acréscimos obrigatórios

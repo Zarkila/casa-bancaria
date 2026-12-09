@@ -34,10 +34,8 @@
  *     managerSuspect .................. LEGADO v1.0 (D-29, só aviso); a G05 troca por suspects/suspectsInclude
  * COMPLICATION_ORDER: ids na ordem do d8.
  *
- * LEGADO v1.0 (D-312) — lido por scripts/rules/complications.mjs até a G04 trocar pela regra nova:
- *   RISKS[id].triggerMarginBelow/triggerText (gatilho por risco, também no sucesso), SEVERITY_BY_RESULT
- *   (gravidade pelo resultado) e COMPLICATION_RULES.die ("1d6": com ele o código antigo só sorteia os 6
- *   primeiros tipos).
+ * A G04 removeu as chaves legadas da v1.0 (D-312): RISKS[id].triggerMarginBelow/triggerText,
+ * SEVERITY_BY_RESULT e COMPLICATION_RULES.die. Fica só `managerSuspect` (da G05).
  */
 import { deepFreeze } from "./freeze.mjs";
 
@@ -50,9 +48,9 @@ export const SEVERITIES = deepFreeze({
 });
 
 export const RISKS = deepFreeze({
-  baixo: { id: "baixo", name: "Baixo", maxSeverity: "leve", triggerMarginBelow: 0, triggerText: "falha" },
-  medio: { id: "medio", name: "Médio", maxSeverity: "media", triggerMarginBelow: 2, triggerText: "falha ou supera a CD por menos de 2" },
-  alto: { id: "alto", name: "Alto", maxSeverity: "grave", triggerMarginBelow: 5, triggerText: "não supera a CD por 5 ou mais" }
+  baixo: { id: "baixo", name: "Baixo", maxSeverity: "leve" },
+  medio: { id: "medio", name: "Médio", maxSeverity: "media" },
+  alto: { id: "alto", name: "Alto", maxSeverity: "grave" }
 });
 
 export const SEVERITY_BY_FAILURE = deepFreeze([
@@ -61,18 +59,10 @@ export const SEVERITY_BY_FAILURE = deepFreeze([
   { severity: "grave", maxFailBy: null, text: "falhou por 5 ou mais" }
 ]);
 
-/** LEGADO v1.0 (gravidade pela margem, inclusive no sucesso). A G04 troca por SEVERITY_BY_FAILURE. */
-export const SEVERITY_BY_RESULT = deepFreeze([
-  { severity: "leve", minMargin: 0, text: "o teste igualou ou superou a CD" },
-  { severity: "media", minMargin: -4, text: "falhou por 4 ou menos" },
-  { severity: "grave", minMargin: null, text: "falhou por 5 ou mais" }
-]);
-
 export const COMPLICATION_RULES = deepFreeze({
   onlyOnFailure: true,
   successNoComplication: true,
   typeDie: "1d8",
-  die: "1d6",
   capByRiskMaxSeverity: true,
   lossBase: "capital",
   lossPaidByFounderOrDeductedAtEnd: true,

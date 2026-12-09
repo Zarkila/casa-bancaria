@@ -25,6 +25,7 @@ import {
 } from "../../rules/clients.mjs";
 import { creditLetterStatus, overdraftStatus } from "../../rules/perks.mjs";
 import { moduleQuote, installedModules } from "../../rules/modules.mjs";
+import { checkLabel } from "../../rules/data/businesses.mjs";
 import { availableBusinesses } from "../../rules/business.mjs";
 import { assaultDc, assaultFaces } from "../../rules/assault.mjs";
 import { restInProgress } from "../../rules/engine.mjs";
@@ -398,7 +399,7 @@ function businessView(bank, ctx) {
       dc: b.dc,
       progress: b.progress,
       profit: fmtPo(b.profit),
-      skill: b.skillText,
+      skill: checkLabel(b.skill, b.ability),
       offered: b.offered,
       dishonest: b.dishonest,
       needsApproval: b.needsApproval,
@@ -421,7 +422,7 @@ function businessView(bank, ctx) {
       name: b.name,
       risk: cat.risks[b.risk]?.name ?? b.risk,
       dc: b.dc,
-      skill: b.skillText,
+      skill: checkLabel(b.skill, b.ability),
       progress: b.progress,
       required: b.required,
       percent: Math.round((b.progress / Math.max(1, b.required)) * 100),

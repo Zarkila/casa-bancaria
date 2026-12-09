@@ -1,63 +1,92 @@
 /**
- * Complicações dos negócios: gatilho pelo risco, tipo (d6), gravidade, ajustes de grau, opções do Mestre
- * (módulos, bardos, Revolta leve, favor do Diabo, modo do assalto, pagar na hora) e aplicação dos efeitos.
- * Fonte: PDF p.6 ("Complicações", "Módulos"), p.1–2 (vaga de avaliador, extraordinários), p.5 (clientes);
- * D-29, D-34..D-41, D-43, D-46, D-113, D-117, D-138, D-170, D-174, D-206, D-226, D-240..D-246.
+ * Complicações dos negócios (v1.1): gatilho só na FALHA, tipo (d8), gravidade pela falha, ajustes de grau,
+ * opções do Mestre (módulos, bardos, Esqueletos, Revolta leve, favor do Diabo, modo do assalto, defesa
+ * sabotada, pagar na hora), aplicação dos efeitos, suspeitos (pendência "open-case" para a G05) e reparo da
+ * defesa inutilizada pela Sabotagem grave.
+ * Fonte: `A Casa Bancaria2.pdf` p.7 ("Complicações", "Suspeitos"), p.2–3 (vaga de avaliador, extraordinários),
+ * p.6 (clientes), p.9 (módulos); D-34..D-41, D-43, D-46, D-117, D-138, D-170, D-174, D-206, D-226, D-240..D-246,
+ * D-301, D-303, D-315, D-340..D-349.
  *
- * Gravidade (D-240), nesta ordem:
- *   1. pela margem do teste (leve ≥ 0; média −1..−4; grave ≤ −5), limitada à gravidade máxima do risco;
- *   2. mudanças de grau SOMADAS (+1 e −1 se anulam): vaga de avaliador (Calote/Fraude +1), Vampiro
- *      (Corrida +1), Ouro sem nome (Fiscal +1), Automato (Fraude −1), Bruxa (Calote −1). O resultado pode
- *      passar do máximo do risco (D-39), até grave; abaixo de leve = ignorada (D-40);
- *   3. Fundos do templo: Corrida grave vira média (D-117);
- *   4. "ignora": Modron e Dragonete (Fraude), Fantasma do notário (Fiscal leve e médio, na gravidade final);
- *   5. escolhas do Mestre (D-241): um só cancelamento é gasto (módulo "ignorar" na ordem dada, depois os
- *      bardos); senão "reduzir gravidade" (Cobradores) e por fim "metade da perda" (Fundo da Guilda).
- * Perdas (D-242): % do capital do negócio (ou o valor de uma folha) × (1 − redução da função) × Fundo
- *   (multiplicam — D-41), arredondadas uma vez (roundPo). Redução da função = roleBenefit (D-138: dentro da
- *   função vale a maior, p.ex. escriba Mestre e Diabrete = metade, não um quarto). Registradas com
- *   addBusinessLoss (teto = capital; descontadas na conclusão, ou pagas na hora com `payNow` — D-35).
- * Negócios afetados (D-243): `businessId` → só ele (perdas e efeitos do negócio); pendência com
- *   `businessIds` → cada um deles (folha não paga — D-34; Mímico); sem negócio (Esqueletos — D-226) →
- *   todos os negócios em andamento; sem negócios em andamento, só valem os efeitos do banco. A Revolta
- *   média/grave suspende os testes de TODOS os negócios em andamento (D-38).
+ * Gatilho e gravidade (R-COM-03..06): só um teste que FALHA (margem = total − CD < 0) gera complicação; um
+ *   sucesso nunca gera. "Falhou por" = −margem: 1–2 leve, 3–4 média, 5+ grave (SEVERITY_BY_FAILURE), limitada
+ *   à gravidade máxima do risco (baixo leve, médio média, alto grave).
+ *
+ * Ajustes (D-240, revista na D-340), nesta ordem:
+ *   1. gravidade pela falha, limitada pelo risco;
+ *   2. mudanças de grau SOMADAS (+1 e −1 se anulam): vaga de avaliador (Calote/Fraude +1), Ouro sem nome
+ *      (Fiscal +1), Vampiro e Bruxa (Calote −1), Automato (Fraude −1). Pode passar do máximo (D-39), até
+ *      grave; abaixo de leve = ignorada (D-40);
+ *   3. "se torna" dos extraordinários (severityChanges, só daquele grau): Diabo (Calote grave → média),
+ *      Vampiro (Corrida média → grave); depois Fundos do templo (Corrida grave → média — D-117);
+ *   4. "ignora" na gravidade final: Modron escriba e Dragonete (Fraude), Fantasma do notário (Fiscal leve/médio);
+ *   5. escolhas do Mestre (D-241): um só cancelamento é gasto (módulo "ignorar", depois bardos, depois
+ *      Esqueletos vigias — Assalto leve 1×/7); senão "reduzir gravidade" (Cobradores) e "metade da perda" (Fundo).
+ * Perdas (D-242, D-341): % do capital (ou o valor de uma folha) × Π(1 − redução de cada função) × Fundo, com um
+ *   só roundPo. Redução de cada função = maior valor dentro dela (roleBenefit; D-138): escriba (Fiscal; Modron
+ *   escriba e Diabrete metade), avaliador (Calote/Fraude), tesoureiro (Anjo: Fraude e Sabotagem à metade).
+ *   Funções diferentes multiplicam (D-41). Registradas com addBusinessLoss (teto = capital; payNow — D-35).
+ * Negócios afetados (D-243): `businessId` → só ele; `businessIds` → cada um; sem negócio → todos em andamento.
+ *
+ * Efeitos do banco: Revolta (folha extra; testes suspensos em todos — D-38), pânico (14 descansos; 28 com o
+ *   Vampiro — R-EXT-11), assalto/grande assalto (assault.mjs), Sabotagem grave (defesa escolhida pelo Mestre
+ *   fica em `bank.disabledDefenses` até o reparo — repairDefense; sem defesa utilizável, cada negócio em
+ *   andamento perde 1 ponto de progresso — D-342), Bruxa (objeto sentimental em complicação média/grave
+ *   aplicada — lembrete "sentimental-object"), favor do Diabo (grave aplicada — D-43).
+ * Suspeitos (R-SUS-01..03; o caso é da G05): complicação aplicada com `suspects` devolve
+ *   `result.suspects = { count, mustInclude }` (count: o número da linha — 2 nas médias, na Fraude grave e no
+ *   Assalto grave, 3 nas outras graves; nível 1 sempre 2; equipe ativa menor = todos) e a pendência
+ *   bloqueante "open-case" com context { complication, businessId, businessIds, loss, lossPending, count,
+ *   mustInclude, candidates, source } (D-343).
  *
  * Escolhas (`choices`, chaves = `key` dos grupos da pendência; valor = `value` da opção escolhida):
  *   modules ....... [{ moduleId, action }] (ou "moduleId:action") — módulos usados (D-174)
  *   bards ......... true ou id da entrada da Companhia de bardos — anula a Corrida (1×/15)
+ *   skeletons ..... true ou staffId dos Esqueletos vigias — ignoram um Assalto leve (1×/7, D-344)
  *   revoltaLeve ... "payroll" (folha extra) | "progress" (perde 1 ponto de progresso)  (obrigatória)
  *   devilFavor .... "accept" | "refuse" (Diabo contratual, complicação grave aplicada)  (obrigatória)
  *   assault ....... "roll" | "roll-beggar" | "narrate" (Assalto médio/grave)            (obrigatória)
- *   assaultReroll . repassado a resolveAssault como `reroll` (Mural dos Procurados — D-222)
+ *   assaultReroll . repassado a resolveAssault como `reroll` (Mural/Ogro — D-222, D-345)
+ *   disableDefense  id da defesa inutilizada pela Sabotagem grave                     (obrigatória)
  *   payNow ........ true = o fundador paga as perdas na hora (padrão: descontar na conclusão — D-35)
  *
  * API — consultas
- *   complicationTrigger(risk, margin, ctx) → boolean                        (R-COM-03, D-113)
- *   baseSeverity(margin, risk, ctx) → "leve"|"media"|"grave"                (R-COM-05/06)
+ *   complicationTrigger(risk, margin, ctx) → boolean (margin < 0)                   (R-COM-03)
+ *   baseSeverity(margin, risk, ctx) → "leve"|"media"|"grave"|null (null = sucesso)   (R-COM-05/06)
+ *   complicationTypeTable(ctx) → { title, rows:[{ range, label, detail, grades }] }  (meta.table do d8)
  *   adjustSeverity(bank, { type, severity }, ctx) → { type, base, severity, ignored, ignoredBy, steps, reminders }
  *   complicationOptions(bank, { businessId?, businessIds?, type, severity, source? }, ctx)
  *       → { severity, ignored, adjustments, lossPreview, groups, needsDecision, pending }
+ *   disabledDefenses(bank) → ids das defesas inutilizadas (lê `bank.disabledDefenses ?? []`)
+ *   skeletonsCooldownKey(staffId) → chave da recarga dos Esqueletos ("extra-ignore-assault:<staffId>")
  *
  * API — operações ({ bank, events, pending, ... })
- *   async rollComplicationType(ctx) → { type, roll }
+ *   async rollComplicationType(ctx, context?) → { type, roll }   roller("1d8", meta kind "complication-type")
  *   async applyComplication(bank, { businessId?, businessIds?, type, severity, choices, source? }, ctx) → { ..., result }
  *   async resolvePendingComplication(bank, pending, choices, ctx) → { ..., result }
- *       pendência "complication" (F08/F11) ou "complication-choice" (desta área). Sem `choices`: se houver
- *       decisões, devolve a pendência "complication-choice" (result null) sem aplicar.
+ *       pendência "complication" ou "complication-choice". Sem `choices`: se houver decisões, devolve a
+ *       pendência "complication-choice" (result null) sem aplicar.
  *   async checkAndResolve(bank, businessId, test, ctx, choices) → { ..., complication, result }
- *       para o motor (F13), depois de businessTest e antes de completeBusiness (D-206). Sem `choices` e com
- *       decisões: devolve a pendência (o d6 já rolado fica em context.request); reenvie com
- *       resolvePendingComplication(bank, pending, choices, ctx). Com `choices`: aplica direto.
+ *       para o motor, depois de businessTest e antes de completeBusiness (D-206): só com teste que falhou.
+ *   repairDefense(bank, defenseId, ctx, payOpts={source:"vault"}) → { ..., item }   obra "defense" com
+ *       data.repair (1 descanso, metade do custo da defesa — D-315)
+ *   completeDefenseWork(bank, item, ctx) → obra "defense" pronta: reparo (tira de disabledDefenses) ou
+ *       instalação (completeDefense de security.mjs). O motor usa esta para as obras "defense".
  *
- * Pendência criada: "complication-choice" { context: { request, severity, adjustments, lossPreview, groups } }
- *   groups: [{ key, label, multiple, required, options: [{ id, label, value }] }].
+ * result: { type, base, severity, ignored, ignoredBy, businessIds, losses, lossMultiplier,
+ *   cancelledBusinessIds, assault, disabledDefense, suspects }.
+ * Pendências criadas: "complication-choice" { context: { request, severity, adjustments, lossPreview, groups } },
+ *   "open-case" (bloqueia; G05), "sentimental-object" (lembrete da Bruxa).
  * Códigos de erro: INVALID_RISK, INVALID_MARGIN, INVALID_COMPLICATION, INVALID_ROLL, INVALID_PENDING,
- *   INVALID_CHOICE, CHOICE_REQUIRED, NOT_FOUND (+ os de business.mjs, modules.mjs, clients.mjs, assault.mjs,
- *   staff.mjs e funds.mjs).
+ *   INVALID_CHOICE, CHOICE_REQUIRED, NOT_FOUND, PERK_UNAVAILABLE, NOT_DISABLED, REPAIR_IN_PROGRESS,
+ *   INVALID_CONSTRUCTION (+ os de business.mjs, modules.mjs, clients.mjs, assault.mjs, staff.mjs, security.mjs,
+ *   construction.mjs e funds.mjs).
  */
 import { RuleError, clone, roundPo } from "./util.mjs";
 import { withDefaults } from "./state.mjs";
+import { canUse, markUsed } from "./clock.mjs";
 import { pay } from "./funds.mjs";
+import { startConstruction } from "./construction.mjs";
+import { completeDefense } from "./security.mjs";
 import { addBusinessLoss, setBusinessFlag, loseProgress, resetProgress, cancelBusiness } from "./business.mjs";
 import { vacancyEffects, roleBenefit, extraordinaryOf, payroll, setSuspect, removeStaff, activeStaff } from "./staff.mjs";
 import { clientSeverityShifts, clientPerks, clientReminders, useClientPerk, PERKS } from "./clients.mjs";
@@ -65,22 +94,38 @@ import { moduleOptions, useModule } from "./modules.mjs";
 import { startPanic } from "./deposits.mjs";
 import { assaultPrompt, resolveAssault } from "./assault.mjs";
 
-/** Chave de efeito "um grau mais/menos grave" por tipo (vagas e extraordinários). */
+/** Chave de efeito "um grau mais/menos grave" por tipo (vagas, extraordinários e clientes). */
 const SHIFT_KEYS = Object.freeze({
   calote: "calotSeverityShift",
   fraude: "fraudSeverityShift",
-  corrida: "corridaSeverityShift",
   fiscal: "fiscalSeverityShift"
 });
 
-/** Redução de perda por tipo: [função, chave do benefício] (R-FUN-04, R-FUN-06). */
-const REDUCTIONS = Object.freeze({
-  fiscal: ["escriba", "fiscalLossReduction"],
-  calote: ["avaliador", "calotLossReduction"],
-  fraude: ["avaliador", "fraudLossReduction"]
+/** Chave da redução de perda por tipo (R-FUN-04, R-FUN-06, R-EXT-65; D-341). */
+const REDUCTION_KEYS = Object.freeze({
+  fiscal: "fiscalLossReduction",
+  calote: "calotLossReduction",
+  fraude: "fraudLossReduction",
+  sabotagem: "sabotageLossReduction"
 });
 
 const ASSAULT_MODES = Object.freeze(["roll", "roll-beggar", "narrate"]);
+
+/**
+ * Chave de recarga dos Esqueletos vigias ("uma vez a cada 7 descansos, ignora um Assalto leve" — D-344).
+ * @param {string} staffId @returns {string}
+ */
+export function skeletonsCooldownKey(staffId) {
+  return `extra-ignore-assault:${staffId}`;
+}
+
+/**
+ * Defesas inutilizadas pela Sabotagem grave, até o reparo (R-COM-40). Lê `bank.disabledDefenses ?? []`.
+ * @param {object} bank @returns {string[]}
+ */
+export function disabledDefenses(bank) {
+  return [...(bank.disabledDefenses ?? [])];
+}
 
 function checkMargin(margin) {
   if (typeof margin !== "number" || !Number.isFinite(margin)) {
@@ -108,46 +153,71 @@ const label = (c, type, s) => `${c.catalog.complications[type].name} ${sevName(c
 const effectsOf = (c, type, s) => c.catalog.complications[type].severities[s].effects;
 
 /**
- * O resultado do teste causa complicação? (R-COM-03, D-113) baixo: margem < 0; médio: margem < 2;
- * alto: margem < 5. Margem = total − CD.
+ * O resultado do teste causa complicação? (R-COM-03) Só quando o teste FALHA (margem = total − CD < 0);
+ * um teste bem-sucedido nunca gera complicação, qualquer que seja o risco.
  * @param {string} risk @param {number} margin @param {{catalog?:object}} [ctx] @returns {boolean}
  */
 export function complicationTrigger(risk, margin, ctx) {
   const c = withDefaults(ctx);
   checkMargin(margin);
-  return margin < riskDef(c, risk).triggerMarginBelow;
+  riskDef(c, risk);
+  return margin < 0;
 }
 
 /**
- * Gravidade pelo resultado (R-COM-05, R-COM-06): leve se igualou/superou a CD, média se falhou por 4 ou
- * menos, grave se falhou por 5 ou mais — limitada à gravidade máxima do risco.
- * @param {number} margin @param {string} risk @param {{catalog?:object}} [ctx] @returns {string}
+ * Gravidade pela falha (R-COM-05, R-COM-06): falhou por 1–2 leve, 3–4 média, 5+ grave, limitada à
+ * gravidade máxima do risco. Sucesso (margem ≥ 0) → null (não há complicação).
+ * @param {number} margin total − CD @param {string} risk @param {{catalog?:object}} [ctx] @returns {string|null}
  */
 export function baseSeverity(margin, risk, ctx) {
   const c = withDefaults(ctx);
   checkMargin(margin);
   const max = riskDef(c, risk).maxSeverity;
-  const row = c.catalog.severityByResult.find((r) => r.minMargin === null || margin >= r.minMargin);
+  if (margin >= 0) return null;
+  const failBy = -margin;
+  const row = c.catalog.severityByFailure.find((r) => r.maxFailBy === null || failBy <= r.maxFailBy);
   const order = c.catalog.severityOrder;
   return order[Math.min(order.indexOf(row.severity), order.indexOf(max))];
 }
 
 /**
- * Rola o d6 do tipo de complicação (R-COM-04): 1 Calote, 2 Assalto, 3 Fiscal, 4 Corrida, 5 Revolta, 6 Fraude.
- * @param {{catalog?:object, roller:Function}} ctx @returns {Promise<{type:string, roll:number}>}
+ * Tabela do d8 de complicação para a interface (`meta.table` — ARQUITETURA v1.1): as 8 linhas, cada uma com
+ * os 3 graus (texto completo do PDF).
+ * @param {{catalog?:object}} [ctx]
+ * @returns {{title:string, rows:{range:number[], label:string, detail:string,
+ *   grades:{severity:string, name:string, text:string}[]}[]}}
  */
-export async function rollComplicationType(ctx) {
+export function complicationTypeTable(ctx) {
   const c = withDefaults(ctx);
-  const { total } = await c.roller(c.catalog.complicationRules.die);
+  return {
+    title: "Tipo de complicação (d8)",
+    rows: c.catalog.complicationOrder.map((id, i) => {
+      const def = c.catalog.complications[id];
+      const grades = c.catalog.severityOrder.map((s) => ({ severity: s, name: c.catalog.severities[s].name, text: def.severities[s].text }));
+      return { range: [i + 1, i + 1], label: def.name, detail: grades.map((g) => `${g.name}: ${g.text}`).join(" · "), grades };
+    })
+  };
+}
+
+/**
+ * Rola o d8 do tipo de complicação (R-COM-04): 1 Calote, 2 Assalto, 3 Fiscal, 4 Corrida, 5 Revolta, 6 Fraude,
+ * 7 Sabotagem, 8 Vazamento. O roller recebe `meta` { kind: "complication-type", label, table, context }.
+ * @param {{catalog?:object, roller:Function}} ctx @param {object} [context] dados para a interface (negócio, gravidade)
+ * @returns {Promise<{type:string, roll:number}>}
+ */
+export async function rollComplicationType(ctx, context = {}) {
+  const c = withDefaults(ctx);
+  const meta = { kind: "complication-type", label: "Tipo de complicação (d8)", table: complicationTypeTable(c), context: clone(context) };
+  const { total } = await c.roller(c.catalog.complicationRules.typeDie, meta);
   const type = c.catalog.complicationOrder[total - 1];
-  if (!type) throw new RuleError("INVALID_ROLL", `Resultado de d6 inválido: ${total}.`);
+  if (!type) throw new RuleError("INVALID_ROLL", `Resultado de d8 inválido: ${total}.`);
   return { type, roll: total };
 }
 
 /**
- * Ajustes automáticos de gravidade (ordem na D-240): mudanças de grau somadas (vaga de avaliador, Vampiro,
- * Ouro sem nome, Automato, Bruxa — D-39/D-40), Fundos do templo (D-117) e "ignora" (Modron, Dragonete,
- * Fantasma do notário). Não usa módulos (escolha do Mestre).
+ * Ajustes automáticos de gravidade (ordem no cabeçalho; D-240, D-340): mudanças de grau somadas (vaga de
+ * avaliador, Ouro sem nome, Vampiro, Bruxa, Automato — D-39/D-40), "se torna" (Diabo, Vampiro), Fundos do
+ * templo (D-117) e "ignora" (Modron escriba, Dragonete, Fantasma do notário). Não usa módulos (escolha do Mestre).
  * @param {object} bank @param {{type:string, severity:string}} complication @param {{catalog?:object}} [ctx]
  * @returns {{type:string, base:string, severity:string|null, ignored:boolean, ignoredBy:string|null,
  *   steps:{source:string, kind:string, delta?:number, text:string}[], reminders:string[]}}
@@ -185,6 +255,16 @@ export function adjustSeverity(bank, { type, severity } = {}, ctx) {
     return { ...base, severity: null, ignored: true, ignoredBy: "D-40" };
   }
   let final = order[Math.min(index, order.length - 1)];
+  for (const e of extras) {
+    for (const change of e.effects.severityChanges ?? []) {
+      if (change.type !== type || change.from !== final) continue;
+      steps.push({
+        source: e.id, kind: "change", from: final, to: change.to,
+        text: `${e.name}: ${typeName} ${sevName(c, final)} se torna ${sevName(c, change.to)}.`
+      });
+      final = change.to;
+    }
+  }
   if (type === "corrida" && final === "grave" && clients.corridaGraveToMedia) {
     final = "media";
     const texts = clients.sources.filter((s) => s.kind === "corrida").map((s) => s.text);
@@ -199,12 +279,20 @@ export function adjustSeverity(bank, { type, severity } = {}, ctx) {
   return { ...base, severity: final, ignored: false, ignoredBy: null };
 }
 
-/** Fator de redução da função para o tipo (D-41, D-138): 1 − maior redução da função. */
+/**
+ * Fator de redução das perdas do tipo (D-41, D-138, D-341): em cada função vale a maior redução (roleBenefit;
+ * para a Sabotagem, a maior entre os extraordinários da função — Anjo), e funções diferentes multiplicam.
+ */
 function reductionOf(bank, type, c) {
-  const spec = REDUCTIONS[type];
-  if (!spec) return { factor: 1, reduction: 0, role: null };
-  const reduction = roleBenefit(bank, spec[0], c)[spec[1]];
-  return { factor: 1 - reduction, reduction, role: spec[0] };
+  const key = REDUCTION_KEYS[type];
+  if (!key) return { factor: 1, reduction: 0 };
+  let factor = 1;
+  for (const role of c.catalog.roleOrder) {
+    const rb = roleBenefit(bank, role, c);
+    const value = typeof rb[key] === "number" ? rb[key] : Math.max(0, ...rb.extraordinary.map((e) => e.effects[key] ?? 0));
+    factor *= 1 - value;
+  }
+  return { factor, reduction: 1 - factor };
 }
 
 /** Perda bruta de um negócio (antes das reduções): % do capital ou valor de uma folha. */
@@ -254,6 +342,20 @@ function previewLoss(bank, req, severity, c) {
 const devilOf = (bank, c) => extraordinaryOf(bank, c).find((e) => e.effects.favorOnGrave) ?? null;
 const bardsOf = (bank, c) => clientPerks(bank, c).filter((p) => p.perk === PERKS.BARDS_CANCEL_CORRIDA && p.available);
 
+/** Esqueletos vigias que podem ignorar esta complicação agora (R-EXT-57; D-344). */
+function skeletonsOf(bank, type, severity, c) {
+  return extraordinaryOf(bank, c)
+    .filter((e) => e.effects.ignoreAssaultOncePer && type === "assalto" && severity === e.effects.ignoreAssaultOncePer.severity)
+    .map((e) => ({ staffId: e.staffId, id: e.id, name: e.name, every: e.effects.ignoreAssaultOncePer.everyRests }))
+    .filter((e) => canUse(bank, skeletonsCooldownKey(e.staffId), e.every));
+}
+
+/** Defesas instaladas que ainda podem ser inutilizadas (não estão inutilizadas — D-342). */
+function usableDefenses(bank, c) {
+  const off = new Set(disabledDefenses(bank));
+  return bank.defenses.filter((id) => !off.has(id)).map((id) => ({ id, name: c.catalog.defenses[id].name, cost: c.catalog.defenses[id].cost }));
+}
+
 function choiceGroups(bank, req, adj, c) {
   const groups = [];
   if (adj.ignored) return { groups, preview: null };
@@ -278,6 +380,13 @@ function choiceGroups(bank, req, adj, c) {
       });
     }
   }
+  const skeletons = skeletonsOf(bank, req.type, severity, c);
+  if (skeletons.length > 0) {
+    groups.push({
+      key: "skeletons", label: "Esqueletos vigias (uma vez a cada 7 descansos)", multiple: false, required: false,
+      options: skeletons.map((e) => ({ id: e.staffId, label: `${e.name}: ignorar o Assalto leve`, value: e.staffId }))
+    });
+  }
   if (effects.choicePayPayrollOrLoseProgress) {
     groups.push({
       key: "revoltaLeve", label: "Revolta leve (escolha do Mestre)", multiple: false, required: true,
@@ -292,6 +401,13 @@ function choiceGroups(bank, req, adj, c) {
     groups.push({
       key: "assault", label: prompt.prompt, multiple: false, required: true,
       options: prompt.options.map((o) => ({ ...o, value: o.id }))
+    });
+  }
+  const defenses = effects.disableDefense ? usableDefenses(bank, c) : [];
+  if (defenses.length > 0) {
+    groups.push({
+      key: "disableDefense", label: "Sabotagem: defesa inutilizada até o reparo (escolha do Mestre)", multiple: false, required: true,
+      options: defenses.map((d) => ({ id: d.id, label: d.name, value: d.id }))
     });
   }
   const devil = severity === "grave" ? devilOf(bank, c) : null;
@@ -319,9 +435,9 @@ function choiceGroups(bank, req, adj, c) {
 
 /**
  * Opções do Mestre antes de aplicar uma complicação: gravidade ajustada, prévia das perdas e grupos de
- * escolha (módulos — D-174; bardos; Revolta leve; favor do Diabo — D-43; modo do assalto; pagar na hora —
- * D-35). `pending` (kind "complication-choice") só com escolha obrigatória ou módulo/bardos utilizável (D-245);
- * "pagar na hora" sozinho não gera decisão (padrão: descontar na conclusão).
+ * escolha (módulos — D-174; bardos; Esqueletos — D-344; Revolta leve; modo do assalto; defesa sabotada —
+ * D-342; favor do Diabo — D-43; pagar na hora — D-35). `pending` (kind "complication-choice") só com escolha
+ * obrigatória ou módulo/bardos/Esqueletos utilizável (D-245); "pagar na hora" sozinho não gera decisão.
  * @param {object} bank
  * @param {{businessId?:string, businessIds?:string[], type:string, severity:string, source?:string}} complication
  * @param {{catalog?:object}} [ctx]
@@ -333,8 +449,8 @@ export function complicationOptions(bank, complication, ctx) {
   const req = normalize(bank, complication);
   const adj = adjustSeverity(bank, req, c);
   const { groups, preview } = choiceGroups(bank, req, adj, c);
-  // D-245: "pagar agora" sozinho não interrompe; só escolha obrigatória ou módulo/bardos utilizável.
-  const needsDecision = groups.some((g) => g.required || g.key === "modules" || g.key === "bards");
+  // D-245: "pagar agora" sozinho não interrompe; só escolha obrigatória ou cancelamento/módulo utilizável.
+  const needsDecision = groups.some((g) => g.required || g.key === "modules" || g.key === "bards" || g.key === "skeletons");
   let pending = null;
   if (needsDecision) {
     const where = req.origin ? findEntry(bank, req.origin).name : req.affected.length > 0 ? "negócios em andamento" : "banco";
@@ -378,7 +494,9 @@ function requireChoice(choices, key, allowed, text) {
   return value;
 }
 
-/** Aplica os módulos/bardos escolhidos (D-241). Devolve severidade, multiplicador de perda e se foi anulada. */
+const chosen = (value) => value !== undefined && value !== false;
+
+/** Aplica os módulos/bardos/Esqueletos escolhidos (D-241, D-344). Devolve severidade, multiplicador de perda e se foi anulada. */
 function applyChoicesBefore(bank, req, severity, choices, c) {
   let next = clone(bank);
   const events = [];
@@ -395,7 +513,7 @@ function applyChoicesBefore(bank, req, severity, choices, c) {
       events.push({ type: "module-not-used", moduleId: m.moduleId, action: m.action, text: `${m.moduleId}: não foi necessário (a complicação já foi anulada).` });
     }
   };
-  if (choices.bards !== undefined && choices.bards !== false && req.type !== "corrida") {
+  if (chosen(choices.bards) && req.type !== "corrida") {
     throw new RuleError("INVALID_CHOICE", "Os bardos só anulam uma Corrida ao balcão.");
   }
   const ignores = mods.filter((m) => m.action === "ignore");
@@ -404,7 +522,7 @@ function applyChoicesBefore(bank, req, severity, choices, c) {
     skip(mods.filter((m) => m !== ignores[0]));
     return { bank: next, events, severity, lossMultiplier: 1, cancelled: ignores[0].moduleId };
   }
-  if (choices.bards !== undefined && choices.bards !== false) {
+  if (chosen(choices.bards)) {
     const entryId = typeof choices.bards === "string" ? choices.bards : bardsOf(next, c)[0]?.entryId;
     if (!entryId) throw new RuleError("PERK_UNAVAILABLE", "Não há canções dos bardos disponíveis agora.");
     const r = useClientPerk(next, entryId, PERKS.BARDS_CANCEL_CORRIDA, c);
@@ -412,6 +530,20 @@ function applyChoicesBefore(bank, req, severity, choices, c) {
     events.push(...r.events);
     skip(mods);
     return { bank: next, events, severity, lossMultiplier: 1, cancelled: PERKS.BARDS_CANCEL_CORRIDA };
+  }
+  if (chosen(choices.skeletons)) {
+    const list = skeletonsOf(next, req.type, severity, c);
+    const pick = typeof choices.skeletons === "string" ? list.find((e) => e.staffId === choices.skeletons) : list[0];
+    if (!pick) {
+      throw new RuleError("PERK_UNAVAILABLE", "Os Esqueletos vigias só ignoram um Assalto leve, uma vez a cada 7 descansos longos.");
+    }
+    next = markUsed(next, skeletonsCooldownKey(pick.staffId));
+    events.push({
+      type: "extra-ignore-used", staffId: pick.staffId, extraordinaryId: pick.id,
+      text: `${pick.name} ignoram o Assalto leve (uma vez a cada ${pick.every} descansos longos).`
+    });
+    skip(mods);
+    return { bank: next, events, severity, lossMultiplier: 1, cancelled: pick.id };
   }
   let current = severity;
   for (const m of mods.filter((x) => x.action === "reduce-severity")) {
@@ -432,6 +564,25 @@ function applyChoicesBefore(bank, req, severity, choices, c) {
     }
   }
   return { bank: next, events, severity: current, lossMultiplier, cancelled: null };
+}
+
+/**
+ * Quantos suspeitos e quem pode ser (R-SUS-01..03; D-343): o número da linha (2 nas médias, Fraude grave e
+ * Assalto grave; 3 nas demais graves), 2 no nível 1, e todos se a equipe ativa for menor.
+ */
+function suspectsSpec(bank, effects, c) {
+  const rules = c.catalog.complicationRules.suspects;
+  const candidates = activeStaff(bank).map((s) => ({ staffId: s.id, name: s.name, role: s.role, extraordinaryId: s.extraordinaryId }));
+  const wanted = bank.level <= 1 ? rules.level1Always : effects.suspects;
+  const include = effects.suspectsInclude ?? null;
+  const mustInclude = include === null ? null : include.length === 1 ? include[0] : [...include];
+  return { count: Math.min(wanted, candidates.length), wanted, mustInclude, candidates };
+}
+
+function mustIncludeText(c, mustInclude) {
+  if (mustInclude === null) return "";
+  const names = [mustInclude].flat().map((r) => c.catalog.roles[r].name.toLowerCase());
+  return ` (um deles ${names.join(" ou ")})`;
 }
 
 /** Núcleo da aplicação (pedido já normalizado). */
@@ -457,7 +608,8 @@ async function run(bank, req, choices, c) {
   for (const r of adj.reminders) events.push({ type: "complication-reminder", text: r });
   const result = {
     type: req.type, base: req.severity, severity: adj.severity, ignored: adj.ignored, ignoredBy: adj.ignoredBy,
-    businessIds: [...req.affected], losses: [], lossMultiplier: 1, cancelledBusinessIds: [], assault: null
+    businessIds: [...req.affected], losses: [], lossMultiplier: 1, cancelledBusinessIds: [], assault: null,
+    disabledDefense: null, suspects: null
   };
   if (adj.ignored) {
     events.push({ type: "complication-ignored", complication: req.type, by: adj.ignoredBy, text: `${typeName}: a complicação é ignorada.` });
@@ -483,6 +635,10 @@ async function run(bank, req, choices, c) {
     : null;
   const revolta = effects.choicePayPayrollOrLoseProgress
     ? requireChoice(choices, "revoltaLeve", ["payroll", "progress"], "folha extra ou 1 ponto de progresso")
+    : null;
+  const defenses = effects.disableDefense ? usableDefenses(next, c) : [];
+  const disableId = defenses.length > 0
+    ? requireChoice(choices, "disableDefense", defenses.map((d) => d.id), "defesa inutilizada pela Sabotagem")
     : null;
   const payNow = choices.payNow === true;
   const sourceText = label(c, req.type, severity);
@@ -542,13 +698,37 @@ async function run(bank, req, choices, c) {
       text: `Revolta da equipe: nenhum negócio é testado até o descanso ${until} (inclusive).`
     });
   }
-  if (effects.depositsNoIncomeRests) merge(startPanic(next, c));
+  if (effects.depositsNoIncomeRests) {
+    // R-EXT-11: com o Vampiro banqueiro o pânico dura 28 descansos (panicRests), em vez de 14.
+    const rests = Math.max(effects.depositsNoIncomeRests, ...extraordinaryOf(next, c).map((e) => e.effects.panicRests ?? 0));
+    merge(startPanic(next, { ...c, catalog: { ...c.catalog, deposits: { ...c.catalog.deposits, panicNoIncomeRests: rests } } }));
+  }
+  if (disableId !== null) {
+    const def = defenses.find((d) => d.id === disableId);
+    const rule = effects.disableDefense;
+    next.disabledDefenses = [...disabledDefenses(next), disableId];
+    result.disabledDefense = disableId;
+    events.push({
+      type: "defense-disabled", defenseId: disableId,
+      text: `${def.name} fica inutilizada (não soma Segurança) até ser reparada: ${rule.repairRests} descanso longo e ` +
+        `${roundPo(def.cost * rule.repairCostFraction)} po (metade do custo).`
+    });
+  } else if (effects.disableDefense) {
+    for (const b of next.businesses) merge(loseProgress(next, b.id, effects.noDefenseProgressLossAll));
+    events.push({
+      type: "sabotage-no-defense", businessIds: next.businesses.map((b) => b.id),
+      text: `Não há defesa para inutilizar: cada negócio em andamento perde ${effects.noDefenseProgressLossAll} ponto de progresso.`
+    });
+  }
   if (effects.managerSuspect) {
     const managers = activeStaff(next, "gerente");
     for (const m of managers) merge(setSuspect(next, m.id, true));
     if (managers.length === 0) events.push({ type: "staff-suspect", staffId: null, suspect: false, text: "Não há gerente para ficar sob suspeita." });
   }
+  let assaultLoss = 0;
+  let lossPending = false;
   if (assaultMode === "narrate") {
+    lossPending = true;
     const half = before.lossMultiplier < 1 ? ` As perdas são multiplicadas por ${before.lossMultiplier} (módulo).` : "";
     events.push({
       type: "assault-narrate", great: effects.greatAssault === true, source: "complication", lossMultiplier: before.lossMultiplier,
@@ -563,6 +743,19 @@ async function run(bank, req, choices, c) {
       lossMultiplier: before.lossMultiplier
     }, c));
     result.assault = { roll: r.roll, losses: r.losses };
+    if (r.losses) assaultLoss = r.losses.total;
+    else lossPending = !r.roll.success;
+  }
+  for (const e of extraordinaryOf(next, c).filter((x) => (x.effects.sentimentalObjectOn ?? []).includes(severity))) {
+    const text = `${e.name} cobra um objeto de valor sentimental (${sourceText}).`;
+    events.push({ type: "sentimental-object", entryId: req.origin, source: e.id, staffId: e.staffId, text });
+    pending.push({
+      id: `sentimental-${req.type}-${req.origin ?? "banco"}-${e.staffId}-${next.clock.rest}-${next.ledger.length}`,
+      kind: "sentimental-object",
+      prompt: `${text} O fundador entrega o objeto (a critério do Mestre).`,
+      options: [{ id: "ok", label: "Entendido" }],
+      context: { entryId: req.origin, staffId: e.staffId, complication: { type: req.type, severity } }
+    });
   }
   if (favor === "accept") {
     events.push({ type: "devil-favor", staffId: devil.staffId, accepted: true, text: `${devil.name} cobra um favor: o fundador lhe deve um favor (a critério do Mestre).` });
@@ -574,11 +767,40 @@ async function run(bank, req, choices, c) {
       result.cancelledBusinessIds.push(req.origin);
     }
   }
+  if (effects.suspects) {
+    const spec = suspectsSpec(next, effects, c);
+    result.suspects = { count: spec.count, mustInclude: spec.mustInclude };
+    if (spec.count === 0) {
+      events.push({ type: "suspects-none", text: `${sourceText}: não há funcionários para ficarem sob suspeita.` });
+    } else {
+      const loss = result.losses.reduce((s, l) => s + l.applied, 0) + assaultLoss;
+      const text = `${sourceText}: ${spec.count} funcionário(s) passam a ser suspeitos${mustIncludeText(c, spec.mustInclude)}.`;
+      events.push({ type: "suspects-required", count: spec.count, mustInclude: spec.mustInclude, text });
+      pending.push({
+        id: `open-case-${req.type}-${req.origin ?? "banco"}-${next.clock.rest}-${next.ledger.length}`,
+        kind: "open-case",
+        prompt: `${text} O Mestre escolhe os suspeitos, e um caso é aberto (eles continuam trabalhando).`,
+        options: [{ id: "open", label: "Abrir o caso" }],
+        context: {
+          complication: { type: req.type, base: req.severity, severity },
+          businessId: req.origin,
+          businessIds: [...req.affected],
+          loss,
+          lossPending,
+          count: spec.count,
+          wanted: spec.wanted,
+          mustInclude: spec.mustInclude,
+          candidates: spec.candidates,
+          source: req.source
+        }
+      });
+    }
+  }
   return { bank: next, events, pending, result };
 }
 
 /**
- * Aplica uma complicação (R-COM-07..R-COM-31): ajustes de grau, escolhas do Mestre, perdas e efeitos.
+ * Aplica uma complicação (R-COM-07..R-COM-43): ajustes de grau, escolhas do Mestre, perdas e efeitos.
  * `businessId` = negócio da complicação; sem ele, `businessIds` ou todos os negócios em andamento (D-243).
  * Escolhas obrigatórias que faltarem → CHOICE_REQUIRED (veja complicationOptions).
  * @param {object} bank
@@ -623,9 +845,10 @@ export async function resolvePendingComplication(bank, pending, choices, ctx) {
 }
 
 /**
- * Conveniência para o motor (F13), depois de businessTest (D-206): gatilho pela margem (D-113) → d6 →
- * gravidade → opções. Sem `choices` e com decisões, devolve a pendência "complication-choice" e NÃO
- * aplica (reenvie com resolvePendingComplication). O progresso do teste não é desfeito (R-COM-07).
+ * Conveniência para o motor, depois de businessTest (D-206): só um teste que FALHOU gera complicação
+ * (R-COM-03) → gravidade pela falha e pelo risco → d8 (meta "complication-type") → opções. Sem `choices` e
+ * com decisões, devolve a pendência "complication-choice" e NÃO aplica (reenvie com
+ * resolvePendingComplication). O progresso do teste não é desfeito.
  * @param {object} bank @param {string} businessId @param {{tested:boolean, margin:number|null}} test
  * @param {{catalog?:object, roller:Function}} ctx @param {object} [choices]
  * @returns {Promise<{bank:object, events:object[], pending:object[], complication:object|null, result:object|null}>}
@@ -633,19 +856,18 @@ export async function resolvePendingComplication(bank, pending, choices, ctx) {
 export async function checkAndResolve(bank, businessId, test, ctx, choices) {
   const c = withDefaults(ctx);
   const entry = findEntry(bank, businessId);
-  if (!test?.tested || typeof test.margin !== "number") {
+  if (!test?.tested || typeof test.margin !== "number" || !complicationTrigger(entry.risk, test.margin, c)) {
     return { bank: clone(bank), events: [], pending: [], complication: null, result: null };
   }
-  if (!complicationTrigger(entry.risk, test.margin, c)) {
-    return { bank: clone(bank), events: [], pending: [], complication: null, result: null };
-  }
-  const { type, roll } = await rollComplicationType(c);
   const severity = baseSeverity(test.margin, entry.risk, c);
+  const failBy = -test.margin;
+  const { type, roll } = await rollComplicationType(c, { businessId, businessName: entry.name, risk: entry.risk, failBy, severity });
   const risk = riskDef(c, entry.risk);
   const complication = { type, severity, roll, businessId };
   const header = {
-    type: "complication-triggered", entryId: businessId, risk: entry.risk, margin: test.margin, roll, complication: type, severity,
-    text: `${entry.name}: complicação (risco ${risk.name.toLowerCase()}: ${risk.triggerText}). d6 = ${roll}: ${label(c, type, severity)}.`
+    type: "complication-triggered", entryId: businessId, risk: entry.risk, margin: test.margin, failBy, roll, complication: type, severity,
+    text: `${entry.name}: o teste falhou por ${failBy} (risco ${risk.name.toLowerCase()}, no máximo ${sevName(c, risk.maxSeverity)}). ` +
+      `d8 = ${roll}: ${label(c, type, severity)}.`
   };
   const spec = { businessId, type, severity, source: "business-test" };
   if (choices === undefined) {
@@ -656,4 +878,57 @@ export async function checkAndResolve(bank, businessId, test, ctx, choices) {
   }
   const out = await run(bank, normalize(bank, spec), choices ?? {}, c);
   return { ...out, events: [header, ...out.events], complication };
+}
+
+/**
+ * Reparo de uma defesa inutilizada pela Sabotagem grave (R-COM-40; D-315): obra "defense" com `data.repair`,
+ * 1 descanso longo e metade do custo da defesa na tabela (roundPo). Concluída por completeDefenseWork.
+ * @param {object} bank @param {string} defenseId @param {{catalog?:object}} [ctx]
+ * @param {object|null} [payOpts] opções de pay() (funds.mjs); null = não paga aqui
+ * @returns {{bank:object, events:object[], pending:object[], item:object}}
+ * @throws {RuleError} NOT_DISABLED, REPAIR_IN_PROGRESS (+ os de pay())
+ */
+export function repairDefense(bank, defenseId, ctx, payOpts = { source: "vault" }) {
+  const c = withDefaults(ctx);
+  if (!disabledDefenses(bank).includes(defenseId) || !bank.defenses.includes(defenseId)) {
+    throw new RuleError("NOT_DISABLED", `A defesa ${defenseId} não está inutilizada.`);
+  }
+  if (bank.construction.some((x) => x.kind === "defense" && x.targetId === defenseId)) {
+    throw new RuleError("REPAIR_IN_PROGRESS", "O reparo desta defesa já está em andamento.");
+  }
+  const def = c.catalog.defenses[defenseId];
+  const rule = c.catalog.complications.sabotagem.severities.grave.effects.disableDefense;
+  const cost = roundPo(def.cost * rule.repairCostFraction);
+  const payment = payOpts ? { type: "reparo", reason: `Reparo: ${def.name}`, ...payOpts } : null;
+  const started = startConstruction(
+    bank,
+    { kind: "defense", targetId: def.id, rests: rule.repairRests, cost, data: { name: `Reparo: ${def.name}`, repair: true } },
+    c,
+    payment
+  );
+  started.events.push({
+    type: "defense-repair-started", defenseId: def.id, cost,
+    text: `Reparo de ${def.name}: ${cost} po, pronto no descanso ${started.item.readyAtRest}.`
+  });
+  return started;
+}
+
+/**
+ * Conclui uma obra "defense": reparo (data.repair — tira a defesa de disabledDefenses) ou instalação
+ * (completeDefense de security.mjs). É a função que o motor usa para as obras "defense".
+ * @param {object} bank @param {object} item @param {{catalog?:object}} [ctx]
+ * @returns {{bank:object, events:object[], pending:object[]}}
+ */
+export function completeDefenseWork(bank, item, ctx) {
+  const c = withDefaults(ctx);
+  if (item?.kind !== "defense" || item.data?.repair !== true) return completeDefense(bank, item, c);
+  const next = clone(bank);
+  next.construction = next.construction.filter((x) => x.id !== item.id);
+  next.disabledDefenses = disabledDefenses(next).filter((id) => id !== item.targetId);
+  const def = c.catalog.defenses[item.targetId];
+  return {
+    bank: next,
+    events: [{ type: "defense-repaired", defenseId: item.targetId, text: `Defesa reparada: ${def.name} volta a somar Segurança.` }],
+    pending: []
+  };
 }

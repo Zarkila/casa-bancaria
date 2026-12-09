@@ -73,24 +73,25 @@ describe("cenário — Casa de Câmbio da fundação ao primeiro lucro", () => {
     expect(bank.funds.founder).toBe(640); // 1000 − 300 − 60
     expect(bank.deposits.city).toBe(1800);
 
-    // 10: d20 7 + 6 = 13 (margem 1): +1 ponto e complicação; d6 5 = Revolta leve → decisão do Mestre.
-    r = await rest(bank, [7, 5]);
+    // 10 (G04: só a falha gera complicação): d20 5 + 6 = 11 (falhou por 1): sem progresso, complicação leve;
+    // d8 5 = Revolta leve → decisão do Mestre.
+    r = await rest(bank, [5, 5]);
     expect(r.done).toBe(false);
     expect(r.pending.map((p) => p.kind)).toEqual(["complication-choice"]);
     bank = JSON.parse(JSON.stringify(r.bank)); // salvo no mundo e lido de volta
     r = await resume(bank, { [r.pending[0].id]: { revoltaLeve: "payroll" } });
     expect(r.done).toBe(true);
     bank = r.bank;
-    expect(bank.businesses[0]).toMatchObject({ progress: 1, losses: { accrued: 60, paid: 0 } });
+    expect(bank.businesses[0]).toMatchObject({ progress: 0, losses: { accrued: 60, paid: 0 } });
 
-    // 11: d20 2 + 6 = 8 (falha por 4): complicação média; d6 1 = Calote média: 10% de 500 = 50 po (sem decisão).
+    // 11: d20 2 + 6 = 8 (falhou por 4): complicação média; d8 1 = Calote média: 10% de 500 = 50 po (sem decisão).
     r = await rest(bank, [2, 1]);
     expect(r.done).toBe(true);
     bank = r.bank;
-    expect(bank.businesses[0]).toMatchObject({ progress: 1, losses: { accrued: 110 } });
+    expect(bank.businesses[0]).toMatchObject({ progress: 0, losses: { accrued: 110 } });
 
-    // 12 = abertura + 7: renda 5% de 1.800 = 90 po; d6 de assalto 3 (nada); d20 10 + 6 = 16: +1 → concluído.
-    r = await rest(bank, [3, 10]);
+    // 12 = abertura + 7: renda 5% de 1.800 = 90 po; d6 de assalto 3 (nada); d20 12 + 6 = 18 (supera por 6): +2 → concluído.
+    r = await rest(bank, [3, 12]);
     bank = r.bank;
     expect(types(r)).toEqual([
       "rest-advanced", "cycle-closed", "receipt", "random-assault-check", "business-test", "business-completed",
@@ -173,15 +174,15 @@ describe("cenário — Grande Banco com dois negócios", () => {
     expect(r.pending.map((p) => p.kind)).toEqual(["assault-items"]);
     expect(r.pending[0].context.value).toBe(100);
     // O Mestre decide que a esmeralda foi levada; seguem os testes: Hipotecas 12 + 8 = 20 (+2);
-    // Frota 9 + 8 = 17 (margem 0: +1 e complicação no risco médio); d6 3 = Fiscal leve: 3% de 6.000 = 180.
-    r = await resume(r.bank, { [r.pending[0].id]: { items: ["gema"] } }, [12, 9, 3]);
+    // Frota 8 + 8 = 16 contra CD 17 (falhou por 1: leve, sem progresso); d8 3 = Fiscal leve: 3% de 6.000 = 180.
+    r = await resume(r.bank, { [r.pending[0].id]: { items: ["gema"] } }, [12, 8, 3]);
     expect(r.done).toBe(true);
     bank = r.bank;
     expect(texts(r).some((t) => /Esmeralda/.test(t))).toBe(true);
     expect(bank.funds).toEqual({ founder: 23706, items: [] });
     expect(bank.deposits).toMatchObject({ city: 31500, debt: 3500 });
     expect(bank.businesses.map((b) => [b.businessId, b.progress, b.losses.accrued])).toEqual([
-      ["hipotecas-de-terras", 2, 0], ["frota-mercante", 1, 180]
+      ["hipotecas-de-terras", 2, 0], ["frota-mercante", 0, 180]
     ]);
 
     // 22: Hipotecas 10 + 8 = 18 (+1, 3/3: concluída: 4.000 + 2.600); Frota 15 + 8 = 23 (+2).
@@ -190,8 +191,8 @@ describe("cenário — Grande Banco com dois negócios", () => {
     expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ businessId: "hipotecas-de-terras", toFounder: 4600 });
     expect(bank.funds.founder).toBe(28306);
 
-    // 23: Frota 13 + 8 = 21 (+1, 4/4): perdas 180 (3%): cidade perde 90; fundador recebe 2.910 + 7.000 (v1.1; era 7.800).
-    r = await rest(bank, [13]);
+    // 23: Frota 14 + 8 = 22 (supera por 5: +2, 4/4): perdas 180 (3%): cidade perde 90; fundador recebe 2.910 + 7.000.
+    r = await rest(bank, [14]);
     bank = r.bank;
     expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ businessId: "frota-mercante", depositorsLost: 90, toFounder: 9910 });
     expect(bank.businesses).toEqual([]);

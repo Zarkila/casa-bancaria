@@ -162,8 +162,9 @@ describe("engine — decisões e retomada", () => {
     let bank = mkBank();
     let id;
     ({ bank, id } = await withBusiness(bank, "emprestimo-a-artesaos", 1));
-    // gerente +4: d20 8 → 12 contra CD 12 (margem 0: +1, completa) → risco médio: complicação; d6 5 = Revolta leve.
-    const r = await runLongRest(bank, ctxR([8, 5]));
+    // G04: só a falha gera complicação. Gerente +4: d20 7 → 11 contra CD 12 (falhou por 1: leve, sem progresso);
+    // d8 5 = Revolta leve (decisão do Mestre).
+    const r = await runLongRest(bank, ctxR([7, 5]));
     expect(r.done).toBe(false);
     expect(r.pending.map((p) => p.kind)).toEqual(["complication-choice"]);
     expect(restInProgress(r.bank)).toMatchObject({ rest: 6, step: "businesses", phase: "check", businessIdx: 0 });
@@ -175,9 +176,9 @@ describe("engine — decisões e retomada", () => {
     expect(same.pending).toEqual(r.pending);
     const done = await resumeLongRest(saved, { [r.pending[0].id]: { revoltaLeve: "progress" } }, ctxR([]));
     expect(done.done).toBe(true);
-    // O teste completou, mas a Revolta tirou 1 ponto: o negócio NÃO é concluído (D-265).
+    // O teste falhou (sem progresso) e a Revolta tirou 1 ponto: o negócio NÃO é concluído (D-265).
     const entry = done.bank.businesses.find((b) => b.id === id);
-    expect(entry.progress).toBe(1);
+    expect(entry.progress).toBe(0);
     expect(types(done)).not.toContain("business-completed");
     expect(done.bank.restRun).toBeNull();
     expect(saved.restRun).not.toBeNull(); // entrada não é mutada
@@ -186,7 +187,7 @@ describe("engine — decisões e retomada", () => {
   it("[R-REQ-11] respostas em lista; id desconhecido e respostas inválidas são recusados", async () => {
     let bank = mkBank();
     ({ bank } = await withBusiness(bank, "emprestimo-a-artesaos"));
-    const r = await runLongRest(bank, ctxR([8, 5]));
+    const r = await runLongRest(bank, ctxR([7, 5])); // falhou por 1 → d8 5 = Revolta leve (G04)
     const pid = r.pending[0].id;
     expect(await acode(resumeLongRest(r.bank, { nada: {} }, ctxR([])))).toBe("PENDING_NOT_FOUND");
     expect(await acode(resumeLongRest(r.bank, null, ctxR([])))).toBe("INVALID_ANSWER");
@@ -222,8 +223,8 @@ describe("engine — decisões e retomada", () => {
     let b;
     ({ bank } = await withBusiness(bank, "financiamento-de-caravana"));
     ({ bank, id: b } = await withBusiness(bank, "hipotecas-de-terras"));
-    // gerente +4: 12 + 4 = 16 contra CD 15 (margem 1, risco médio) → complicação; d6 5 = Revolta leve (decisão).
-    const r = await runLongRest(bank, ctxR([12, 5]));
+    // G04: gerente +4: 10 + 4 = 14 contra CD 15 (falhou por 1) → complicação leve; d8 5 = Revolta leve (decisão).
+    const r = await runLongRest(bank, ctxR([10, 5]));
     expect(r.pending[0].kind).toBe("complication-choice");
     const paused = cancelBusiness(r.bank, b, { reason: "teste" }).bank;
     const done = await resumeLongRest(paused, { [r.pending[0].id]: { revoltaLeve: "progress" } }, ctxR([]));

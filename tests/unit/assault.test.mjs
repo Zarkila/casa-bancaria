@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   RANDOM_ASSAULT_COOLDOWN, assaultDc, assaultFaces, assaultProtection, assaultPrompt, randomAssaultCheck,
   resolveAssault, applyAssaultReroll, acceptAssaultResult, takeVaultItems, narratedAssaultSheet,
-  applyNarratedTheft, recoverStolen, skeletonsDiscovered
+  applyNarratedTheft, recoverStolen, skeletonsDiscovered, rerollSources, ogreRerollKey
 } from "../../scripts/rules/assault.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { computeSecurity } from "../../scripts/rules/security.mjs";
@@ -196,7 +196,7 @@ describe("resolução do assalto", () => {
     expect(r.events[0].text).toMatch(/Falha por 5 ou mais/);
   });
 
-  it("[R-ASS-10] [R-COM-20] grande assalto: 25% em qualquer falha (v1.1; a CD +2 entra na G04)", async () => {
+  it("[R-ASS-10] [R-COM-20] grande assalto: 25% em qualquer falha (CD +2 — ver G04 abaixo)", async () => {
     const b = mkBank({ founder: 1000, city: 2000 });
     const r1 = await resolveAssault(b, { great: true, source: "complication" }, ctxWith([d20For(b, -1)]));
     expect(r1.losses).toMatchObject({ founder: 250, city: 500 });
@@ -494,5 +494,115 @@ describe("Esqueletos vigias descobertos", () => {
     expect(r.events[0].text).toMatch(/Corrida ao balcão média/);
     expect(r.bank.staff).toEqual(b.staff);
     expect(code(() => skeletonsDiscovered(mkBank()))).toBe("NOT_ELIGIBLE");
+  });
+});
+
+// ------------------------------------------------------------------ G04 (v1.1)
+function metaRoller(values) {
+  const queue = [...values];
+  const calls = [];
+  const roller = async (formula, meta) => {
+    calls.push({ formula, meta });
+    if (queue.length === 0) throw new Error(`metaRoller sem valores para "${formula}"`);
+    return { total: queue.shift() };
+  };
+  roller.calls = calls;
+  return roller;
+}
+
+describe("G04 — grande assalto, Gárgulas, Ogro e meta das rolagens", () => {
+  it("[R-ASS-10] grande assalto: o mesmo teste com a CD +2; qualquer falha leva 25%; o d20 leva o meta", async () => {
+    const b = mkBank({ founder: 1000, city: 2000, defenses: ["fechadura-de-ferro"] });
+    // total = CD do nível (13): sucesso no assalto comum, falha por 2 no grande (CD 15)
+    const normal = await resolveAssault(b, {}, ctxWith([d20For(b, 0)]));
+    expect(normal.roll.success).toBe(true);
+    const roller = metaRoller([d20For(b, 0)]);
+    const great = await resolveAssault(b, { great: true, source: "complication" }, { roller });
+    expect(great.roll).toMatchObject({ dc: 15, margin: -2, success: false, failBy: false, lossPct: 0.25, reducedBy: null });
+    expect(great.losses).toMatchObject({ founder: 250, city: 500 });
+    expect(great.events[0].text).toMatch(/contra CD 15\. Falha: os ladrões levam 25% do conteúdo do cofre\.$/);
+    const { formula, meta } = roller.calls[0];
+    expect(formula).toBe("1d20");
+    expect(meta).toMatchObject({
+      kind: "assault", label: "Grande assalto: 1d20 + Segurança contra CD 15", dc: 15, mode: null,
+      context: { great: true, source: "complication" }
+    });
+    expect(meta.bonusParts).toEqual(computeSecurity(b).parts.map((p) => ({ label: p.label, value: p.value })));
+    expect(meta.bonusParts.some((p) => p.label.includes("Fechadura de ferro"))).toBe(true);
+  });
+
+  it("[R-EXT-59] Gárgulas de fachada: falha por 5 ou mais leva 10% em vez de 25% (não no grande assalto — D-301)", async () => {
+    const b = mkBank({ founder: 1000, city: 2000, staff: [xo("guarda", "gargulas-de-fachada"), xo("tesoureiro", "naga-guardia")] });
+    const by5 = await resolveAssault(b, {}, ctxWith([d20For(b, -6)]));
+    expect(by5.roll).toMatchObject({ failBy: true, lossPct: 0.1, reducedBy: "Gárgulas de fachada" });
+    expect(by5.losses).toMatchObject({ founder: 100, city: 200 });
+    expect(by5.events[0].text).toMatch(/levam 10% do conteúdo do cofre \(Gárgulas de fachada: em vez de 25%\)\.$/);
+    const by2 = await resolveAssault(b, {}, ctxWith([d20For(b, -2)]));
+    expect(by2.roll).toMatchObject({ failBy: false, lossPct: 0.1, reducedBy: null });
+    const great = await resolveAssault(b, { great: true }, ctxWith([d20For(b, -6)]));
+    expect(great.roll).toMatchObject({ failBy: true, lossPct: 0.25, reducedBy: null });
+    // sem Gárgulas (só a Naga): 25%
+    const naga = mkBank({ founder: 1000, city: 2000, staff: [xo("tesoureiro", "naga-guardia")] });
+    expect((await resolveAssault(naga, {}, ctxWith([d20For(naga, -6)]))).roll.lossPct).toBe(0.25);
+  });
+
+  it("[R-EXT-58] Ogro porteiro: uma vez a cada 7 descansos, refaz uma rolagem de assalto", async () => {
+    const b = mkBank({ level: 3, founder: 1000, city: 0, rest: 3, staff: [xo("guarda", "ogro-porteiro", { id: "og" })] });
+    expect(rerollSources(b).map((s) => s.id)).toEqual(["reroll-extra:og"]);
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.losses).toBeNull();
+    expect(r.pending[0].options).toEqual([
+      { id: "reroll-extra:og", label: "Rolar novamente (Ogro porteiro, uma vez a cada 7 descansos longos)" },
+      { id: "accept", label: "Aceitar o resultado" }
+    ]);
+    const rr = await applyAssaultReroll(r.bank, { ...r.pending[0].context, rerollBy: "reroll-extra:og" }, ctxWith([20]));
+    expect(rr.roll.success).toBe(true);
+    expect(rr.bank.cooldowns[ogreRerollKey("og")]).toBe(3);
+    expect(rr.events[0]).toMatchObject({ type: "extra-reroll-used", staffId: "og", text: "Ogro porteiro refaz a rolagem de assalto (uma vez a cada 7 descansos longos)." });
+    // já usado nesta janela: não oferece; no descanso 7 (nova janela), oferece de novo
+    expect(rerollSources(rr.bank)).toEqual([]);
+    const used = await resolveAssault(rr.bank, {}, ctxWith([d20For(b, -1)]));
+    expect(used.pending).toEqual([]);
+    expect(used.losses.founder).toBe(100);
+    expect(rerollSources({ ...rr.bank, clock: { rest: 7, openedAtRest: 0 } }).map((s) => s.id)).toEqual(["reroll-extra:og"]);
+    expect(await acode(applyAssaultReroll(rr.bank, r.pending[0].context, ctxWith([1])))).toBe("REROLL_UNAVAILABLE");
+  });
+
+  it("[R-EXT-58] [R-MOD-17] Mural e Ogro: cada fonte é um uso próprio; a pendência volta se ainda houver outra", async () => {
+    const b = mkBank({ level: 3, founder: 1000, city: 0, rest: 3, modules: ["mural-dos-procurados"], staff: [xo("guarda", "ogro-porteiro", { id: "og" })] });
+    const r = await resolveAssault(b, {}, ctxWith([d20For(b, -1)]));
+    expect(r.pending[0].options.map((o) => o.id)).toEqual(["reroll", "reroll-extra:og", "accept"]);
+    // padrão (sem rerollBy): Mural primeiro; falhou de novo → oferece o Ogro
+    const first = await applyAssaultReroll(r.bank, r.pending[0].context, ctxWith([d20For(b, -2)]));
+    expect(first.events.map((e) => e.type)).toEqual(["module-used", "assault-roll"]);
+    expect(first.losses).toBeNull();
+    expect(first.pending[0].options.map((o) => o.id)).toEqual(["reroll-extra:og", "accept"]);
+    expect(first.pending[0].id).not.toBe(r.pending[0].id);
+    const ac = acceptAssaultResult(first.bank, first.pending[0].context);
+    expect(ac.losses.founder).toBe(100);
+    // reroll: true usa a primeira fonte uma vez e aplica; id da opção escolhe a fonte; id inválido recusa
+    const auto = await resolveAssault(b, { reroll: true }, ctxWith([d20For(b, -1), d20For(b, -3)]));
+    expect(auto.events.map((e) => e.type).slice(0, 3)).toEqual(["assault-roll", "module-used", "assault-roll"]);
+    expect(auto.events[0].text).toMatch(/Mural dos Procurados: rola de novo\.$/);
+    expect(auto.pending).toEqual([]);
+    expect(auto.losses.founder).toBe(100);
+    const ogre = await resolveAssault(b, { reroll: "reroll-extra:og" }, ctxWith([d20For(b, -1), 20]));
+    expect(ogre.events[1].type).toBe("extra-reroll-used");
+    expect(ogre.bank.cooldowns[moduleCooldownKey("mural-dos-procurados")]).toBeUndefined();
+    expect(await acode(resolveAssault(b, { reroll: "reroll-extra:zz" }, ctxWith([d20For(b, -1)])))).toBe("REROLL_UNAVAILABLE");
+    expect(await acode(applyAssaultReroll(b, { ...r.pending[0].context, rerollBy: "zz" }, ctxWith([1])))).toBe("REROLL_UNAVAILABLE");
+  });
+
+  it("[R-ASS-07] o d6 de assalto aleatório leva a tabela das 6 faces no meta", async () => {
+    const roller = metaRoller([4]);
+    const r = await randomAssaultCheck(mkBank({ level: 3, rest: 7 }), { roller });
+    expect(r.assault).toBe(false);
+    const { formula, meta } = roller.calls[0];
+    expect(formula).toBe("1d6");
+    expect(meta).toMatchObject({ kind: "random-assault", label: "d6 de assalto aleatório", table: { title: "Assalto aleatório (d6)" } });
+    expect(meta.table.rows.map((row) => [row.range, row.label])).toEqual([
+      [[1, 1], "O banco sofre um assalto"], [[2, 2], "O banco sofre um assalto"], [[3, 3], "Nada acontece"],
+      [[4, 4], "Nada acontece"], [[5, 5], "Nada acontece"], [[6, 6], "Nada acontece"]
+    ]);
   });
 });
