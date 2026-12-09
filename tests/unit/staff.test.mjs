@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   requiredStaff, activeStaff, vacancies, vacancyEffects, roleBenefit, managerTestBonus, incomeRate,
   depositsUsableAsCapital, payroll, payrollLines, extraordinaryOf, hasExtraordinary, staffReminders,
-  managerRecommendation, hireQuote, hireStaff, completeHire, cancelHire, removeStaff, setSuspect
+  managerRecommendation, hireQuote, hireStaff, completeHire, cancelHire, removeStaff, setSuspect,
+  extraordinaryEffects, incomeRateInfo, investigatorInfo, investigatorBonus, clientScarers, extraAdvantages,
+  extraAdvantageKey, useExtraAdvantage
 } from "../../scripts/rules/staff.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { advanceRest } from "../../scripts/rules/clock.mjs";
@@ -627,5 +629,176 @@ describe("staff — suspeita", () => {
     expect(back.bank.staff[0].suspect).toBe(false);
     expect(back.events[0].text).toContain("não está mais");
     expect(code(() => setSuspect(mkBank(), "x", true))).toBe("NOT_FOUND");
+  });
+});
+
+describe("staff — G03: investigador, regras dos extraordinários e renda até 8%", () => {
+  it("[R-INV-01] o investigador é opcional: fora da equipe exigida, nunca abre vaga nem gera consequência", () => {
+    for (const level of [0, 1, 2, 3]) expect(requiredStaff(mkBank({ level })).investigador).toBe(0);
+    const bank = mkBank({ level: 3 });
+    expect(vacancies(bank).investigador).toBe(0);
+    expect(vacancyEffects(bank).list.map((v) => v.role)).not.toContain("investigador");
+    expect(vacancyEffects(bank).total).toBe(0);
+    // sem investigador: os casos só avançam pelo fundador (consulta para a G05)
+    expect(investigatorInfo(bank)).toMatchObject({ present: false, casesOnlyByFounder: true, bonus: null, category: null, members: [] });
+    expect(investigatorBonus(bank)).toBeNull();
+    // contratar um investigador é extra (D-22): não muda as vagas
+    const withInv = mkBank({ level: 1, staff: [...mkBank({ level: 1 }).staff, st("investigador", "comum")] });
+    expect(vacancies(withInv)).toEqual(vacancies(mkBank({ level: 1 })));
+  });
+
+  it("[R-INV-03] [R-EQP-20] contratar investigador: Comum 100 po/1, Experiente 300/2, Mestre 600/5; folha 10/30/60", () => {
+    expect(hireQuote({ role: "investigador", tier: "comum" })).toMatchObject({ cost: 100, rests: 1 });
+    expect(hireQuote({ role: "investigador", tier: "experiente" })).toMatchObject({ cost: 300, rests: 2 });
+    expect(hireQuote({ role: "investigador", tier: "mestre" })).toMatchObject({ cost: 600, rests: 5 });
+    const r = hireStaff(mkBank({ level: 1, founder: 1000 }), { role: "investigador", tier: "mestre" });
+    expect(r.bank.funds.founder).toBe(400);
+    expect(r.staff).toMatchObject({ role: "investigador", tier: "mestre", status: "procurando", readyAtRest: 15 });
+    expect(investigatorInfo(r.bank).present).toBe(false); // ainda procurando
+    const arrived = rests(r.bank, 5);
+    expect(investigatorInfo(arrived)).toMatchObject({ present: true, casesOnlyByFounder: false, bonus: 7 });
+    const base = payroll(mkBank({ level: 1 }));
+    for (const [tier, pay] of [["comum", 10], ["experiente", 30], ["mestre", 60]]) {
+      expect(payroll(mkBank({ level: 1, staff: [...mkBank({ level: 1 }).staff, st("investigador", tier)] })) - base).toBe(pay);
+    }
+  });
+
+  it("[R-INV-03] [R-FUN-12] bônus do investigador +3/+5/+7; Exp./Mestre descartam inocente; Mestre: falha por 5+ vira comum", () => {
+    const inv = (...staff) => mkBank({ level: 2, staff });
+    expect(investigatorInfo(inv(st("investigador", "comum")))).toMatchObject({
+      bonus: 3, category: "comum", extraordinary: false, discardInnocentOnOpen: false, failByFiveAsFail: false
+    });
+    expect(investigatorInfo(inv(st("investigador", "experiente")))).toMatchObject({ bonus: 5, discardInnocentOnOpen: true, failByFiveAsFail: false });
+    expect(investigatorInfo(inv(st("investigador", "mestre")))).toMatchObject({ bonus: 7, discardInnocentOnOpen: true, failByFiveAsFail: true });
+    // vários na função: vale a categoria mais baixa (R-EQP-15)
+    expect(investigatorBonus(inv(st("investigador", "mestre"), st("investigador", "comum")))).toBe(3);
+    // suspeito do caso não investiga: excluído da consulta
+    const two = inv(st("investigador", "mestre", { id: "m" }), st("investigador", "comum", { id: "c", suspect: true }));
+    expect(investigatorBonus(two, undefined, { excludeStaffIds: ["c"] })).toBe(7);
+    expect(investigatorInfo(two, undefined, { excludeStaffIds: ["m", "c"] })).toMatchObject({ present: false, casesOnlyByFounder: true });
+    const info = investigatorInfo(two);
+    expect(info.members.map((m) => [m.staffId, m.category, m.bonus, m.suspect])).toEqual([["m", "mestre", 7, false], ["c", "comum", 3, true]]);
+  });
+
+  it("[R-EXT-73] investigadores extraordinários: Sabujo +5, Doppelgänger +5, Oráculo +4, cada um com o seu efeito", () => {
+    const one = (id) => investigatorInfo(mkBank({ level: 3, staff: [xo("investigador", id)] }));
+    expect(one("sabujo-espectral")).toMatchObject({ bonus: 5, category: "extraordinario", extraordinary: true, discardInnocentOnOpen: false });
+    expect(one("sabujo-espectral").members[0]).toMatchObject({ category: "extraordinario", tier: null, extraordinaryId: "sabujo-espectral", effects: { clueOnOpen: true } });
+    expect(one("doppelganger-infiltrado").members[0].effects).toMatchObject({ discardInnocentOncePerCase: true, costPerSolvedCase: 100 });
+    expect(one("oraculo-cego")).toMatchObject({ bonus: 4 });
+    expect(one("oraculo-cego").members[0].effects).toMatchObject({ askCulpritOncePerCase: true, visionsOncePer: 15 });
+    // benefício substitui (D-138: máximo): Oráculo +4 com Mestre +7 → 7 e o Mestre mantém o descarte; categoria = a dos normais
+    const mixed = investigatorInfo(mkBank({ level: 3, staff: [xo("investigador", "oraculo-cego"), st("investigador", "mestre")] }));
+    expect(mixed).toMatchObject({ bonus: 7, category: "mestre", extraordinary: true, failByFiveAsFail: true });
+    // folhas: 25 (carne), 60, 80
+    expect(payroll(mkBank({ staff: [xo("investigador", "sabujo-espectral"), xo("investigador", "doppelganger-infiltrado"), xo("investigador", "oraculo-cego")] }))).toBe(165);
+    // roleBenefit de outra função não tem bônus de investigação
+    expect(roleBenefit(mkBank(), "gerente").investigationBonus).toBeNull();
+    // investigador personalizado sem bônus (D-31): +0
+    const catalog = mergeCustom(defaultCatalog(), { extraordinary: [{ id: "corvo", name: "Corvo", roles: ["investigador"] }] });
+    const corvo = investigatorInfo(mkBank({ staff: [xo("investigador", "corvo")] }), { catalog });
+    expect(corvo).toMatchObject({ present: true, bonus: 0 });
+    expect(corvo.members[0].bonus).toBe(0);
+  });
+
+  it("[R-EXT-73] [R-EXT-15] Modron: só o efeito da função ocupada (escriba x tesoureiro — D-313)", () => {
+    const def = defaultCatalog().extraordinary["modron-contador"];
+    expect(extraordinaryEffects(def, "escriba")).toEqual({ refusesHighRisk: true, ignoreFraud: true, fiscalLossReduction: 0.5 });
+    expect(extraordinaryEffects(def, "tesoureiro")).toEqual({ refusesHighRisk: true, incomeRate: 0.07 });
+    expect(extraordinaryEffects(def, "guarda")).toEqual({ refusesHighRisk: true });
+    const plain = defaultCatalog().extraordinary["bruxa"];
+    expect(extraordinaryEffects(plain, "avaliador")).toEqual(plain.effects);
+    expect(extraordinaryEffects({ id: "x" }, "gerente")).toEqual({});
+    const asTreasurer = mkBank({ level: 3, staff: [xo("tesoureiro", "modron-contador")] });
+    expect(extraordinaryOf(asTreasurer)[0].effects.ignoreFraud).toBeUndefined();
+    expect(roleBenefit(asTreasurer, "tesoureiro").fiscalLossReduction).toBe(0);
+    expect(incomeRate(asTreasurer)).toBe(0.07);
+    const asScribe = mkBank({ level: 3, staff: [xo("escriba", "modron-contador"), st("tesoureiro")] });
+    expect(roleBenefit(asScribe, "escriba").fiscalLossReduction).toBe(0.5);
+    expect(extraordinaryOf(asScribe)[0].effects).toMatchObject({ ignoreFraud: true, refusesHighRisk: true });
+    expect(incomeRate(asScribe)).toBe(0.05);
+    // preço e folha sempre valem: Modron sem folha
+    expect(payroll(asScribe)).toBe(30);
+  });
+
+  it("[R-EXT-75] [R-DEP-17] [R-EXT-10] [R-EXT-32] [R-EXT-64] renda: aumentos em % somam à base de 5% até 8%", () => {
+    const lvl3 = (...staff) => mkBank({ level: 3, staff });
+    expect(incomeRate(lvl3(xo("tesoureiro", "anjo-contador")))).toBe(0.06);
+    expect(incomeRate(lvl3(xo("tesoureiro", "anjo-contador"), xo("gerente", "vampiro-banqueiro")))).toBe(0.08);
+    // tesoureiro Mestre 7% + Vampiro 2% = 9% → 8%
+    const capped = incomeRateInfo(lvl3(st("tesoureiro", "mestre"), xo("gerente", "vampiro-banqueiro")));
+    expect(capped).toMatchObject({ rate: 0.08, uncapped: 0.09, max: 0.08, base: 0.05, bonusPoints: 3 });
+    expect(capped.parts).toEqual([
+      { source: "tesoureiro", label: "Tesoureiro", value: 0.07 },
+      { source: "vampiro-banqueiro", label: "vampiro-banqueiro", value: 0.02 }
+    ]);
+    // Dao (8%) + Vampiro → 8%
+    expect(incomeRate(lvl3(xo("tesoureiro", "dao-contador-de-gemas"), xo("gerente", "vampiro-banqueiro")))).toBe(0.08);
+    // tesoureiro Experiente 6%, Mestre 7%, Modron 7%
+    expect(incomeRateInfo(lvl3(st("tesoureiro", "experiente"))).bonusPoints).toBe(1);
+    expect(incomeRateInfo(lvl3(xo("tesoureiro", "modron-contador"))).bonusPoints).toBe(2);
+    // sem tesoureiro (níveis 1–2): renda base
+    expect(incomeRateInfo(mkBank({ level: 1 }))).toMatchObject({ rate: 0.05, bonusPoints: 0, parts: [{ source: "tesoureiro", label: "Sem tesoureiro (renda base)", value: 0.05 }] });
+    // vaga de tesoureiro exigido: 0
+    expect(incomeRateInfo(lvl3())).toMatchObject({ rate: 0, uncapped: 0, bonusPoints: 0, parts: [{ source: "vaga" }] });
+  });
+
+  it("[R-EXT-74] guardas: um bônus de Segurança por função — o maior entre normais e extraordinários (D-138)", () => {
+    const b = roleBenefit(mkBank({ level: 2, staff: [xo("guarda", "esqueletos-vigias", { count: 2 }), st("guarda", "experiente")] }), "guarda");
+    expect(b).toMatchObject({ guardSecurity: 1, securityBonus: 1, securityFrom: { kind: "categoria", name: "Experiente" }, category: "experiente" });
+    const ogro = roleBenefit(mkBank({ level: 3, staff: [xo("guarda", "ogro-porteiro"), xo("guarda", "gargulas-de-fachada"), st("guarda", "mestre")] }), "guarda");
+    expect(ogro).toMatchObject({ securityBonus: 3, securityFrom: { kind: "extraordinario", name: "ogro-porteiro" }, guardSecurity: 2 });
+    expect(roleBenefit(mkBank({ staff: [] }), "guarda")).toMatchObject({ staffed: false, securityBonus: 0, securityFrom: null, category: null });
+    expect(roleBenefit(mkBank({ level: 3, staff: [xo("tesoureiro", "naga-guardia")] }), "tesoureiro")).toMatchObject({ securityBonus: 1, category: "extraordinario" });
+  });
+
+  it("[R-EXT-62] quem assusta clientes: Sentinela e Sabujo", () => {
+    const bank = mkBank({ level: 3, staff: [xo("guarda", "sentinela-de-olhos-multiplos", { id: "s" }), xo("investigador", "sabujo-espectral", { id: "h", name: "Rex" }), xo("guarda", "ogro-porteiro")] });
+    expect(clientScarers(bank)).toEqual([
+      { staffId: "s", id: "sentinela-de-olhos-multiplos", name: "sentinela-de-olhos-multiplos", faces: [1] },
+      { staffId: "h", id: "sabujo-espectral", name: "Rex", faces: [1] }
+    ]);
+    expect(clientScarers(mkBank())).toEqual([]);
+  });
+
+  it("[R-EXT-54] Esfinge: vantagem uma vez a cada 7 descansos (janelas da abertura — D-120)", () => {
+    const bank = mkBank({ rest: 3, staff: [xo("gerente", "esfinge-aposentada", { id: "esf" }), xo("gerente", "diabo-contratual")] });
+    expect(extraAdvantages(bank)).toEqual([{ staffId: "esf", id: "esfinge-aposentada", name: "esfinge-aposentada", role: "gerente", period: 7, available: true }]);
+    const used = useExtraAdvantage(bank, "esf");
+    expect(used.bank.cooldowns[extraAdvantageKey("esf")]).toBe(3);
+    expect(used.events[0].type).toBe("extra-advantage-used");
+    expect(extraAdvantages(used.bank)[0].available).toBe(false);
+    expect(code(() => useExtraAdvantage(used.bank, "esf"))).toBe("PERK_UNAVAILABLE");
+    expect(extraAdvantages({ ...used.bank, clock: { ...used.bank.clock, rest: 7 } })[0].available).toBe(true);
+    expect(code(() => useExtraAdvantage(bank, "nao-existe"))).toBe("NOT_FOUND");
+    expect(extraAdvantages(mkBank({ level: 0, staff: [xo("gerente", "esfinge-aposentada")] }))[0].available).toBe(false);
+  });
+
+  it("[R-EXT-73] [R-EXT-66] [R-EXT-08] restrições sempre valem: contratar com conflito gera aviso (D-331)", () => {
+    const bank = mkBank({ level: 3 });
+    bank.clients = [{ id: "o", clientId: "ouro-sem-nome", name: "Ouro sem nome", amount: 0 }];
+    bank.businesses = [
+      { id: "m", businessId: "mercadoria-sem-procedencia", name: "Mercadoria sem procedência", risk: "alto" },
+      { id: "e", businessId: "expedicao-a-ruinas", name: "Expedição a ruínas", risk: "alto" },
+      { id: "p", businessId: "penhores", name: "Penhores", risk: "baixo" }
+    ];
+    const anjo = hireStaff(bank, { extraordinaryId: "anjo-contador" });
+    const warn = anjo.events.find((e) => e.type === "staff-warning");
+    expect(warn.conflicts).toEqual([
+      "recusa o cliente Ouro sem nome, que já está no banco",
+      "recusa o negócio Mercadoria sem procedência, que está em andamento"
+    ]);
+    const modron = hireStaff(bank, { extraordinaryId: "modron-contador", role: "escriba" });
+    expect(modron.events.find((e) => e.type === "staff-warning").conflicts).toEqual([
+      "não aceita negócios de risco alto (Mercadoria sem procedência está em andamento)",
+      "não aceita negócios de risco alto (Expedição a ruínas está em andamento)"
+    ]);
+    expect(hireStaff(mkBank({ level: 3 }), { extraordinaryId: "anjo-contador" }).events.some((e) => e.type === "staff-warning")).toBe(false);
+  });
+
+  it("[R-EQP-14] promoção a gerente Mestre também exige banco de nível 2+", () => {
+    const bank = mkBank({ level: 1 });
+    expect(code(() => hireStaff(bank, { role: "gerente", tier: "mestre", replacesId: "gerente-1" }))).toBe("LEVEL_TOO_LOW");
+    expect(hireStaff(mkBank({ level: 2 }), { role: "gerente", tier: "mestre", replacesId: "gerente-1" }).item.data.replacesId).toBe("gerente-1");
   });
 });

@@ -1,29 +1,44 @@
 /**
  * Equipe do banco: exigência por nível, vagas abertas, benefício efetivo das funções, folha,
  * contratação/promoção/reposição, extraordinários e funcionários personalizados.
- * Fonte: PDF p.1 ("Equipe exigida", "Salários", "Níveis e equipe", "Funções"), p.2 ("Falta de
- * funcionários", "Funcionários extraordinários"), p.3; D-22..D-27, D-29, D-31, D-111, D-114..D-116, D-130..D-137.
+ * Fonte: `A Casa Bancaria2.pdf` p.1 ("Equipe exigida", "Salários", "Níveis e equipe", "Funções"), p.2 ("Falta de
+ * funcionários", "Funcionários extraordinários", "Investigador (opcional)"), p.3 ("Regras dos extraordinários");
+ * D-22..D-24, D-26, D-29, D-31, D-111, D-114..D-116, D-130..D-138, D-313, D-314, D-330..D-339.
  *
  * Funcionário (bank.staff[]): { id, role, tier, extraordinaryId, name, status, readyAtRest, suspect, count }
  *   status "ativo" = trabalhando · "procurando" = contratação em andamento (chega em readyAtRest).
  *   Só "ativo" ocupa vaga, recebe folha e dá benefício (D-135, D-136). `count` (padrão 1) multiplica
- *   vaga, folha e efeito (Esqueletos vigias, D-25).
+ *   vaga e folha (Esqueletos vigias); a Segurança deles NÃO multiplica (v1.1: entre guardas extraordinários
+ *   conta só o maior bônus — R-EXT-42, R-EXT-74; D-25 substituída).
  *
  * API — consultas
- *   requiredStaff(bank, ctx) → {gerente, escriba, avaliador, tesoureiro, guarda} exigidos pelo nível (nível 0 = zeros)
+ *   requiredStaff(bank, ctx) → {gerente, escriba, avaliador, tesoureiro, guarda, investigador} exigidos pelo
+ *       nível (nível 0 = zeros; investigador é opcional: sempre 0 — R-INV-01)
  *   activeStaff(bank, role?) → funcionários com status "ativo"
- *   vacancies(bank, ctx) → {role: vagas EXIGIDAS sem ocupante ativo} (D-115)
+ *   vacancies(bank, ctx) → {role: vagas EXIGIDAS sem ocupante ativo} (D-115; investigador nunca tem vaga)
  *   vacancyEffects(bank, ctx) → consequências estruturadas das vagas (R-VAG-03..08)
- *   roleBenefit(bank, role, ctx) → benefício efetivo da função (R-EQP-15, D-23, D-24, D-131)
+ *   extraordinaryEffects(def, role) → efeitos do extraordinário na função ocupada (byRole do Modron — D-313)
+ *   roleBenefit(bank, role, ctx, {excludeStaffIds}?) → benefício efetivo da função (R-EQP-15, R-EXT-73,
+ *       R-EXT-74; D-23, D-24, D-138): managerBonus, reduções, incomeRate, securityBonus (um só por função),
+ *       investigationBonus, discardInnocentOnOpen, failByFiveAsFail, category
  *   managerTestBonus(bank, ctx) → bônus do gerente nos testes, ou null sem gerente ativo
- *   incomeRate(bank, ctx) → taxa de renda dos depósitos da cidade (D-111, D-116, D-132)
+ *   incomeRateInfo(bank, ctx) → { rate, uncapped, max, base, bonusPoints, parts } (até 8% — R-EXT-75)
+ *   incomeRate(bank, ctx) → taxa de renda dos depósitos (D-111, D-132, D-313, D-314; teto 8%)
  *   depositsUsableAsCapital(bank, ctx) → false com vaga de tesoureiro exigido (R-VAG-07)
  *   payroll(bank, ctx) → total da folha (po); payrollLines(bank, ctx) → [{staffId, name, amount}]
  *   extraordinaryOf(bank, ctx) → extraordinários ativos [{staffId, id, name, role, count, effects, custom}]
+ *       (effects já resolvidos pela função ocupada)
  *   hasExtraordinary(bank, id) → há extraordinário ativo com esse id?
+ *   investigatorInfo(bank, ctx, {excludeStaffIds}?) → { present, casesOnlyByFounder, bonus, category,
+ *       extraordinary, discardInnocentOnOpen, failByFiveAsFail, members } (para a G05)
+ *   investigatorBonus(bank, ctx, {excludeStaffIds}?) → number | null
+ *   clientScarers(bank, ctx) → [{staffId, id, name, faces}] (Sentinela, Sabujo — R-EXT-62)
+ *   extraAdvantages(bank, ctx) → [{staffId, id, name, role, period, available}] (Esfinge 1×/7 — R-EXT-54)
+ *   extraAdvantageKey(staffId) → chave de recarga em bank.cooldowns
  *   staffReminders(bank, ctx) → lembretes dos extraordinários ativos (Fantasma, Ogro)
  *   managerRecommendation(bank, ctx) → { recommended, current, ok } (R-EQP-13, só aviso)
  *   hireQuote({role, tier, extraordinaryId, count}, ctx) → { cost, rests, narrative, text }
+ *       (investigador: Comum 100 po/1, Experiente 300/2, Mestre 600/5 — R-INV-03)
  *
  * API — operações ({ bank, events, pending, ... })
  *   hireStaff(bank, {role, tier, name, extraordinaryId, count, replacesId}, ctx, payOpts={source:"vault"})
@@ -43,6 +58,9 @@
  *   cancelHire(bank, constructionId, ctx) → cancela uma obra "hire" sem reembolso (D-123): promoção
  *       pendente só some a obra (o antigo continua); contratação normal tira também o "procurando".
  *   setSuspect(bank, staffId, suspect) → marca/desmarca "suspeito" (D-29, só aviso)
+ *   useExtraAdvantage(bank, staffId, ctx) → gasta a vantagem 1×/N do extraordinário (Esfinge)
+ *   Extraordinário contratado com restrição que conflita com o banco (Anjo × cliente recusado, Esfinge/Anjo ×
+ *   negócio recusado, Modron × risco alto em andamento): evento "staff-warning" (D-331).
  *
  * Códigos de erro: UNKNOWN_ROLE, UNKNOWN_TIER, UNKNOWN_EXTRAORDINARY, ROLE_NOT_ALLOWED, LEVEL_TOO_LOW,
  *   INVALID_COUNT, INVALID_REASON, NOT_FOUND, ALREADY_REPLACING, INVALID_CONSTRUCTION (+ os de pay()).
@@ -51,12 +69,17 @@ import { RuleError, clone } from "./util.mjs";
 import { withDefaults, uniqueId } from "./state.mjs";
 import { pay } from "./funds.mjs";
 import { startConstruction, cancelConstruction } from "./construction.mjs";
+import { canUse, markUsed } from "./clock.mjs";
 
 const ACTIVE = "ativo";
 const SEARCHING = "procurando";
 
-/** Benefícios numéricos das funções que um extraordinário pode substituir (D-131). */
-const REPLACEABLE_KEYS = ["managerBonus", "fiscalLossReduction", "calotLossReduction", "fraudLossReduction"];
+/** Benefícios numéricos das funções que um extraordinário pode substituir (D-131, D-138). */
+const REPLACEABLE_KEYS = [
+  "managerBonus", "fiscalLossReduction", "calotLossReduction", "fraudLossReduction", "securityBonus", "investigationBonus"
+];
+/** Benefícios sim/não das funções: valem se a categoria mais baixa dos normais OU um extraordinário os dá. */
+const FLAG_KEYS = ["discardInnocentOnOpen", "failByFiveAsFail"];
 
 const qty = (s) => s.count ?? 1;
 const round4 = (x) => Math.round(x * 10000) / 10000;
@@ -154,6 +177,21 @@ export function vacancyEffects(bank, ctx) {
   };
 }
 
+/**
+ * Efeitos de um extraordinário NA FUNÇÃO que ele ocupa (D-313): com `byRole` (Modron), as chaves de
+ * `byRole` saem dos efeitos gerais e entram só as da função ocupada; sem `byRole`, os efeitos da tabela.
+ * Ex.: Modron tesoureiro = { refusesHighRisk, incomeRate: 0,07 } (não ignora Fraude); escriba =
+ * { refusesHighRisk, ignoreFraud, fiscalLossReduction: 0,5 }.
+ * @param {object} def definição do catálogo (ctx.catalog.extraordinary[id]) @param {string} role
+ * @returns {object} cópia dos efeitos
+ */
+export function extraordinaryEffects(def, role) {
+  const effects = clone(def.effects ?? {});
+  if (!def.byRole) return effects;
+  for (const keys of Object.values(def.byRole)) for (const key of Object.keys(keys)) delete effects[key];
+  return { ...effects, ...clone(def.byRole[role] ?? {}) };
+}
+
 function extraEntry(c, s) {
   const def = extraDef(c, s.extraordinaryId);
   return {
@@ -162,31 +200,40 @@ function extraEntry(c, s) {
     name: s.name || def.name,
     role: s.role,
     count: qty(s),
-    effects: clone(def.effects),
+    effects: extraordinaryEffects(def, s.role),
     custom: def.custom === true
   };
 }
 
 /**
- * Benefício efetivo de uma função (R-EQP-15, R-EXT-01, R-EXT-03; D-23, D-24, D-131).
+ * Benefício efetivo de uma função (R-EQP-15, R-EXT-01, R-EXT-03, R-EXT-73, R-EXT-74; D-23, D-24, D-138).
  * - Normais: vale o benefício da categoria MAIS BAIXA entre os ativos.
- * - Extraordinários: sempre aplicam a vantagem e nunca pioram a função (D-24, D-138): para cada chave
- *   (bônus do gerente, reduções de perda, taxa de renda) vale o MÁXIMO entre a categoria mais baixa dos
- *   normais e os valores definidos pelos extraordinários ativos.
- * - Tesoureiro extraordinário: taxa = effects.incomeRate (padrão: taxa do Comum, 5%) + seu
- *   depositIncomeBonus (D-111), comparada com a dos normais pelo máximo. O +1% do Vampiro (gerente) é
- *   somado em incomeRate(), não aqui.
- * - guardSecurity: só a categoria mais baixa dos guardas NORMAIS (não soma — D-23); a Segurança dos
- *   extraordinários (Esqueletos, Ogro, Gárgulas, Naga) vem em `extraordinary` e é somada pela Segurança (F05).
+ * - Extraordinários (categoria própria; efeitos já da função ocupada — D-313): a regra da categoria mais baixa
+ *   não os afeta. Para cada chave numérica (bônus do gerente, reduções de perda, Segurança, bônus de
+ *   investigação) vale o MÁXIMO entre a categoria mais baixa dos normais e os valores dos extraordinários
+ *   ativos da função (D-138) — assim "entre guardas extraordinários conta só o maior bônus" e o bônus de
+ *   Segurança é um só por função (R-FUN-11, R-EXT-74; Esqueletos não somam por unidade). Chaves sim/não
+ *   (descartar inocente, falha por 5+ como comum) valem se a categoria mais baixa ou um extraordinário as dá.
+ * - Tesoureiro: taxa = máx(taxa da categoria mais baixa dos normais, taxa de cada extraordinário), com a
+ *   taxa do extraordinário = effects.incomeRate (padrão: 5% do Comum; Modron tesoureiro 7%) + seu
+ *   depositIncomeBonus (D-111, D-313, D-314). O teto de 8% e os bônus de outras funções (Vampiro) ficam em
+ *   incomeRate().
+ * - guardSecurity: só a categoria mais baixa dos guardas NORMAIS (compatibilidade); a Segurança da função
+ *   (normais + extraordinários) está em `securityBonus`.
  * @param {object} bank @param {string} role @param {{catalog?:object}} [ctx]
- * @returns {{role:string, staffed:boolean, normals:number, lowestTier:string|null, managerBonus:number|null,
- *   fiscalLossReduction:number, calotLossReduction:number, fraudLossReduction:number,
- *   incomeRate:number|null, guardSecurity:number, extraordinary:object[]}}
+ * @param {{excludeStaffIds?:string[]}} [opts] funcionários a desconsiderar (ex.: investigador suspeito do caso)
+ * @returns {{role:string, staffed:boolean, normals:number, lowestTier:string|null,
+ *   category:"comum"|"experiente"|"mestre"|"extraordinario"|null, managerBonus:number|null,
+ *   fiscalLossReduction:number, calotLossReduction:number, fraudLossReduction:number, incomeRate:number|null,
+ *   guardSecurity:number, securityBonus:number, securityFrom:{kind:string, name:string}|null,
+ *   investigationBonus:number|null, discardInnocentOnOpen:boolean, failByFiveAsFail:boolean,
+ *   extraordinary:object[]}}
  */
-export function roleBenefit(bank, role, ctx) {
+export function roleBenefit(bank, role, ctx, opts = {}) {
   const c = withDefaults(ctx);
   const def = roleDef(c, role);
-  const members = activeStaff(bank, role);
+  const exclude = new Set(opts.excludeStaffIds ?? []);
+  const members = activeStaff(bank, role).filter((s) => !exclude.has(s.id));
   const normals = members.filter((s) => !s.extraordinaryId);
   const extras = members.filter((s) => s.extraordinaryId).map((s) => extraEntry(c, s));
   let lowestTier = null;
@@ -195,10 +242,15 @@ export function roleBenefit(bank, role, ctx) {
   }
   const base = lowestTier ? def.benefits[lowestTier] : {};
   const values = {};
+  const best = {};
   for (const key of REPLACEABLE_KEYS) {
-    const fromExtras = extras.filter((e) => typeof e.effects[key] === "number").map((e) => e.effects[key]);
-    values[key] = Math.max(base[key] ?? 0, ...fromExtras);
+    const fromExtras = extras.filter((e) => typeof e.effects[key] === "number");
+    const top = fromExtras.reduce((acc, e) => (acc === null || e.effects[key] > acc.effects[key] ? e : acc), null);
+    values[key] = Math.max(base[key] ?? 0, ...fromExtras.map((e) => e.effects[key]));
+    best[key] = top && top.effects[key] > (base[key] ?? 0) ? top : null;
   }
+  const flags = {};
+  for (const key of FLAG_KEYS) flags[key] = base[key] === true || extras.some((e) => e.effects[key] === true);
   const staffed = members.length > 0;
   let rate = null;
   if (role === "tesoureiro" && staffed) {
@@ -207,17 +259,26 @@ export function roleBenefit(bank, role, ctx) {
     const fromNormals = lowestTier ? [base.incomeRate] : [];
     rate = round4(Math.max(...fromNormals, ...fromExtras));
   }
+  let securityFrom = null;
+  if (best.securityBonus) securityFrom = { kind: "extraordinario", name: best.securityBonus.name };
+  else if (lowestTier) securityFrom = { kind: "categoria", name: c.catalog.tiers[lowestTier].name };
   return {
     role,
     staffed,
     normals: normals.reduce((sum, s) => sum + qty(s), 0),
     lowestTier,
+    category: extras.length > 0 && lowestTier === null ? "extraordinario" : lowestTier,
     managerBonus: role === "gerente" && staffed ? values.managerBonus : null,
     fiscalLossReduction: values.fiscalLossReduction,
     calotLossReduction: values.calotLossReduction,
     fraudLossReduction: values.fraudLossReduction,
     incomeRate: rate,
     guardSecurity: base.securityBonus ?? 0,
+    securityBonus: values.securityBonus,
+    securityFrom: staffed ? securityFrom : null,
+    investigationBonus: role === "investigador" && staffed ? values.investigationBonus : null,
+    discardInnocentOnOpen: flags.discardInnocentOnOpen,
+    failByFiveAsFail: flags.failByFiveAsFail,
     extraordinary: extras
   };
 }
@@ -232,20 +293,50 @@ export function managerTestBonus(bank, ctx) {
 }
 
 /**
- * Taxa de renda dos depósitos da cidade (D-116). Vaga de tesoureiro exigido → 0 (R-VAG-07).
- * Com tesoureiro ativo → taxa dele (roleBenefit). Sem tesoureiro (nem exigido) → taxa do Comum, 5%
- * (D-132). Soma os bônus de renda de extraordinários de outras funções (Vampiro +1% — D-111) só quando
- * a taxa é maior que 0.
- * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number} fração (0,05 = 5%)
+ * Taxa de renda dos depósitos, com as parcelas (R-FUN-07, R-DEP-07, R-DEP-17, R-EXT-10, R-EXT-15, R-EXT-32,
+ * R-EXT-64, R-EXT-75; D-111, D-132, D-313, D-314).
+ * - Vaga de tesoureiro exigido → 0 (R-VAG-07).
+ * - Tesoureiro ativo → taxa da função (roleBenefit); sem tesoureiro e sem exigência (níveis 1–2) → 5%.
+ * - Soma os aumentos em porcentagem de extraordinários de OUTRAS funções (Vampiro +2%) quando a taxa é > 0.
+ * - Teto: 8% (DEPOSIT_RULES.maxIncomeRate) — "um aumento de renda em porcentagem soma à renda base de 5%,
+ *   até o máximo de 8%".
+ * - bonusPoints: pontos percentuais acima de 5% (0..3), que valem também para os clientes (R-CLI-39).
+ * @param {object} bank @param {{catalog?:object}} [ctx]
+ * @returns {{rate:number, uncapped:number, max:number, base:number, bonusPoints:number,
+ *   parts:{source:string, label:string, value:number}[]}}
+ */
+export function incomeRateInfo(bank, ctx) {
+  const c = withDefaults(ctx);
+  const rules = c.catalog.deposits;
+  const max = rules.maxIncomeRate;
+  const baseRate = rules.baseIncomeRate;
+  if (vacancies(bank, c).tesoureiro > 0) {
+    return { rate: 0, uncapped: 0, max, base: baseRate, bonusPoints: 0,
+      parts: [{ source: "vaga", label: "Vaga de tesoureiro aberta", value: 0 }] };
+  }
+  const treasurer = roleBenefit(bank, "tesoureiro", c);
+  const own = treasurer.incomeRate ?? c.catalog.roles.tesoureiro.benefits.comum.incomeRate;
+  const parts = [{
+    source: "tesoureiro",
+    label: treasurer.staffed ? "Tesoureiro" : "Sem tesoureiro (renda base)",
+    value: own
+  }];
+  const others = extraordinaryOf(bank, c).filter((e) => e.role !== "tesoureiro" && e.effects.depositIncomeBonus);
+  for (const e of others) parts.push({ source: e.id, label: e.name, value: e.effects.depositIncomeBonus });
+  const uncapped = own > 0 ? round4(parts.reduce((sum, p) => sum + p.value, 0)) : 0;
+  const rate = round4(Math.min(uncapped, max));
+  const maxPoints = c.catalog.clientRules.extraIncome.maxPoints;
+  const above = c.catalog.clientRules.extraIncome.aboveRate;
+  const bonusPoints = Math.max(0, Math.min(maxPoints, Math.round((rate - above) * 100)));
+  return { rate, uncapped, max, base: baseRate, bonusPoints, parts };
+}
+
+/**
+ * Taxa de renda dos depósitos da cidade (fração; 0,05 = 5%), já com o teto de 8% (ver incomeRateInfo).
+ * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number}
  */
 export function incomeRate(bank, ctx) {
-  const c = withDefaults(ctx);
-  if (vacancies(bank, c).tesoureiro > 0) return 0;
-  const own = roleBenefit(bank, "tesoureiro", c).incomeRate ?? c.catalog.roles.tesoureiro.benefits.comum.incomeRate;
-  const bonus = extraordinaryOf(bank, c)
-    .filter((e) => e.role !== "tesoureiro")
-    .reduce((sum, e) => sum + (e.effects.depositIncomeBonus ?? 0), 0);
-  return own > 0 ? round4(own + bonus) : 0;
+  return incomeRateInfo(bank, ctx).rate;
 }
 
 /**
@@ -315,6 +406,136 @@ export function staffReminders(bank, ctx) {
 }
 
 /**
+ * Investigador (opcional — R-INV-01, R-FUN-12, R-EXT-67..R-EXT-72): dados para os casos (G05).
+ * Fora da equipe exigida: nunca há "vaga" de investigador (vacancies = 0) nem consequência de equipe
+ * incompleta; sem investigador ativo (ou todos excluídos, ex.: suspeitos do caso — R-INV-06), os casos só
+ * avançam pelas investigações do fundador (`casesOnlyByFounder`, R-INV-11).
+ * Benefício da função (D-138): bônus = máximo entre a categoria mais baixa dos normais (+3/+5/+7) e os
+ * extraordinários (Sabujo +5, Doppelgänger +5, Oráculo +4); Experiente/Mestre: descarta um inocente ao abrir
+ * o caso; Mestre: falha por 5+ conta como falha comum. Cada extraordinário mantém o seu efeito próprio
+ * (pista do Sabujo, descarte do Doppelgänger, pergunta do Oráculo...), listado em `members`.
+ * @param {object} bank @param {{catalog?:object}} [ctx] @param {{excludeStaffIds?:string[]}} [opts]
+ * @returns {{present:boolean, casesOnlyByFounder:boolean, bonus:number|null, category:string|null,
+ *   extraordinary:boolean, discardInnocentOnOpen:boolean, failByFiveAsFail:boolean,
+ *   members:{staffId:string, name:string, tier:string|null, extraordinaryId:string|null, category:string,
+ *     bonus:number, suspect:boolean, effects:object}[]}}
+ */
+export function investigatorInfo(bank, ctx, opts = {}) {
+  const c = withDefaults(ctx);
+  const benefit = roleBenefit(bank, "investigador", c, opts);
+  const exclude = new Set(opts.excludeStaffIds ?? []);
+  const rdef = c.catalog.roles.investigador;
+  const members = activeStaff(bank, "investigador").filter((s) => !exclude.has(s.id)).map((s) => {
+    const effects = s.extraordinaryId
+      ? extraordinaryEffects(extraDef(c, s.extraordinaryId), s.role)
+      : clone(rdef.benefits[s.tier]);
+    return {
+      staffId: s.id,
+      name: s.name,
+      tier: s.extraordinaryId ? null : s.tier,
+      extraordinaryId: s.extraordinaryId ?? null,
+      category: s.extraordinaryId ? "extraordinario" : s.tier,
+      bonus: effects.investigationBonus ?? 0,
+      suspect: s.suspect === true,
+      effects
+    };
+  });
+  return {
+    present: benefit.staffed,
+    casesOnlyByFounder: !benefit.staffed,
+    bonus: benefit.investigationBonus,
+    category: benefit.category,
+    extraordinary: benefit.extraordinary.length > 0,
+    discardInnocentOnOpen: benefit.discardInnocentOnOpen,
+    failByFiveAsFail: benefit.failByFiveAsFail,
+    members
+  };
+}
+
+/**
+ * Bônus do investigador nos testes de investigação (R-INV-07); null sem investigador ativo (só o fundador
+ * investiga — R-INV-11). `excludeStaffIds`: investigadores suspeitos do caso não o investigam (R-INV-06).
+ * @param {object} bank @param {{catalog?:object}} [ctx] @param {{excludeStaffIds?:string[]}} [opts]
+ * @returns {number|null}
+ */
+export function investigatorBonus(bank, ctx, opts = {}) {
+  return roleBenefit(bank, "investigador", ctx, opts).investigationBonus;
+}
+
+/**
+ * Extraordinários ativos que assustam clientes (Sentinela de olhos múltiplos, Sabujo espectral — R-EXT-62):
+ * ao receber um cliente especial, cada um rola um d6; com uma das faces, o cliente vai embora.
+ * @param {object} bank @param {{catalog?:object}} [ctx]
+ * @returns {{staffId:string, id:string, name:string, faces:number[]}[]}
+ */
+export function clientScarers(bank, ctx) {
+  return extraordinaryOf(bank, ctx)
+    .filter((e) => e.effects.scaresClientsD6)
+    .map((e) => ({ staffId: e.staffId, id: e.id, name: e.name, faces: [...e.effects.scaresClientsD6.faces] }));
+}
+
+/** Chave de recarga da vantagem "uma vez a cada N descansos" de um extraordinário (Esfinge — D-120). */
+export function extraAdvantageKey(staffId) {
+  return `extra-advantage:${staffId}`;
+}
+
+/**
+ * Vantagens "uma vez a cada N descansos longos, vantagem em um teste" dos extraordinários ativos (Esfinge
+ * aposentada: 7 — R-EXT-54), com disponibilidade (janelas da abertura — D-120; antes da abertura, não).
+ * @param {object} bank @param {{catalog?:object}} [ctx]
+ * @returns {{staffId:string, id:string, name:string, role:string, period:number, available:boolean}[]}
+ */
+export function extraAdvantages(bank, ctx) {
+  return extraordinaryOf(bank, ctx)
+    .filter((e) => e.effects.advantageOncePer)
+    .map((e) => ({
+      staffId: e.staffId,
+      id: e.id,
+      name: e.name,
+      role: e.role,
+      period: e.effects.advantageOncePer,
+      available: canUse(bank, extraAdvantageKey(e.staffId), e.effects.advantageOncePer)
+    }));
+}
+
+/**
+ * Gasta a vantagem de um extraordinário (Esfinge — R-EXT-54): marca a recarga no descanso atual.
+ * Códigos: NOT_FOUND (não é um extraordinário ativo com essa vantagem), PERK_UNAVAILABLE (já usada na janela).
+ * @param {object} bank @param {string} staffId @param {{catalog?:object}} [ctx]
+ * @returns {{bank:object, events:object[], pending:object[]}}
+ */
+export function useExtraAdvantage(bank, staffId, ctx) {
+  const adv = extraAdvantages(bank, ctx).find((a) => a.staffId === staffId);
+  if (!adv) throw new RuleError("NOT_FOUND", `Nenhum extraordinário ativo com vantagem a gastar: ${staffId}.`);
+  if (!adv.available) {
+    throw new RuleError("PERK_UNAVAILABLE", `${adv.name} já usou a vantagem nesta janela de ${adv.period} descansos longos.`);
+  }
+  return {
+    bank: markUsed(bank, extraAdvantageKey(staffId)),
+    events: [{ type: "extra-advantage-used", staffId, text: `${adv.name} tem vantagem neste teste (uma vez a cada ${adv.period} descansos longos).` }],
+    pending: []
+  };
+}
+
+/**
+ * Restrições de um extraordinário que conflitam com o que o banco já tem (o preço e as restrições sempre
+ * valem — R-EXT-73): clientes recusados já no banco (Anjo), negócios recusados em andamento (Esfinge, Anjo),
+ * risco alto em andamento (Modron). Só aviso na contratação (D-331).
+ * @param {object} bank @param {object} effects efeitos do extraordinário na função @returns {string[]}
+ */
+function restrictionConflicts(bank, effects) {
+  const out = [];
+  for (const cl of bank.clients) {
+    if ((effects.refusesClients ?? []).includes(cl.clientId)) out.push(`recusa o cliente ${cl.name}, que já está no banco`);
+  }
+  for (const b of bank.businesses) {
+    if ((effects.refusesBusinesses ?? []).includes(b.businessId)) out.push(`recusa o negócio ${b.name}, que está em andamento`);
+    else if (effects.refusesHighRisk && b.risk === "alto") out.push(`não aceita negócios de risco alto (${b.name} está em andamento)`);
+  }
+  return out;
+}
+
+/**
  * Recomendação de categoria do gerente (R-EQP-13): Experiente no nível 2, Mestre no nível 3. Só aviso.
  * Extraordinário no cargo conta como atendendo (bônus +8 dos gerentes extraordinários do PDF).
  * @param {object} bank @param {{catalog?:object}} [ctx]
@@ -376,8 +597,10 @@ export function hireQuote(spec, ctx) {
   if (!c.catalog.tiers[tier]) throw new RuleError("UNKNOWN_TIER", `Categoria desconhecida: ${tier}.`);
   const h = c.catalog.hiring;
   const isComum = tier === "comum";
-  const cost = rdef.salary[tier] * (isComum ? h.replaceCommon.costMultiplier : h.hireCostMultiplier);
-  const rests = isComum ? h.replaceCommon.rests : h.searchRests[tier];
+  // R-INV-03: o investigador tem preço e prazo próprios na tabela (iguais à regra geral: 10× o salário).
+  const own = rdef.optional ? h.investigatorHire?.[tier] : undefined;
+  const cost = own ? own.cost : rdef.salary[tier] * (isComum ? h.replaceCommon.costMultiplier : h.hireCostMultiplier);
+  const rests = own ? own.rests : isComum ? h.replaceCommon.rests : h.searchRests[tier];
   const text = `${rdef.name} ${c.catalog.tiers[tier].name.toLowerCase()}: ${cost} po; chega em ${rests} descanso(s) longo(s).`;
   return { role, tier, count: 1, cost, rests, narrative: false, text };
 }
@@ -466,6 +689,15 @@ export function hireStaff(bank, spec, ctx, payOpts = { source: "vault" }) {
       replaced: old ? old.id : null,
       text: `${name} contratado como ${rdef.name.toLowerCase()}. ${quote.text}${extra ? ` ${extra}` : ""}`
     });
+    const conflicts = restrictionConflicts(bank, extraordinaryEffects(def, role));
+    if (conflicts.length > 0) {
+      events.push({
+        type: "staff-warning",
+        staffId: member.id,
+        conflicts,
+        text: `Atenção: ${name} ${conflicts.join("; ")}. O preço e as restrições sempre valem: resolva com o Mestre.`
+      });
+    }
     return { bank: next, events, pending: [], staff: member, item: null };
   }
 

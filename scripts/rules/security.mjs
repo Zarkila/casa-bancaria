@@ -4,7 +4,8 @@
  * −1; extraordinários Naga, Esqueletos, Ogro, Gárgulas), p.3 (material e encantamentos do cofre; "Defesas":
  * "Cada defesa é instalada separadamente e soma seu valor à Segurança do banco, até o máximo de +10.
  * Apenas uma fechadura pode ser usada por vez."), p.4 (coluna Montagem; guardiões não ocupam vagas e têm
- * o sustento incluído; etapas do assalto narrado); D-23, D-25, D-47, D-150..D-155.
+ * o sustento incluído; etapas do assalto narrado); v1.1 (`A Casa Bancaria2.pdf` p.3 "Regras dos extraordinários",
+ * p.4 "Segurança"): entre guardas extraordinários só o maior bônus; D-23, D-47, D-138, D-150..D-155.
  *
  * Estado usado: bank.defenses = ids das defesas instaladas (ctx.catalog.defenses); obras de kind
  * "defense" em bank.construction (targetId = id da defesa).
@@ -36,7 +37,7 @@ import { withDefaults } from "./state.mjs";
 import { startConstruction, constructionsOf } from "./construction.mjs";
 import { addEffect, activeEffects } from "./clock.mjs";
 import { vaultStats } from "./vault.mjs";
-import { roleBenefit, extraordinaryOf, vacancyEffects } from "./staff.mjs";
+import { roleBenefit, vacancyEffects } from "./staff.mjs";
 
 /** Tipo do efeito temporário de bônus de Segurança (D-152). */
 export const SECURITY_EFFECT_KIND = "security-bonus";
@@ -98,10 +99,12 @@ export function installedDefenses(bank, ctx) {
 }
 
 /**
- * Segurança do banco (R-DEF-01, R-DEF-02; D-47): material + encantamentos do cofre + defesas instaladas
- * + guardas normais (categoria mais baixa, D-23) + extraordinários com bônus de Segurança (× quantidade)
- * + penalidade das vagas de guarda + bônus temporários ativos + extraBonus. O limite +10 vale para a
- * soma de tudo; não há piso (D-153).
+ * Segurança do banco (R-DEF-01, R-DEF-02, R-DEF-21, R-DEF-22; D-47): material + encantamentos do cofre +
+ * defesas instaladas (os guardiões da tabela somam com os guardas da equipe) + UM bônus por função da equipe
+ * (guardas: o maior entre a categoria mais baixa dos normais e os guardas extraordinários — R-EXT-74, D-138;
+ * outras funções: extraordinário com Segurança, ex.: Naga +1) + penalidade das vagas de guarda + bônus
+ * temporários ativos + extraBonus. O limite +10 vale para a soma de tudo; não há piso (D-153).
+ * Partes: "guardas" (função guarda, mostrada mesmo com +0) e "extraordinario" (outras funções).
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @param {{extraBonus?:number, extraLabel?:string}} [opts] bônus de uma rolagem só (ex.: Mendigo +3)
  * @returns {{total:number, uncapped:number, cap:number, capped:boolean,
@@ -122,16 +125,20 @@ export function computeSecurity(bank, ctx, opts = {}) {
   for (const d of installedDefenses(bank, c)) {
     parts.push({ source: "defesa", label: `${d.categoryName}: ${d.name}`, value: d.security });
   }
-  const guards = roleBenefit(bank, "guarda", c);
-  if (guards.lowestTier !== null) {
-    const tierName = c.catalog.tiers[guards.lowestTier].name;
-    parts.push({ source: "guardas", label: `Guardas (categoria mais baixa: ${tierName})`, value: guards.guardSecurity });
-  }
-  for (const e of extraordinaryOf(bank, c)) {
-    const bonus = e.effects.securityBonus ?? 0;
-    if (bonus === 0) continue;
-    const label = e.count > 1 ? `${e.name} (${e.count})` : e.name;
-    parts.push({ source: "extraordinario", label, value: bonus * e.count });
+  // R-EXT-74, R-FUN-11, D-138: um bônus de Segurança só por função — o maior entre a categoria mais baixa dos
+  // guardas normais e os guardas extraordinários (Esqueletos não somam por unidade). Funções diferentes somam
+  // (R-EXT-75): a Naga (tesoureira) soma o seu +1 à parte.
+  for (const role of c.catalog.roleOrder) {
+    const rb = roleBenefit(bank, role, c);
+    if (!rb.staffed || rb.securityFrom === null) continue;
+    if (role === "guarda") {
+      const label = rb.securityFrom.kind === "extraordinario"
+        ? `Guardas (maior bônus: ${rb.securityFrom.name})`
+        : `Guardas (categoria mais baixa: ${rb.securityFrom.name})`;
+      parts.push({ source: "guardas", label, value: rb.securityBonus });
+    } else if (rb.securityFrom.kind === "extraordinario") {
+      parts.push({ source: "extraordinario", label: rb.securityFrom.name, value: rb.securityBonus });
+    }
   }
   const penalty = vacancyEffects(bank, c).securityPenalty;
   if (penalty !== 0) {

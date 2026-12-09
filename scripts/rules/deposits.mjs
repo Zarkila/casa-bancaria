@@ -1,8 +1,9 @@
 /**
  * Depósitos da cidade: chegada, capacidade, renda, capital dos depósitos, perdas/dívida e pânico.
  * Fonte: PDF p.4 ("Depósitos": Quando chegam, Renda, Capital dos depósitos, Perdas), p.2 (vaga de
- * Tesoureiro; Vampiro/Dao/Naga), p.6 (Corrida ao balcão grave); D-18, D-20, D-46, D-111, D-116, D-125,
- * D-132, D-160..D-168.
+ * Tesoureiro; Vampiro/Dao/Naga/Anjo/Modron), p.3 (renda até 8%), p.7 (Corrida ao balcão grave); D-20, D-46,
+ * D-111, D-116, D-132, D-160..D-168, D-304 (D-18/D-125 substituídas: o ouro do fundador não ocupa espaço),
+ * D-310, D-313, D-314.
  *
  * Modelo de dados (tudo dentro de bank.deposits; leitura tolerante com `?? 0` / `?? {}` / `?? null`):
  *   deposits.city ......... moedas dos depositantes da cidade que estão NO COFRE agora.
@@ -133,7 +134,7 @@ export function cityDepositStatus(bank, ctx) {
 }
 
 /**
- * Põe dinheiro dos depositantes de volta no cofre (prioridade dos depósitos — D-18/D-125).
+ * Põe dinheiro dos depositantes de volta no cofre (só depósitos ocupam a capacidade — D-310).
  * Cidade: o que não couber fica "esperando" um cofre maior (calculado, D-160).
  * Cliente: entra todo; se não couber, aviso + pendência "vault-overfull" (D-166).
  */
@@ -182,7 +183,7 @@ function putBack(bank, pool, clientEntryId, amount, ctx, events, pending) {
 /**
  * Depósitos da cidade chegam sozinhos (R-DEP-01): ao abrir (nível 1) e a cada ampliação o total sobe
  * para o valor da tabela do nível, sem somar (R-DEP-04, R-DEP-05). Ouro do fundador cede lugar
- * (D-18/D-125); o excedente que não cabe espera um cofre maior — chame de novo após trocar o cofre
+ * (v1.1: o ouro do fundador não ocupa a capacidade e não sai do cofre — D-304); o excedente que não cabe espera um cofre maior — chame de novo após trocar o cofre
  * (R-DEP-06). Não muda nada se já está tudo em circulação. Sem custo, teste ou ação do fundador.
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @returns {{bank:object, events:object[], pending:object[], added:number, waiting:number}}
@@ -264,7 +265,9 @@ export function depositBlockers(bank, ctx) {
 
 /**
  * Renda dos depósitos da cidade guardados no cofre: roundPo(depósitos × taxa) (R-DEP-07, R-FUN-08,
- * R-DEP-17, R-DEP-18). Só a parte da cidade (clientes = F07, D-49). 0 se houver bloqueio.
+ * R-DEP-17, R-DEP-18). Taxa = staff.incomeRate: tesoureiro (5/6/7%; extraordinário 5% + bônus, Modron 7%)
+ * + aumentos de outras funções (Vampiro +2%), até 8% (R-EXT-75). Só a parte da cidade (os clientes ganham
+ * os pontos acima de 5% sobre o depósito deles — clients.mjs, R-CLI-39). 0 se houver bloqueio.
  * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number}
  */
 export function depositIncome(bank, ctx) {
@@ -276,7 +279,7 @@ export function depositIncome(bank, ctx) {
 /**
  * Paga a renda dos depósitos da cidade ao fundador no fim de cada ciclo de 7 descansos desde a abertura
  * (R-DEP-07, D-20). Seguro chamar a cada descanso: fora do ciclo, ou se já pagou neste descanso, não faz
- * nada. A renda é do fundador (R-DEP-08): entra no saldo dele com receive() (excedente vai para a ficha).
+ * nada. A renda é do fundador (R-DEP-08): entra no saldo dele com receive() (sem limite de capacidade — D-304).
  * Com bloqueio: evento "deposit-income-blocked" e nada é pago (sem pagamento retroativo — D-164).
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @returns {{bank:object, events:object[], pending:object[], amount:number, overflow:number}}

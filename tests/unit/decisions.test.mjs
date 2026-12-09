@@ -151,7 +151,7 @@ describe("decisions — applyDecision", () => {
 
   it("[R-REQ-11] aviso do mendigo: usa a entrada da pendência (ou recusa se não houver)", async () => {
     let bank = mkBank();
-    bank = acceptClient(bank, "moedas-do-mendigo").bank;
+    bank = (await acceptClient(bank, "moedas-do-mendigo")).bank;
     const p = assaultPrompt(bank, {});
     expect(p.options.map((o) => o.id)).toContain("roll-beggar");
     const r = await applyDecision(bank, p, "roll-beggar", ctxR([10]));
@@ -201,7 +201,7 @@ describe("decisions — applyDecision", () => {
     expect(back.bank.clients).toEqual([]);
     const wait = await applyDecision(due.bank, p, "later", ctxR([]));
     expect(wait).toEqual({ bank: due.bank, events: [], pending: [] });
-    const arq = acceptClient(bank, "cofre-de-um-arquimago");
+    const arq = await acceptClient(bank, "cofre-de-um-arquimago");
     const choose = arq.pending[0];
     expect(choose.kind).toBe("choose-free-enchantment");
     const g1 = await applyDecision(arq.bank, choose, { enchantmentId: "olho-vigilante" }, ctxR([]));

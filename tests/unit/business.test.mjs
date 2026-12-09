@@ -129,13 +129,17 @@ describe("catálogo e oferta", () => {
     expect(r.entry).toMatchObject({ businessId: "feira", capital: 100, required: 1, skillText: "Carisma (Persuasão)" });
   });
 
-  it("[R-EXT-08] Esfinge recusa negócios desonestos (Mercadoria + marcados pelo mestre — D-28)", async () => {
-    const b = mkBank({ staff: [xo("gerente", "esfinge-aposentada"), st("escriba"), st("guarda")] });
+  it("[R-EXT-08] Esfinge recusa Mercadoria sem procedência e Companhia de mercenários (+ marcados pelo mestre — D-330)", async () => {
+    const b = mkBank({ level: 3, extraStaff: [xo("gerente", "esfinge-aposentada")], founder: 100000 });
     const list = availableBusinesses(b);
     const merc = list.find((x) => x.id === "mercadoria-sem-procedencia");
     expect(merc.dishonest).toBe(true);
     expect(merc.blockers.map((x) => x.code)).toContain("DISHONEST_REFUSED");
-    expect(await acode(startBusiness(b, { businessId: "mercadoria-sem-procedencia", gmApproved: true }, ctxR([])))).toBe("DISHONEST_REFUSED");
+    expect(list.find((x) => x.id === "companhia-de-mercenarios").blockers.map((x) => x.code)).toContain("DISHONEST_REFUSED");
+    expect(await acode(startBusiness(b, { businessId: "companhia-de-mercenarios", gmApproved: true }, ctxR([])))).toBe("DISHONEST_REFUSED");
+    // a lista do PDF vale mesmo que o Mestre desmarque
+    const unmarkedMerc = setDishonest(b, "mercadoria-sem-procedencia", false).bank;
+    expect(await acode(startBusiness(unmarkedMerc, { businessId: "mercadoria-sem-procedencia", gmApproved: true }, ctxR([])))).toBe("DISHONEST_REFUSED");
     const marked = setDishonest(b, "penhores", true);
     expect(marked.bank.dishonest).toContain("penhores");
     expect(marked.events[0].text).toMatch(/desonesto/);
@@ -145,6 +149,16 @@ describe("catálogo e oferta", () => {
     expect(unmarked.events[0].text).toMatch(/não é mais/);
     // sem a Esfinge, o desonesto pode ser feito
     expect((await started(mkBank(), "mercadoria-sem-procedencia")).entry.risk).toBe("alto");
+  });
+
+  it("[R-EXT-66] Anjo contador recusa Mercadoria sem procedência (só a lista dele, não as marcas do Mestre)", async () => {
+    const b = mkBank({ level: 3, staff: undefined, extraStaff: [xo("tesoureiro", "anjo-contador")] });
+    const merc = availableBusinesses(b).find((x) => x.id === "mercadoria-sem-procedencia");
+    expect(merc.blockers.find((x) => x.code === "DISHONEST_REFUSED").text).toContain("anjo-contador");
+    expect(await acode(startBusiness(b, { businessId: "mercadoria-sem-procedencia", gmApproved: true }, ctxR([])))).toBe("DISHONEST_REFUSED");
+    const marked = setDishonest(b, "penhores", true).bank;
+    expect((await started(marked, "penhores")).entry.businessId).toBe("penhores");
+    expect(availableBusinesses(b).find((x) => x.id === "companhia-de-mercenarios").blockers).toEqual([]);
   });
 
   it("[R-EXT-14] Modron contador: o banco não aceita negócios de risco alto", async () => {
@@ -385,6 +399,27 @@ describe("teste de negócio", () => {
     expect(founder.test).toMatchObject({ roller: "fundador", disadvantage: true, d20: 4 });
   });
 
+  it("[R-EXT-54] Esfinge: uma vez a cada 7 descansos, vantagem no teste em que ela testa (D-336)", async () => {
+    const { bank, id } = await running({ staff: [xo("gerente", "esfinge-aposentada"), st("guarda")] });
+    // vaga de escriba (desvantagem) é ignorada pela Esfinge: a vantagem vale inteira
+    const r = await businessTest(bank, id, ctxR([3, 15]), { useSphinxAdvantage: true });
+    expect(r.test).toMatchObject({ roller: "gerente", advantage: true, disadvantage: false, d20: 15, rolls: [3, 15] });
+    expect(r.test.perksUsed).toEqual([{ perk: "sphinx-advantage", staffId: expect.any(String) }]);
+    expect(r.events[0].type).toBe("extra-advantage-used");
+    // recarga: na mesma janela de 7, não
+    const again = structuredClone(r.bank);
+    again.businesses[0].lastTestedAtRest = null;
+    expect(await acode(businessTest(again, id, ctxR([3, 15]), { useSphinxAdvantage: true }))).toBe("PERK_UNAVAILABLE");
+    // janela seguinte (descanso 7): de novo
+    const next = await businessTest(at(r.bank, 7), id, ctxR([3, 15]), { useSphinxAdvantage: true });
+    expect(next.test.advantage).toBe(true);
+    // quando o fundador testa, a vantagem da Esfinge não vale
+    expect(await acode(businessTest(bank, id, ctxR([3, 15]), { useSphinxAdvantage: true, founderPresent: true, founderSkillBonus: 5 }))).toBe("PERK_UNAVAILABLE");
+    // sem Esfinge
+    const plain = await running();
+    expect(await acode(businessTest(plain.bank, plain.id, ctxR([3, 15]), { useSphinxAdvantage: true }))).toBe("PERK_UNAVAILABLE");
+  });
+
   it("[R-EXT-04] [R-EXT-09] Diabo contratual +9 (v1.1) e Vampiro banqueiro +8 nos testes", async () => {
     for (const [id, bonus] of [["diabo-contratual", 9], ["vampiro-banqueiro", 8]]) {
       const s = await running({ staff: [xo("gerente", id), st("escriba"), st("guarda")] });
@@ -566,11 +601,12 @@ describe("conclusão e cancelamento", () => {
     expect(r2.bank.overdraft).toBe(810);
   });
 
-  it("[R-NEG-26] o que não cabe no cofre vai para a ficha do fundador (D-18)", async () => {
-    const s = await started(mkBank({ founder: 2900, size: "arca" }), "penhores"); // arca de 3.000 (v1.1)
+  it("[R-NEG-26] capital e lucro voltam todos ao saldo do fundador, mesmo com a arca cheia (v1.1, D-304)", async () => {
+    const s = await started(mkBank({ founder: 2900, size: "arca", city: 3000 }), "penhores");
     const r = completeBusiness(withProgress(s.bank, s.entry.id, 2), s.entry.id);
-    expect(r.result.kept + r.result.overflow).toBe(500);
-    expect(r.result.overflow).toBe(2575 + 500 - 3000);
+    expect(r.result.kept).toBe(500);
+    expect(r.result.overflow).toBe(0);
+    expect(r.bank.funds.founder).toBe(s.bank.funds.founder + 500);
   });
 
   it("[R-CLI-37] [R-CLI-33] perdas do capital de clientes passam pelas regras do cliente (D-198, D-199)", async () => {

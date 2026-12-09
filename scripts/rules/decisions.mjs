@@ -16,8 +16,10 @@
  *   assault-items ............. assault (perdas em gemas/objetos) → `{ items: [ids] }` (takeVaultItems).  bloqueia
  *   business-founder-test ..... business.businessTest (gerente vago, fundador sem bônus)
  *                               → `{ bonus: n }` testa (businessTest + checkAndResolve); sem bônus = sem teste.  bloqueia
- *   client-offer .............. clients.presentClient → "accept" (acceptClient; aceita também itemName,
- *                               returnAtRest, enchantmentId, id) | "decline".                    não bloqueia
+ *   client-offer .............. clients.presentClient, modules.useClientBroker → "accept" (acceptClient, assíncrona:
+ *                               Sentinela/Sabujo podem assustar o cliente; aceita também itemName, returnAtRest,
+ *                               enchantmentId, id) | "decline" | "reroll" (só Corretor + Reserva real:
+ *                               rerollClientBroker).                                             não bloqueia
  *   choose-free-enchantment ... clients.acceptClient, vault.completeVault → `{ enchantmentId }` ou o id
  *                               como `choice` (grantClientEnchantment).                           não bloqueia
  *   client-return-due ......... clients.clientRestCheck → "return" (removeClient) | "later".    não bloqueia
@@ -46,6 +48,7 @@ import { resolveAssault, applyAssaultReroll, acceptAssaultResult, takeVaultItems
 import { businessTest } from "./business.mjs";
 import { acceptClient, declineClient, removeClient } from "./clients.mjs";
 import { grantClientEnchantment } from "./vault.mjs";
+import { rerollClientBroker } from "./modules.mjs";
 
 /** Tipos de pendência conhecidos: se bloqueiam o motor do descanso (D-262) e o título para a interface. */
 export const PENDING_KINDS = Object.freeze({
@@ -241,12 +244,15 @@ export async function applyDecision(bank, pending, answer, ctx, opts = {}) {
     }
     case "business-founder-test":
       return founderTest(bank, pending, a, c, opts);
-    case "client-offer":
-      return choiceOf(pending, a) === "accept"
-        ? acceptClient(bank, context.clientId, c, {
+    case "client-offer": {
+      const choice = choiceOf(pending, a);
+      if (choice === "accept") {
+        return acceptClient(bank, context.clientId, c, {
           id: a.id, itemName: a.itemName, returnAtRest: a.returnAtRest, enchantmentId: a.enchantmentId
-        })
-        : declineClient(bank, context.clientId, c);
+        });
+      }
+      return choice === "reroll" ? rerollClientBroker(bank, context, c) : declineClient(bank, context.clientId, c);
+    }
     case "choose-free-enchantment": {
       const enchantmentId = a.enchantmentId ?? a.choice;
       if (typeof enchantmentId !== "string") throw new RuleError("INVALID_ANSWER", "Escolha o encantamento.");

@@ -57,7 +57,7 @@ const readyNext = (bank) => {
 describe("engine — ordem do descanso longo", () => {
   it("[R-REQ-11] processa obras, fim de ciclo (renda), clientes, d6 de assalto e testes dos negócios, nesta ordem", async () => {
     let bank = mkBank({ rest: 6, city: 2000 });
-    bank = acceptClient(bank, "dote-de-uma-noiva", undefined, { returnAtRest: 7 }).bank;
+    bank = (await acceptClient(bank, "dote-de-uma-noiva", undefined, { returnAtRest: 7 })).bank;
     ({ bank } = await withBusiness(bank, "penhores"));
     bank = buyDefense(bank, "fechadura-de-ferro", undefined, EXT).bank;
     const ctx = ctxR([3, 10]); // d6 de assalto 3 (nada); teste: 10 + 4 = 14 contra CD 10

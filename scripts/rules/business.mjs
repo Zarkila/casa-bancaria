@@ -2,7 +2,9 @@
  * Negócios: catálogo/oferta, início (capital + folha), teste a cada descanso longo, progresso, conclusão
  * com lucro, cancelamento e auxiliares de perdas/progresso para as complicações (F09).
  * Fonte: PDF p.5 ("Negócios", "Conduzindo um negócio"), p.1 (gerente, Grande Banco), p.2 (vagas abertas,
- * folha não paga, extraordinários); D-28, D-31..D-36, D-42..D-44, D-46, D-113, D-184, D-198, D-200..D-212.
+ * folha não paga, extraordinários); v1.1 (`A Casa Bancaria2.pdf`: lucros novos nos dados, cortes 3%/5%,
+ * recusas da Esfinge/Anjo, vantagem da Esfinge); D-31..D-36, D-42..D-44, D-46, D-184, D-198, D-200..D-212,
+ * D-330, D-336.
  *
  * Entrada de negócio em bank.businesses (só negócios EM ANDAMENTO — D-162):
  *   { id ............... id da entrada (único, inclusive frente aos já usados pelo favor da doca)
@@ -32,7 +34,7 @@
  *       → { ..., started, entry }. Folha não paga → started false, evento "payroll-unpaid" e pendência
  *       "complication" (Revolta média nos negócios em andamento — D-34) para a F09 aplicar.
  *   async businessTest(bank, entryId, ctx, { founderPresent, founderSkillBonus, remote, useDockFavor,
- *       useGuildAdvantage }) → { ..., test }   NÃO conclui o negócio: `test.complete` avisa; o motor (F13)
+ *       useGuildAdvantage, useSphinxAdvantage }) → { ..., test }   NÃO conclui o negócio: `test.complete` avisa; o motor (F13)
  *       chama completeBusiness DEPOIS de a F09 aplicar a complicação deste teste (D-206).
  *   completeBusiness(bank, entryId, ctx) → { ..., result }   capital volta com o lucro (R-NEG-26)
  *   cancelBusiness(bank, entryId, { reason }, ctx) → { ..., result }   capital menos perdas, sem lucro (D-43)
@@ -51,7 +53,7 @@ import { RuleError, clone, roundPo } from "./util.mjs";
 import { withDefaults, uniqueId } from "./state.mjs";
 import { pay, receive } from "./funds.mjs";
 import { isOpen } from "./clock.mjs";
-import { managerTestBonus, vacancyEffects, payroll, extraordinaryOf } from "./staff.mjs";
+import { managerTestBonus, vacancyEffects, payroll, extraordinaryOf, extraAdvantages, useExtraAdvantage } from "./staff.mjs";
 import { takeDepositCapital, returnDepositCapital, recordDepositorLoss } from "./deposits.mjs";
 import { applyToOverdraft } from "./perks.mjs";
 import { canRemoteTest } from "./modules.mjs";
@@ -101,8 +103,12 @@ function blockersFor(bank, def, c) {
   for (const e of extraWith(bank, c, "refusesHighRisk")) {
     if (def.risk === "alto") add("HIGH_RISK_REFUSED", `${e.name} segue as regras à risca: o banco não aceita negócios de risco alto.`);
   }
-  for (const e of extraWith(bank, c, "refusesDishonest")) {
-    if (bank.dishonest.includes(def.id)) add("DISHONEST_REFUSED", `${e.name} recusa negócios desonestos.`);
+  // R-EXT-08, R-EXT-66, D-330: listas do PDF (Esfinge: Mercadoria sem procedência e Companhia de mercenários;
+  // Anjo: Mercadoria sem procedência) + os negócios que o Mestre marcar como desonestos (Esfinge).
+  for (const e of extraordinaryOf(bank, c)) {
+    const listed = (e.effects.refusesBusinesses ?? []).includes(def.id);
+    const marked = e.effects.refusesDishonest === true && bank.dishonest.includes(def.id);
+    if (listed || marked) add("DISHONEST_REFUSED", `${e.name} recusa negócios de origem duvidosa: ${def.name}.`);
   }
   return out;
 }
@@ -241,8 +247,8 @@ function complicationPending(id, complication, businessIds, source, prompt) {
  * O fundador inicia um negócio: paga a parte dele do capital e a folha do saldo no cofre e, se faltar, da ficha
  * do fundador até `sheetGold` (D-289; o resultado traz `fromSheet` para a interface debitar) (R-NEG-01, D-33),
  * e pode usar até metade dos depósitos como capital (R-DEP-10). Regras: banco aberto, em oferta (D-44),
- * nível ≤ banco (D-42), máximo de negócios (1/1/2, diferentes no nível 3 — R-NIV-10), Modron e Esfinge
- * (R-EXT-14, R-EXT-08), aprovação do Mestre para risco alto/nível 3 (`gmApproved` — R-NEG-03, D-203).
+ * nível ≤ banco (D-42), máximo de negócios (1/1/2, diferentes no nível 3 — R-NIV-10), recusas de Modron
+ * (risco alto), Esfinge e Anjo (R-EXT-14, R-EXT-08, R-EXT-66; D-330), aprovação do Mestre para risco alto/nível 3 (`gmApproved` — R-NEG-03, D-203).
  * Folha não paga (R-VAG-09, D-34): o negócio não começa e ocorre uma Revolta média nos negócios em
  * andamento (pendência "complication" para a F09). Ao iniciar: d6 do Diabrete e do Mímico (R-EXT-18,
  * R-EXT-40) e lembrete da Bruxa (R-EXT-30). O negócio sai da lista de ofertas (D-204).
@@ -414,11 +420,13 @@ function founderBonusFor(founderSkillBonus, skill) {
  * (R-EXT-27). Desvantagem: vaga de escriba (R-VAG-05), 1º teste após o Diabrete (R-EXT-18), próximo teste
  * após Corrida média; a Esfinge a ignora quando é ela (gerente) quem testa (R-EXT-07, D-202). Revolta:
  * `flags.skipTestsUntilRest`. Caixa dos pescadores (+2, R-CLI-26) e Tesouro da guilda (vantagem, R-CLI-28):
- * ver D-200/D-201. Progresso: margem = total − CD (D-113); ≥ 0 → 1; ≥ 5 → 2. Não decide complicações (F09
- * usa `test.margin`) e não conclui o negócio (`test.complete` — D-206).
+ * ver D-200/D-201. Esfinge aposentada (R-EXT-54, D-336): `useSphinxAdvantage` — uma vez a cada 7 descansos,
+ * vantagem no teste em que ela (gerente) testa; gasta a recarga (staff.useExtraAdvantage); PERK_UNAVAILABLE se
+ * não houver. Progresso: margem = total − CD (D-113); ≥ 0 → 1; ≥ 5 → 2. Não decide complicações (G04 usa
+ * `test.margin`) e não conclui o negócio (`test.complete` — D-206).
  * @param {object} bank @param {string} entryId @param {{catalog?:object, roller:Function}} ctx
  * @param {{founderPresent?:boolean, founderSkillBonus?:number|Record<string,number>, remote?:boolean,
- *   useDockFavor?:boolean|"auto", useGuildAdvantage?:boolean}} [opts]
+ *   useDockFavor?:boolean|"auto", useGuildAdvantage?:boolean, useSphinxAdvantage?:boolean}} [opts]
  * @returns {Promise<{bank:object, events:object[], pending:object[], test:object}>}
  */
 export async function businessTest(bank, entryId, ctx, opts = {}) {
@@ -435,7 +443,7 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   if (skip !== null && rest <= skip) {
     return noTest(bank, entry, "skipped", `${entry.name}: não há teste neste descanso (Revolta da equipe).`);
   }
-  const { remote = false, useDockFavor = "auto", useGuildAdvantage = false } = opts;
+  const { remote = false, useDockFavor = "auto", useGuildAdvantage = false, useSphinxAdvantage = false } = opts;
   if (remote && !canRemoteTest(bank, c)) {
     throw new RuleError("REMOTE_TEST_UNAVAILABLE", "Testar à distância exige os Corvos Mensageiros.");
   }
@@ -485,6 +493,16 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     next = r.bank;
     events.push(...r.events);
     perksUsed.push({ perk: PERKS.GUILD_ADVANTAGE, entryId: perk.entryId });
+    advantage = true;
+  }
+  if (useSphinxAdvantage) {
+    // R-EXT-54, D-336: a vantagem 1×/7 da Esfinge vale quando é ela (gerente) quem testa.
+    const adv = roller === "gerente" && extraAdvantages(next, c).find((x) => x.role === "gerente" && x.available);
+    if (!adv) throw new RuleError("PERK_UNAVAILABLE", "Não há vantagem da Esfinge disponível neste teste.");
+    const r = useExtraAdvantage(next, adv.staffId, c);
+    next = r.bank;
+    events.push(...r.events);
+    perksUsed.push({ perk: "sphinx-advantage", staffId: adv.staffId });
     advantage = true;
   }
   let disadvantage = disadvantageSources.length > 0 && !ignores;
@@ -622,9 +640,10 @@ function closeBusiness(bank, entryId, ctx, { withProfit, reason, type }) {
 /**
  * Conclui um negócio com o progresso completo (R-NEG-26): o capital volta ao cofre com o lucro. Perdas
  * não pagas são descontadas do capital (D-35), proporcionalmente entre fundador e depositantes (D-46; perdas
- * de clientes via recordClientLoss — D-198); `noProfit` (Calote grave) zera o lucro (D-36); Dragonete 5% e
- * Dao 10% do lucro (R-EXT-24, R-EXT-33); o lucro quita primeiro o saque do Grande Banco (D-184); o que não
- * cabe no cofre vai para a ficha (D-18). O motor chama depois das complicações do teste (D-206).
+ * de clientes via recordClientLoss — D-198); `noProfit` (Calote grave) zera o lucro (D-36); cortes do lucro
+ * vindos dos dados (`profitCutPct`: Dragonete 3%, Dao 5% — R-EXT-24, R-EXT-33); o lucro quita primeiro o saque
+ * do Grande Banco (D-184); o resto entra no saldo do fundador (sem limite de capacidade — D-304). O motor chama
+ * depois das complicações do teste (D-206).
  * @param {object} bank @param {string} entryId @param {{catalog?:object}} [ctx]
  * @returns {{bank:object, events:object[], pending:object[], result:object}}
  */

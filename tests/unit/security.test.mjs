@@ -145,31 +145,70 @@ describe("security — cálculo da Segurança", () => {
     expect(s.total).toBe(1);
   });
 
-  it("[R-EXT-42] Esqueletos vigias: +1 por esqueleto, cada um ocupa uma vaga de guarda", () => {
+  it("[R-EXT-42] Esqueletos vigias: Segurança +1 (não soma por esqueleto); cada um ocupa uma vaga de guarda", () => {
     const b = bankWith({ level: 2, guards: [extraordinary("esqueletos-vigias", "guarda", 3)] });
     const s = computeSecurity(b);
-    expect(partOf(s, "extraordinario")).toEqual([
-      { source: "extraordinario", label: "Esqueletos vigias (3)", value: 3 }
+    expect(partOf(s, "guardas")).toEqual([
+      { source: "guardas", label: "Guardas (maior bônus: Esqueletos vigias)", value: 1 }
     ]);
     expect(partOf(s, "vagas")).toEqual([]);
-    expect(partOf(s, "guardas")).toEqual([]); // sem guardas normais
-    expect(s.total).toBe(3);
+    expect(partOf(s, "extraordinario")).toEqual([]);
+    expect(s.total).toBe(1);
     const two = bankWith({ level: 2, guards: [extraordinary("esqueletos-vigias", "guarda", 2)] });
-    expect(computeSecurity(two).total).toBe(1); // +2 esqueletos −1 vaga
+    expect(computeSecurity(two).total).toBe(0); // +1 dos esqueletos −1 vaga
   });
 
   it("[R-EXT-45] Ogro porteiro: Segurança +3; conta como um único guarda", () => {
     const b = bankWith({ level: 3, guards: [extraordinary("ogro-porteiro"), ...Array.from({ length: 5 }, () => guard("comum"))] });
     const s = computeSecurity(b);
-    expect(partOf(s, "extraordinario")).toEqual([{ source: "extraordinario", label: "Ogro porteiro", value: 3 }]);
+    expect(partOf(s, "guardas")).toEqual([{ source: "guardas", label: "Guardas (maior bônus: Ogro porteiro)", value: 3 }]);
     expect(s.total).toBe(3);
   });
 
-  it("[R-EXT-48] Gárgulas de fachada: Segurança +2 (soma com os guardas normais — D-24)", () => {
+  it("[R-EXT-48] [R-EXT-74] Gárgulas de fachada: Segurança +2; a função guarda vale o maior entre normais e extraordinários (D-138)", () => {
     const b = bankWith({ level: 2, guards: [extraordinary("gargulas-de-fachada"), guard("experiente"), guard("experiente")] });
     const s = computeSecurity(b);
-    expect(partOf(s, "extraordinario")[0]).toMatchObject({ label: "Gárgulas de fachada", value: 2 });
+    expect(partOf(s, "guardas")).toEqual([{ source: "guardas", label: "Guardas (maior bônus: Gárgulas de fachada)", value: 2 }]);
+    expect(s.total).toBe(2); // não soma +1 dos Experientes (um bônus só por função)
+    // empate com os normais Mestres: vale +2 e o rótulo mostra a categoria
+    const tie = bankWith({ level: 2, guards: [extraordinary("gargulas-de-fachada"), guard("mestre"), guard("mestre")] });
+    expect(partOf(computeSecurity(tie), "guardas")).toEqual([{ source: "guardas", label: "Guardas (categoria mais baixa: Mestre)", value: 2 }]);
+  });
+
+  it("[R-EXT-74] entre guardas extraordinários conta só o maior bônus (Ogro +3, Gárgulas +2, Sentinela +2, Esqueletos +1)", () => {
+    const b = bankWith({ level: 3, guards: [extraordinary("ogro-porteiro"), extraordinary("gargulas-de-fachada"),
+      extraordinary("sentinela-de-olhos-multiplos"), extraordinary("esqueletos-vigias", "guarda", 3)] });
+    const s = computeSecurity(b);
+    expect(partOf(s, "guardas")).toEqual([{ source: "guardas", label: "Guardas (maior bônus: Ogro porteiro)", value: 3 }]);
     expect(s.total).toBe(3);
+    // Sentinela sozinha: +2, sem folha
+    const sent = bankWith({ level: 1, guards: [extraordinary("sentinela-de-olhos-multiplos")] });
+    expect(computeSecurity(sent).total).toBe(2);
+    expect(payroll(sent)).toBe(15 + 5); // gerente e escriba comuns; a Sentinela não tem folha
+  });
+
+  it("[R-EXT-75] [R-EXT-36] efeitos de funções diferentes somam: guardas + Naga (tesoureira)", () => {
+    const b = bankWith({ level: 3, guards: [extraordinary("ogro-porteiro"), ...Array.from({ length: 5 }, () => guard("comum"))],
+      staff: [extraordinary("naga-guardia", "tesoureiro")] });
+    b.staff = b.staff.filter((x) => !(x.role === "tesoureiro" && !x.extraordinaryId));
+    const s = computeSecurity(b);
+    expect(partOf(s, "guardas")[0].value).toBe(3);
+    expect(partOf(s, "extraordinario")).toEqual([{ source: "extraordinario", label: "Naga guardiã", value: 1 }]);
+    expect(s.total).toBe(4);
+  });
+
+  it("[R-DEF-21] [R-DEF-22] Segurança = material + defesas + encantamentos + guardas + extraordinários, até +10; guardiões somam com os guardas", () => {
+    expect(computeSecurity(bankWith({ guards: [guard("comum")] })).total).toBe(0); // sem nada: +0
+    const b = bankWith({ level: 2, material: "pedra", enchantments: ["olho-vigilante"],
+      defenses: ["mastins-de-guarda", "guarda-veterano"], guards: [guard("mestre"), guard("mestre"), guard("mestre")] });
+    const s = computeSecurity(b);
+    expect(partOf(s, "defesa").map((p) => p.value)).toEqual([1, 2]); // guardiões da tabela
+    expect(partOf(s, "guardas")[0].value).toBe(2); // somam com os guardas da equipe
+    expect(s.total).toBe(1 + s.parts.find((p) => p.source === "encantamentos").value + 1 + 2 + 2);
+    const capped = bankWith({ level: 2, material: "adamantina", defenses: ["fechadura-ana", "glyph-of-warding", "mastins-de-guarda"],
+      guards: [extraordinary("gargulas-de-fachada"), guard("mestre"), guard("mestre")] });
+    expect(computeSecurity(capped).uncapped).toBe(4 + 2 + 2 + 1 + 2);
+    expect(computeSecurity(capped).total).toBe(10);
   });
 
   it("[R-EXT-48] extraordinário sem bônus de Segurança não gera parte; nome dado ao funcionário é usado", () => {

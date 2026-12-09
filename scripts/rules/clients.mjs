@@ -1,7 +1,8 @@
 /**
  * Clientes especiais: apresentação, aceite, saída, renda e particularidades.
- * Fonte: PDF p.4 ("Clientes especiais") e p.5 (tabelas de clientes dos níveis 1–3); D-16, D-18, D-31,
- * D-47, D-49, D-50, D-51, D-116, D-152, D-161..D-168, D-190..D-199.
+ * Fonte: `A Casa Bancaria2.pdf` p.5 ("Clientes especiais") e p.5–6 (tabelas dos níveis 1–3), p.2–3 (Anjo,
+ * Sentinela, Sabujo), p.8 (Sala de Audiências); D-16, D-31, D-47, D-50, D-116, D-152, D-161..D-168,
+ * D-190..D-199, D-304 (D-18/D-49/D-51 substituídas), D-310, D-332, D-333.
  *
  * Entrada em bank.clients (D-190; leitura tolerante: `flags ?? {}`, `returnAtRest ?? null`, `item ?? null`):
  *   { id ............. id da entrada (único no banco; usado em capitalSources.clients e deposits.clientDebt)
@@ -16,16 +17,20 @@
  *     flags .......... { returnNotified, warningUsed, dockFavorUsedIn: [businessId] } }
  *
  * API (consultas devolvem valores; operações devolvem { bank, events, pending, ... }):
- *   maxClients(bank, ctx) → number                          máximo do nível concluído (0 na montagem)
+ *   clientLimitBonus(bank, ctx) → number                    +1 com a Sala de Audiências (R-MOD-28)
+ *   maxClients(bank, ctx) → number                          máximo do nível concluído + módulos (0 na montagem)
+ *   clientRoom(bank, ctx) → number                          espaço para depósitos (só cidade + clientes ocupam)
+ *   clientRefusedBy(bank, clientId, ctx) → [{staffId,name}] extraordinários que recusam o cliente (Anjo)
  *   clientAcceptBlockers(bank, clientId, ctx) → [{code,text}]
  *   presentClient(bank, clientId, ctx) → pendência "client-offer" (aceitar/recusar)
  *   declineClient(bank, clientId, ctx) → só evento
- *   acceptClient(bank, clientId, ctx, { id?, itemName?, returnAtRest?, enchantmentId? }) → { ..., entry }
+ *   async acceptClient(bank, clientId, ctx, { id?, itemName?, returnAtRest?, enchantmentId? })
+ *       → { ..., entry, scared, scareRolls }   (Sentinela/Sabujo: d6 por criatura; com 1 o cliente vai embora)
  *   removeClient(bank, entryId, { reason?, force? }, ctx) → { ..., returned, lentOut }
  *   ownerWithdraw(bank, entryId, ctx)                       Baú do aventureiro: saca tudo sem aviso
  *   setClientReturnDate(bank, entryId, rest|null, ctx)
  *   clientRestCheck(bank, ctx)                              chame a cada descanso: lembrete da devolução
- *   clientIncomeDetails(bank, ctx) → [{ entryId, name, income }]   (0 se bloqueado)
+ *   clientIncomeDetails(bank, ctx) → [{ entryId, name, income, base, extra, points }]   (0 se bloqueado)
  *   clientIncome(bank, ctx) → number
  *   collectClientIncome(bank, ctx) → { ..., amount, overflow }     seguro chamar a cada descanso
  *   clientCapitalAvailable(bank, ctx, { excludeBusinessId }) → { clients, total, blocked }
@@ -43,19 +48,20 @@
  * Particularidades (PERKS): "dock-favor" (+2 em um teste por negócio), "guild-advantage" (vantagem 1×/15),
  *   "beggar-warning" (uma única vez: Segurança +3 contra um assalto — D-152), "bards-cancel-corrida"
  *   (anula uma Corrida ao balcão 1×/15). Chave de recarga: CLIENT_INCOME_COOLDOWN = "client-income".
- * Códigos de erro: NOT_FOUND, CLIENT_LIMIT, CLIENT_LEVEL_TOO_HIGH, CLIENT_ALREADY_ACCEPTED, VAULT_FULL,
+ * Códigos de erro: NOT_FOUND, CLIENT_LIMIT, CLIENT_LEVEL_TOO_HIGH, CLIENT_ALREADY_ACCEPTED, CLIENT_REFUSED, VAULT_FULL,
  *   CLIENT_CAPITAL_LENT, NOT_ELIGIBLE, PERK_UNAVAILABLE, INVALID_AMOUNT, INVALID_REST, INSUFFICIENT_DEPOSITS,
  *   UNKNOWN_PERK (+ os de deposits.mjs e vault.mjs).
  */
 import { RuleError, clone, roundPo } from "./util.mjs";
 import { withDefaults, uniqueId } from "./state.mjs";
-import { freeSpace, makeRoom, receive } from "./funds.mjs";
+import { freeSpace, receive } from "./funds.mjs";
 import { isCycleBoundary, canUse } from "./clock.mjs";
 import {
   depositBlockers, capitalLent, depositCapitalAvailable, recordDepositorLoss
 } from "./deposits.mjs";
 import { grantClientEnchantment, removeClientEnchantment, vaultStats } from "./vault.mjs";
 import { applyToOverdraft } from "./perks.mjs";
+import { incomeRateInfo, clientScarers, extraordinaryOf } from "./staff.mjs";
 
 /** Chave em bank.cooldowns com o descanso da última renda de clientes paga. */
 export const CLIENT_INCOME_COOLDOWN = "client-income";
@@ -101,16 +107,51 @@ function checkRest(rest) {
 const cooldownKey = (perk, entryId) => `client-${perk}:${entryId}`;
 
 /**
- * Máximo de clientes especiais do nível CONCLUÍDO do banco (R-CLI-03): 1/2/3; 0 durante a montagem.
+ * Aumento do limite de clientes dado pelos módulos instalados (Sala de Audiências: +1 — R-MOD-28).
  * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number}
  */
-export function maxClients(bank, ctx) {
-  return withDefaults(ctx).catalog.levels[bank.level]?.maxClients ?? 0;
+export function clientLimitBonus(bank, ctx) {
+  const { catalog } = withDefaults(ctx);
+  return sum(bank.modules.map((id) => catalog.modules[id]?.effect?.maxClientsBonus ?? 0));
 }
 
 /**
- * Motivos que impedem aceitar um cliente (R-CLI-03, R-CLI-04, R-CLI-05, D-191). Lista vazia = pode aceitar.
- * Códigos: CLIENT_LIMIT, CLIENT_LEVEL_TOO_HIGH, CLIENT_ALREADY_ACCEPTED, VAULT_FULL.
+ * Máximo de clientes especiais (R-CLI-03, R-MOD-28): 1/2/3 pelo nível CONCLUÍDO do banco, mais 1 com a Sala de
+ * Audiências; 0 durante a montagem.
+ * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number}
+ */
+export function maxClients(bank, ctx) {
+  const c = withDefaults(ctx);
+  const base = c.catalog.levels[bank.level]?.maxClients ?? 0;
+  return base > 0 ? base + clientLimitBonus(bank, c) : 0;
+}
+
+/**
+ * Espaço no cofre para depósitos de clientes (R-CLI-05; v1.1, D-304/D-310): a capacidade limita só os
+ * depósitos da cidade e os clientes especiais — o ouro, as gemas e os objetos do fundador não ocupam espaço.
+ * Câmara = Infinity. (= funds.freeSpace.)
+ * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number} po (≥ 0)
+ */
+export function clientRoom(bank, ctx) {
+  return freeSpace(bank, ctx);
+}
+
+/**
+ * Extraordinários ativos que recusam este cliente (Anjo contador: Ouro sem nome e Contas de um senhor dos Nove
+ * Infernos — R-EXT-66). O preço e as restrições sempre valem (R-EXT-73).
+ * @param {object} bank @param {string} clientId @param {{catalog?:object}} [ctx]
+ * @returns {{staffId:string, name:string}[]}
+ */
+export function clientRefusedBy(bank, clientId, ctx) {
+  return extraordinaryOf(bank, ctx)
+    .filter((e) => (e.effects.refusesClients ?? []).includes(clientId))
+    .map((e) => ({ staffId: e.staffId, name: e.name }));
+}
+
+/**
+ * Motivos que impedem aceitar um cliente (R-CLI-03, R-CLI-04, R-CLI-05, R-EXT-66, D-191). Lista vazia = pode
+ * aceitar. Códigos: CLIENT_LIMIT, CLIENT_LEVEL_TOO_HIGH, CLIENT_ALREADY_ACCEPTED, CLIENT_REFUSED, VAULT_FULL.
+ * O encantamento grátis do arquimago não depende de vaga no cofre (fica fora do limite — vault.mjs).
  * @param {object} bank @param {string} clientId @param {{catalog?:object}} [ctx]
  * @returns {{code:string, text:string}[]}
  */
@@ -120,7 +161,7 @@ export function clientAcceptBlockers(bank, clientId, ctx) {
   const out = [];
   const max = maxClients(bank, c);
   if (bank.clients.length >= max) {
-    out.push({ code: "CLIENT_LIMIT", text: `O banco já tem o máximo de clientes especiais do nível (${max}).` });
+    out.push({ code: "CLIENT_LIMIT", text: `O banco já tem o máximo de clientes especiais (${max}).` });
   }
   if (def.level > bank.level) {
     out.push({
@@ -131,12 +172,14 @@ export function clientAcceptBlockers(bank, clientId, ctx) {
   if (bank.clients.some((cl) => cl.clientId === clientId)) {
     out.push({ code: "CLIENT_ALREADY_ACCEPTED", text: `${def.name} já é cliente do banco.` });
   }
-  const room = freeSpace(bank, c) + bank.funds.founder;
+  for (const who of clientRefusedBy(bank, clientId, c)) {
+    out.push({ code: "CLIENT_REFUSED", text: `${who.name} recusa clientes de origem duvidosa: ${def.name}.` });
+  }
+  const room = clientRoom(bank, c);
   if (def.deposit > room) {
     out.push({
       code: "VAULT_FULL",
-      text: `O depósito de ${def.name} (${def.deposit} po) não cabe no cofre (cabem no máximo ${room} po, ` +
-        "tirando o ouro do fundador)."
+      text: `O depósito de ${def.name} (${def.deposit} po) não cabe no cofre (cabem ${room} po de depósitos).`
     });
   }
   return out;
@@ -184,26 +227,64 @@ export function declineClient(bank, clientId, ctx) {
   };
 }
 
+/** Tabela do d6 do susto (meta.table do contrato de rolagem v2). */
+function scareTable(faces) {
+  const rows = [];
+  for (let face = 1; face <= 6; face++) {
+    rows.push({ range: [face, face], label: faces.includes(face) ? "O cliente se assusta e vai embora" : "O cliente fica" });
+  }
+  return { title: "Susto do cliente (d6)", rows };
+}
+
 /**
- * O fundador aceita um cliente especial (R-CLI-01..R-CLI-05, D-190, D-191). O depósito entra no cofre junto
- * dos depósitos da cidade; o ouro do fundador cede lugar (D-18 — vai para a ficha); se nem assim couber,
- * VAULT_FULL. Item (Relíquia) = valor 0 (D-16, D-192). Dote: `returnAtRest` (data do casamento) opcional.
- * Arquimago: `enchantmentId` aplica o encantamento grátis; sem ele, pendência "choose-free-enchantment" (D-51).
- * @param {object} bank @param {string} clientId @param {{catalog?:object}} [ctx]
+ * O fundador aceita um cliente especial (R-CLI-01..R-CLI-05, R-EXT-62, R-EXT-66, D-190, D-191, D-333).
+ * Assíncrona: com Sentinela de olhos múltiplos ou Sabujo espectral ativos, cada um rola um d6 ao receber o
+ * cliente; com 1, o cliente se assusta e vai embora (nada entra no cofre; `entry` null, `scared` true).
+ * O depósito entra no cofre junto dos depósitos da cidade; precisa caber na capacidade (só depósitos e
+ * clientes ocupam — clientRoom), senão VAULT_FULL. Item (Relíquia) = valor 0 (D-16, D-192). Dote:
+ * `returnAtRest` (data do casamento) opcional. Arquimago: `enchantmentId` aplica o encantamento grátis; sem
+ * ele, pendência "choose-free-enchantment".
+ * @param {object} bank @param {string} clientId @param {{catalog?:object, roller?:Function}} [ctx]
+ *   roller obrigatório só quando há quem assuste clientes
  * @param {{id?:string, itemName?:string, returnAtRest?:number|null, enchantmentId?:string}} [opts]
- * @returns {{bank:object, events:object[], pending:object[], entry:object}}
+ * @returns {Promise<{bank:object, events:object[], pending:object[], entry:object|null, scared:boolean,
+ *   scareRolls:{staffId:string, name:string, roll:number, scared:boolean}[]}>}
  */
-export function acceptClient(bank, clientId, ctx, opts = {}) {
+export async function acceptClient(bank, clientId, ctx, opts = {}) {
   const c = withDefaults(ctx);
   const def = definitionOf(c.catalog, clientId);
   const blockers = clientAcceptBlockers(bank, clientId, c);
   if (blockers.length > 0) throw new RuleError(blockers[0].code, blockers[0].text);
-  const returnAtRest = opts.returnAtRest ?? null;
-  checkRest(returnAtRest);
-  const effects = def.effects;
-  const room = makeRoom(bank, def.deposit, c);
-  let next = room.bank;
+  checkRest(opts.returnAtRest ?? null);
+  const scareRolls = [];
   const events = [];
+  for (const who of clientScarers(bank, c)) {
+    const { total: roll } = await c.roller("1d6", {
+      kind: "client-scare",
+      label: `${who.name} assusta ${def.name}?`,
+      table: scareTable(who.faces),
+      context: { clientId, staffId: who.staffId }
+    });
+    const scared = who.faces.includes(roll);
+    scareRolls.push({ staffId: who.staffId, name: who.name, roll, scared });
+    events.push({
+      type: "client-scare-roll",
+      clientId,
+      staffId: who.staffId,
+      roll,
+      scared,
+      text: scared
+        ? `${who.name} assusta ${def.name} (d6 = ${roll}): o cliente vai embora.`
+        : `${who.name} não assusta ${def.name} (d6 = ${roll}).`
+    });
+    if (scared) {
+      events.push({ type: "client-scared", clientId, staffId: who.staffId, text: `${def.name} se assustou e não fica no banco.` });
+      return { bank: clone(bank), events, pending: [], entry: null, scared: true, scareRolls };
+    }
+  }
+  const returnAtRest = opts.returnAtRest ?? null;
+  const effects = def.effects;
+  let next = clone(bank);
   const pending = [];
   const entry = {
     id: opts.id ?? uniqueId(next.clients.map((cl) => cl.id), clientId),
@@ -227,7 +308,6 @@ export function acceptClient(bank, clientId, ctx, opts = {}) {
     amount: def.deposit,
     text: `${def.name} agora é cliente especial: ${what} (renda ${def.income} po a cada 7 descansos).`
   });
-  events.push(...room.events);
   if (effects.returnByDate && returnAtRest === null) {
     events.push({
       type: "client-return-date-missing",
@@ -252,7 +332,7 @@ export function acceptClient(bank, clientId, ctx, opts = {}) {
       });
     }
   }
-  return { bank: next, events, pending, entry: clone(entry) };
+  return { bank: next, events, pending, entry: clone(entry), scared: false, scareRolls };
 }
 
 /**
@@ -371,18 +451,26 @@ export function clientRestCheck(bank, ctx) {
 }
 
 /**
- * Renda de cada cliente (R-CLI-06, D-49, D-116, D-193): valor FIXO da tabela proporcional à parte no cofre
- * (amount/deposit, no máximo 1; depósito de item = renda inteira). Tesoureiro e extraordinários não alteram.
- * Bloqueios dos demais depósitos (dívida, pânico, vaga de tesoureiro, banco fechado — R-CLI-07) zeram tudo.
+ * Renda de cada cliente no próximo pagamento (R-CLI-06, R-CLI-39, D-193, D-332): valor da tabela + os pontos
+ * percentuais que o tesoureiro e os extraordinários somam acima de 5% (staff.incomeRateInfo().bonusPoints,
+ * até +3; a D-49 não vale mais): cada ponto vale 1% do depósito do cliente. Tudo proporcional à parte no
+ * cofre (amount/deposit, no máximo 1; depósito de item = renda da tabela inteira, sem pontos, pois o depósito
+ * vale 0 po). Um único roundPo por cliente. Bloqueios dos demais depósitos (dívida, pânico, vaga de
+ * tesoureiro, banco fechado — R-CLI-07) zeram tudo.
  * @param {object} bank @param {{catalog?:object}} [ctx]
- * @returns {{entryId:string, name:string, income:number}[]}
+ * @returns {{entryId:string, name:string, income:number, base:number, extra:number, points:number}[]}
  */
 export function clientIncomeDetails(bank, ctx) {
   const c = withDefaults(ctx);
   const blocked = depositBlockers(bank, c).income.length > 0;
+  const points = blocked ? 0 : incomeRateInfo(bank, c).bonusPoints;
+  const perPoint = c.catalog.clientRules.extraIncome.perPoint;
   return bank.clients.map((entry) => {
+    if (blocked) return { entryId: entry.id, name: entry.name, income: 0, base: 0, extra: 0, points: 0 };
     const share = entry.deposit > 0 ? Math.min(1, (entry.amount ?? 0) / entry.deposit) : 1;
-    return { entryId: entry.id, name: entry.name, income: blocked ? 0 : roundPo(entry.income * share) };
+    const base = roundPo(entry.income * share);
+    const income = roundPo((entry.income + points * perPoint * entry.deposit) * share);
+    return { entryId: entry.id, name: entry.name, income, base, extra: income - base, points };
   });
 }
 
@@ -398,7 +486,7 @@ export function clientIncome(bank, ctx) {
  * Paga a renda dos clientes ao fundador a cada 7 descansos desde a abertura (R-CLI-06, D-20). Seguro chamar a
  * cada descanso: fora do ciclo, ou se já pagou neste descanso, não faz nada. Com bloqueio: evento
  * "client-income-blocked", sem renda (sem pagamento retroativo — D-164). Primeiro quita o saque além do
- * saldo (applyToOverdraft — D-21, D-184); o resto vai ao fundador (excedente vai para a ficha — D-18).
+ * saldo (applyToOverdraft — D-21, D-184); o resto vai ao saldo do fundador (sem limite de capacidade — D-304).
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @returns {{bank:object, events:object[], pending:object[], amount:number, overflow:number}}
  */

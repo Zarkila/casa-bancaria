@@ -1,8 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   moduleQuote, buyModule, completeModule, installedModules, moduleOptions, useModule, canRemoteTest,
-  offPlaneFraction, moduleCooldownKey
+  offPlaneFraction, moduleCooldownKey, CLIENT_BROKER_ID, brokerDie, clientBrokerCandidates, clientBrokerStatus,
+  useClientBroker, rerollClientBroker, interrogationRoomStatus
 } from "../../scripts/rules/modules.mjs";
+import { maxClients } from "../../scripts/rules/clients.mjs";
+import { applyDecision } from "../../scripts/rules/decisions.mjs";
+import { scriptedRoller } from "./helpers.mjs";
 import { advanceRest } from "../../scripts/rules/clock.mjs";
 import { createBank } from "../../scripts/rules/state.mjs";
 import { constructionsOf } from "../../scripts/rules/construction.mjs";
@@ -367,5 +371,143 @@ describe("consultas para outras áreas", () => {
       modules: { ...base.modules, "corvos-mensageiros": { ...base.modules["corvos-mensageiros"], effect: { protectedVaultFraction: 0.75 } } }
     };
     expect(offPlaneFraction(bankWith({ level: 3, modules: ["abobada-entre-planos", "corvos-mensageiros"] }), { catalog })).toBe(1);
+  });
+});
+
+async function acode(p) {
+  try { await p; } catch (e) { return e.code; }
+  return null;
+}
+
+describe("G03 — módulos de clientes e suspeitos", () => {
+  const big = (opts = {}) => {
+    const b = bankWith({ level: 2, modules: [CLIENT_BROKER_ID], rest: 3, ...opts });
+    b.vault = { ...b.vault, size: "camara" };
+    return b;
+  };
+  const xo = (role, extraordinaryId) => ({
+    id: extraordinaryId, role, tier: null, extraordinaryId, name: "", status: "ativo", readyAtRest: null, suspect: false, count: 1
+  });
+
+  it("[R-MOD-28] Sala de Audiências: obra de nível 2, passiva, +1 no limite de clientes", () => {
+    expect(moduleQuote(bankWith({ level: 1 }), "sala-de-audiencias").code).toBe("LEVEL_TOO_LOW");
+    const r = rests(buyModule(bankWith({ level: 2, founder: 3000 }), "sala-de-audiencias").bank, 3);
+    expect(r.bank.modules).toEqual(["sala-de-audiencias"]);
+    expect(r.bank.funds.founder).toBe(500);
+    expect(installedModules(r.bank)[0]).toMatchObject({ passive: true, unlimited: true, available: true });
+    expect(maxClients(r.bank)).toBe(3);
+    expect(code(() => useModule(r.bank, { moduleId: "sala-de-audiencias", action: "ignore" }))).toBe("MODULE_NOT_USABLE");
+  });
+
+  it("[R-MOD-29] o menor dado padrão que cubra a lista", () => {
+    expect([1, 4, 5, 6, 7, 9, 11, 12, 13, 20, 21, 100, 101].map(brokerDie)).toEqual([4, 4, 6, 6, 8, 10, 12, 12, 20, 20, 100, 100, 101]);
+  });
+
+  it("[R-MOD-29] Corretor: escolhe o nível, lista os clientes que cabem, rola (de novo se passar) e o Mestre oferece o sorteado", async () => {
+    const b = big();
+    expect(clientBrokerStatus(b)).toEqual({
+      installed: true, available: true, nextAvailableAtRest: 3, blockers: [],
+      levels: [{ level: 1, candidates: 5, die: 6 }, { level: 2, candidates: 5, die: 6 }]
+    });
+    const metas = [];
+    const roller = scriptedRoller([6, 2]);
+    const spy = async (f, meta) => { metas.push(meta); return roller(f, meta); };
+    const r = await useClientBroker(b, { level: 2 }, { roller: spy });
+    expect(roller.calls).toEqual(["1d6", "1d6"]);
+    expect(r).toMatchObject({ clientId: "heranca-a-prazo", die: 6, rolls: [6, 2] });
+    expect(r.candidates).toEqual(["tesouro-da-guilda", "heranca-a-prazo", "reliquia-sob-custodia", "ouro-sem-nome", "companhia-de-bardos"]);
+    expect(metas[0].kind).toBe("client-broker");
+    expect(metas[0].table.rows.at(-1)).toEqual({ range: [6, 6], label: "Rolar de novo" });
+    expect(metas[0].table.rows[1]).toMatchObject({ range: [2, 2], label: "Herança a prazo" });
+    expect(r.bank.cooldowns[moduleCooldownKey(CLIENT_BROKER_ID)]).toBe(3);
+    expect(r.events.map((e) => e.type)).toEqual(["module-used", "client-presented"]);
+    const p = r.pending[0];
+    expect(p).toMatchObject({ kind: "client-offer", id: "client-broker-heranca-a-prazo-3", context: { clientId: "heranca-a-prazo", broker: { level: 2, die: 6, rolls: [6, 2], excluded: [], needsGmApproval: false } } });
+    expect(p.options.map((o) => o.id)).toEqual(["accept", "decline"]);
+    // recusar sem custo, mas a recarga já foi gasta
+    const declined = await applyDecision(r.bank, p, "decline", {});
+    expect(declined.bank.clients).toEqual([]);
+    expect(clientBrokerStatus(declined.bank)).toMatchObject({ available: false, nextAvailableAtRest: 7, blockers: [{ code: "MODULE_RECHARGING" }] });
+    expect(await acode(useClientBroker(declined.bank, { level: 1 }, { roller: scriptedRoller([1]) }))).toBe("MODULE_RECHARGING");
+    // aceitar pela pendência
+    const accepted = await applyDecision(r.bank, p, "accept", {});
+    expect(accepted.bank.clients.map((c) => c.clientId)).toEqual(["heranca-a-prazo"]);
+    // na janela seguinte, de novo; clientes que o banco já tem saem da lista
+    expect(clientBrokerCandidates({ ...accepted.bank, clock: { ...accepted.bank.clock, rest: 7 } }, 2).map((x) => x.clientId))
+      .toEqual(["tesouro-da-guilda", "reliquia-sob-custodia", "ouro-sem-nome", "companhia-de-bardos"]);
+  });
+
+  it("[R-MOD-29] só entram clientes cujo depósito cabe no cofre (Relíquia é um item e sempre cabe); recusados pelo Anjo ficam de fora", async () => {
+    const b = bankWith({ level: 2, modules: [CLIENT_BROKER_ID], rest: 3 }); // arca de 3.000
+    b.deposits.city = 3000;
+    expect(clientBrokerCandidates(b, 2).map((x) => x.clientId)).toEqual(["reliquia-sob-custodia"]);
+    const r = await useClientBroker(b, { level: 2 }, { roller: scriptedRoller([3, 1]) });
+    expect(r).toMatchObject({ clientId: "reliquia-sob-custodia", die: 4, rolls: [3, 1] });
+    expect(await acode(useClientBroker(b, { level: 1 }, { roller: scriptedRoller([1]) }))).toBe("VAULT_FULL");
+    const anjo = big();
+    anjo.staff.push(xo("tesoureiro", "anjo-contador"));
+    expect(clientBrokerCandidates(anjo, 2).map((x) => x.clientId)).not.toContain("ouro-sem-nome");
+    expect(clientBrokerCandidates(anjo, 2, undefined, { excludeClientIds: ["tesouro-da-guilda"] })).toHaveLength(3);
+    // nível sem candidatos aparece com die null
+    expect(clientBrokerStatus(b).levels[0]).toEqual({ level: 1, candidates: 0, die: null });
+  });
+
+  it("[R-MOD-29] exige o módulo, o banco aberto, nível válido e vaga de cliente", async () => {
+    const ctx = { roller: scriptedRoller([]) };
+    const none = bankWith({ level: 2, rest: 3 });
+    expect(await acode(useClientBroker(none, { level: 1 }, ctx))).toBe("MODULE_NOT_INSTALLED");
+    expect(clientBrokerStatus(none)).toMatchObject({ installed: false, available: false, blockers: [{ code: "MODULE_NOT_INSTALLED" }] });
+    const closed = big({ opened: null });
+    expect(await acode(useClientBroker(closed, { level: 1 }, ctx))).toBe("MODULE_RECHARGING");
+    expect(clientBrokerStatus(closed).blockers[0].text).toContain("ainda não abriu");
+    for (const level of [0, 3, "2", undefined]) expect(await acode(useClientBroker(big(), { level }, ctx))).toBe("INVALID_LEVEL");
+    expect(await acode(useClientBroker(big(), undefined, ctx))).toBe("INVALID_LEVEL");
+    const full = big();
+    full.clients = [{ id: "a", clientId: "fundos-do-templo", amount: 0 }, { id: "b", clientId: "bau-do-aventureiro", amount: 0 }];
+    expect(await acode(useClientBroker(full, { level: 1 }, ctx))).toBe("CLIENT_LIMIT");
+    expect(clientBrokerStatus(full).blockers.map((x) => x.code)).toEqual(["CLIENT_LIMIT"]);
+    expect(code(() => useModule(big(), { moduleId: CLIENT_BROKER_ID, action: "ignore" }))).toBe("MODULE_NOT_USABLE");
+  });
+
+  it("[R-MOD-29] Reserva real ainda depende do Mestre: se ele não aprovar, rola de novo sem ela (D-334)", async () => {
+    const b = bankWith({ level: 3, modules: [CLIENT_BROKER_ID], rest: 3 });
+    b.vault = { ...b.vault, size: "camara" };
+    const r = await useClientBroker(b, { level: 3 }, { roller: scriptedRoller([1]) });
+    expect(r.clientId).toBe("reserva-real");
+    const p = r.pending[0];
+    expect(p.options.map((o) => o.id)).toEqual(["accept", "decline", "reroll"]);
+    expect(p.context.broker.needsGmApproval).toBe(true);
+    expect(p.prompt).toContain("aprovação do Mestre");
+    const again = await applyDecision(r.bank, p, "reroll", { roller: scriptedRoller([2]) });
+    expect(again.clientId).toBe("cofre-de-um-arquimago");
+    expect(again.die).toBe(4);
+    expect(again.candidates).not.toContain("reserva-real");
+    expect(again.events[0]).toMatchObject({ type: "client-broker-reroll", denied: "reserva-real" });
+    expect(again.pending[0].context.broker.excluded).toEqual(["reserva-real"]);
+    expect(again.pending[0].options.map((o) => o.id)).toEqual(["accept", "decline"]);
+    expect(again.bank.cooldowns).toEqual(r.bank.cooldowns);
+    // só no mesmo descanso, e só com o contexto do Corretor
+    const later = { ...r.bank, clock: { ...r.bank.clock, rest: 4 } };
+    expect(await acode(rerollClientBroker(later, p.context, { roller: scriptedRoller([1]) }))).toBe("BROKER_NOT_USED");
+    expect(await acode(rerollClientBroker(r.bank, { clientId: "reserva-real" }, { roller: scriptedRoller([1]) }))).toBe("BROKER_NOT_USED");
+    // contexto sem `excluded` e cliente fora do catálogo: usa o id no texto
+    const odd = await rerollClientBroker(r.bank, { clientId: "sumiu", broker: { level: 3 } }, { roller: scriptedRoller([1]) });
+    expect(odd.events[0].text).toContain("sumiu");
+  });
+
+  it("[R-MOD-27] Sala de Interrogatórios: só dados e recarga (uso pela G05) — vantagem num teste de investigação 1×/7", () => {
+    expect(interrogationRoomStatus(bankWith({ level: 2 }))).toEqual({ installed: false, available: false, nextAvailableAtRest: null });
+    const b = bankWith({ level: 2, modules: ["sala-de-interrogatorios"], rest: 2 });
+    expect(interrogationRoomStatus(b)).toEqual({ installed: true, available: true, nextAvailableAtRest: 2 });
+    expect(moduleOptions(b, { context: "investigation" })).toEqual([
+      { moduleId: "sala-de-interrogatorios", action: "advantage", label: "Sala de Interrogatórios: Vantagem em um teste de investigação", result: { advantage: true } }
+    ]);
+    expect(moduleOptions(bankWith({ level: 2, modules: ["mural-dos-procurados"] }), { context: "investigation" })).toEqual([]);
+    const used = useModule(b, { moduleId: "sala-de-interrogatorios", action: "advantage" });
+    expect(used.effect).toEqual({ advantage: true });
+    expect(interrogationRoomStatus(used.bank)).toEqual({ installed: true, available: false, nextAvailableAtRest: 7 });
+    const withCtx = useModule(b, { moduleId: "sala-de-interrogatorios", action: "advantage", complication: { context: "investigation" } });
+    expect(withCtx.effect).toEqual({ advantage: true });
+    expect(moduleOptions(b, { type: "fraude", severity: "leve" })).toEqual([]);
   });
 });

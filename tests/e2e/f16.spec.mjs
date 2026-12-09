@@ -366,7 +366,7 @@ test.describe("F16", () => {
         bank = R.business.setOffer(bank, "penhores", true, ctx).bank;
         bank = R.business.setOffer(bank, "guarda-de-colheitas", true, ctx).bank;
         bank = (await R.business.startBusiness(bank, { businessId: "penhores" }, ctx)).bank;
-        bank = R.clients.acceptClient(bank, "fundos-do-templo", ctx).bank;
+        bank = (await R.clients.acceptClient(bank, "fundos-do-templo", ctx)).bank;
         bank = R.assault.applyNarratedTheft(bank, { amount: 120, items: [] }, ctx).bank;
         bank.founderPresent = true;
         await api.storage.saveBank(bank);
