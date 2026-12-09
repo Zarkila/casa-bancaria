@@ -1,7 +1,7 @@
 # ARQUITETURA — convenções obrigatórias para todos os agentes
 
-Leia junto com `CLAUDE.md`, `docs/PLANO.md`, `docs/DECISOES.md` e `docs/regras-pdf.txt` (texto do PDF;
-as tabelas ficam mais legíveis no próprio PDF `A Casa Bancaria.pdf`, páginas 1–6).
+Leia junto com `CLAUDE.md`, `docs/PLANO.md`, `docs/DECISOES.md` e `docs/regras-pdf.txt` (texto do PDF NOVO,
+`A Casa Bancaria2.pdf`, que é a fonte das regras desde a v1.1; o antigo ficou em `docs/regras-pdf-v1.txt`).
 
 ## Pastas
 
@@ -88,3 +88,28 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
 - Ouro das fichas dnd5e: `actor.system.currency.{pp,gp,ep,sp,cp}` (converter para po).
 - Perícias do fundador: `actor.system.skills[abrev].total` (inv, his, sur, ins, per, dec, itm).
 - Hook de descanso: `dnd5e.restCompleted(actor, result, config)` com `result.longRest`.
+
+## Versão 1.1 — acréscimos obrigatórios
+
+### Contrato de rolagem v2 (para a janela interativa do descanso, B6)
+- `ctx.roller(formula, meta?)` → `Promise<{ total, terms?, dice?, mode?, extraBonus? }>`. O `meta` descreve o que
+  está sendo rolado, para a interface mostrar ANTES de rolar:
+  `{ kind, label, secret?, dc?, bonusParts?: [{label, value, manual?}], mode?: "advantage"|"disadvantage"|null,
+     table?: { title, rows: [{ range:[min,max], label, detail? }] }, context? }`.
+- Testes d20 (negócio, investigação, assalto) passam pelo ajudante único `rollCheck(c, spec)` de
+  `scripts/rules/rolls.mjs` (G06). Ele chama o roller uma vez com `meta.kind = "check"`; se a resposta trouxer
+  `dice` (a interface já resolveu vantagem/desvantagem) usa esses dados; senão, com vantagem/desvantagem, pede
+  um segundo `1d20` (é o que `scriptedRoller` faz nos testes). `extraBonus` (bônus dado na hora pelo Mestre)
+  soma ao total. Devolve `{ dice, die, bonus, extraBonus, total, dc, margin, success, mode, parts }`.
+- Rolagens de tabela (d8 de complicação, d6 de ecos, d6 de assalto aleatório, d6 secreto do culpado) mandam
+  `meta.table` com TODAS as linhas; rolagens secretas mandam `meta.secret = true`.
+- Roller que só devolve `{ total }` continua válido (compatibilidade com os testes).
+
+### Estado do banco v2 (schemaVersion 2; `migrateBank` leva v1 → v2 sem perder nada)
+Campos novos (todos existem desde `createBank`; leitura tolerante com `?? valor-padrão`):
+- `cases: []` — casos de suspeitos (G05).
+- `disabledDefenses: []` — defesas inutilizadas pela Sabotagem grave até o reparo (G04).
+- `vault.credit: null | { size, value }` — crédito do cofre de carvalho incluso no nível (G02, D-300).
+- `manualBonuses: []` — `{ id, name, target: "security"|"business"|"investigation", value, mode: null|"advantage"|"disadvantage", active }` (B5).
+- Ajustes manuais de depósitos (B4) entram no `ledger` com `type: "ajuste-manual"`, `by` (nome do usuário) e
+  `at` (data em texto, fornecida pela camada Foundry — o núcleo continua sem `Date`).

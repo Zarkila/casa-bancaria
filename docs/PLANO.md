@@ -153,3 +153,24 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - Nunca escrever em `~/.local/share/FoundryVTT` (nem pelo atalho `~/Foundryvtt Data`); só leitura/cópia.
 - Foundry de teste: porta 30001, dataPath temporário. Usuário mantém o Foundry dele fechado na Fase 3.
 - Nada de senha/token no repositório; `gh` já autenticado pelo usuário.
+
+## 9. Versão 1.1 (pedido do usuário em 2026-12-09)
+Fonte das regras: `A Casa Bancaria2.pdf` (texto em `docs/regras-pdf.txt`; o antigo ficou em `docs/regras-pdf-v1.txt`).
+O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades novas) está resumido aqui.
+
+### Parte A — regras novas
+- [ ] G01 Texto e rastreio das regras novas + tabelas de dados (lucros, arca 3.000, nomes traduzidos, extraordinários novos/alterados, investigador, módulos novos, complicações d8 com Sabotagem/Vazamento, ecos, nº de suspeitos, limite de clientes)
+- [ ] G02 Cofre e fundos: ouro do fundador sem limite (capacidade só para depósitos e clientes), cofre de carvalho incluso por nível + crédito (D-300), ampliar mantém encantamentos, trocar material perde, encantamento do Arquimago fora do limite
+- [ ] G03 Equipe, clientes e módulos: investigador (opcional), regras dos extraordinários (renda até 8%, guardas: só o maior), extraordinários alterados e novos (efeitos fora de casos), renda dos clientes com tesoureiro, Sala de Audiências, Corretor de Clientes, sustos (Sabujo/Sentinela)
+- [ ] G04 Complicações v2: só na falha, gravidade 1–2/3–4/5+, d8, Sabotagem, Vazamento, Fraude e Assalto grave novos (grande assalto CD +2, 25%), Diabo/Vampiro/Bruxa/Esqueletos/Ogro/Gárgulas (D-301), defesa inutilizada e reparo
+- [ ] G05 Suspeitos e casos: abrir caso (nº de suspeitos), d6 secreto do culpado, ecos a cada 3 descansos, investigar (fundador e investigador, D-302), acusar, desfecho (metade da perda), Doppelgänger, Oráculo, Sabujo, Sentinela, Sala de Interrogatórios
+- [ ] G06 Motor e migração: rolagens com descrição (contrato de rolagem v2 para a janela B6), casos no descanso longo, schemaVersion 2 + cópia de segurança, bônus manuais (B5) e ajustes de depósitos (B4) no núcleo
+
+### Parte B — funcionalidades novas
+- [ ] B1 Negócio personalizado: todas as perícias do 5.5 + atributo escolhido ("Atributo (Perícia)") usado na rolagem
+- [ ] B2 Excluir negócio personalizado (confirmação; aviso se estiver em andamento; os do livro não)
+- [ ] B4 Ajuste manual de cada depósito (cidade, cada cliente, gemas, objetos) com histórico (data, valor, quem) — só GM
+- [ ] B5 Bônus manuais (Segurança, testes de negócio, investigação): valor, vantagem/desvantagem, nome, liga/desliga, remover; aparecem na interface e nas rolagens — só GM
+- [ ] B6 Janela interativa do descanso: cada rolagem com botão "Rolar", bônus/vantagem na hora, tabela d8/ecos com a linha sorteada destacada, CD e resultado, resumo final + enviar ao chat; rolagens secretas só para o GM
+- [ ] B3 Jogadores donos de bancos: abrem e gerem o próprio banco; descanso só com confirmação do GM; nada do que é do Mestre; só veem o que devem saber
+- [ ] V11 Teste de verdade (bancos nos 3 níveis, descansos, jogador e GM, migração de banco v1.0), manual/README/changelog, versão 1.1.0, release e teste de instalação
