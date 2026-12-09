@@ -1,8 +1,8 @@
 # PROGRESSO
 
-Atualizado: 2026-12-08
+Atualizado: 2026-12-09
 
-## Fase atual: 3 — Implementação (aprovada pelo usuário em 2026-12-08)
+## Fase atual: 4 concluída — v1.0.0 publicada (2026-12-09)
 
 ## Feito
 - Fase 1 e 2 concluídas (perguntas → `docs/DECISOES.md`; plano → `docs/PLANO.md`).
@@ -26,15 +26,20 @@ Atualizado: 2026-12-08
 - F09 complicações — APROVADO (37de585). F14 integração Foundry — APROVADO (001639f).
 - TODAS as regras do PDF implementadas e revisadas (F01–F12).
 
-## Em andamento
-- F13 motor do descanso longo + despachante de decisões (scripts/rules/engine.mjs, decisions.mjs).
-- F15 interface (scripts/foundry/apps, templates, styles, rest-runner.mjs; E2E tests/e2e/ui*.spec.mjs).
+- F13 motor do descanso — APROVADO (080d055). F15 interface — APROVADO (feb0fd8; D-289 pagar negócio com a ficha).
+- F16 E2E completo (9d94487): campanha pela interface, recarga, sem conflito com Plutonium/dnd5e.
+- F17 publicado: repo público https://github.com/Zarkila/casa-bancaria, tag v1.0.0, release com module.json + module.zip
+  (GitHub Action `release.yml` cria o release a cada tag vX.Y.Z). O usuário escolheu publicar também o PDF.
+- F18 instalação pelo manifest publicado testada no Foundry de teste (`npm run test:install`); manual em docs/MANUAL.md = README.md.
 
-## Próximo passo
-- Revisar F13 e F15 → F16 E2E completo → F17 publicação (repo, tag v1.0.0, release) → F18 teste de instalação pelo manifest + MANUAL.md/README.
-- Notas para F13 (motor do descanso): processar `advanceRest().completed` NA ORDEM: level→completeLevel (+ syncCityDeposits da F06),
-  vault→completeVault, enchantment→completeEnchantment, defense→completeDefense, hire→completeHire, module→(F10).
-  Interface: obras "hire" se cancelam com staff.cancelHire (não cancelConstruction).
+## Como lançar uma versão nova
+1. Atualizar `version` e o `download` (vX.Y.Z) em module.json; `npm test`.
+2. Commit, `git tag vX.Y.Z`, `git push origin main vX.Y.Z` → a Action publica o release.
+3. `npm run test:install` confere a instalação pelo manifest.
+
+## Pendências conhecidas (pequenas, não bloqueiam)
+- Excluir banco não devolve ouro (D-287). Dados ficam numa setting de mundo legível por jogadores via console (D-101).
+- Dois mestres gravando ao mesmo tempo: vale o último.
 
 ## Comandos
-- `npm run test:unit` (regras) · `npx playwright test` (Foundry de teste) · `npm test` (tudo)
+- `npm run test:unit` (regras) · `npx playwright test` (Foundry de teste) · `npm test` (tudo) · `npm run test:install` (instalação pelo manifest publicado)

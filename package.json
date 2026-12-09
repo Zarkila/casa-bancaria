@@ -8,7 +8,8 @@
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "package": "node tools/package.mjs"
+    "package": "node tools/package.mjs",
+    "test:install": "node tools/test-install.mjs"
   },
   "license": "UNLICENSED",
   "devDependencies": {

@@ -109,8 +109,8 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - [x] F14 Integração Foundry: settings/armazenamento, dados, ouro das fichas, hook de descanso, chat
 - [x] F15 Interface: janelas e diálogos
 - [x] F16 Testes E2E no Foundry de teste (inclui Plutonium carregado, zero erros no console)
-- [ ] F17 Empacotamento + GitHub Actions + repositório + release v1.0.0
-- [ ] F18 Teste de instalação pelo manifest publicado + MANUAL.md/README
+- [x] F17 Empacotamento + GitHub Actions + repositório + release v1.0.0
+- [x] F18 Teste de instalação pelo manifest publicado + MANUAL.md/README
 
 ## 5. Testes (um comando: `npm test`)
 
