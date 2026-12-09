@@ -74,7 +74,15 @@ export async function askDecision(described, { bankName } = {}) {
   div.innerHTML = decisionHtml(described);
   const buttons = [{
     action: "ok", label: "Confirmar", icon: "fa-solid fa-check", default: true,
-    callback: (_event, button) => ({ __answer: readAnswer(button.form, described) })
+    callback: (_event, button) => {
+      const answer = readAnswer(button.form, described);
+      // Respondido: marca o diálogo e trava os botões enquanto ele fecha (evita responder duas vezes com o
+      // descanso ainda processando).
+      const root = button.closest("dialog, .application");
+      root?.classList.add("cb-answered");
+      for (const b of root?.querySelectorAll("button[data-action]") ?? []) b.disabled = true;
+      return { __answer: answer };
+    }
   }];
   if (!described.blocking) buttons.push({ action: "later", label: "Depois", icon: "fa-solid fa-clock", type: "button" });
   const title = bankName ? `${described.title} — ${bankName}` : described.title;

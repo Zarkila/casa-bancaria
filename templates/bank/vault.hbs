@@ -56,7 +56,7 @@
       {{#each vault.enchantments}}
         <tr><td>{{name}}</td><td>{{text}}</td><td>{{cost}}</td><td>{{rests}} desc.</td>
           <td>{{#if installed}}<span class="cb-badge cb-badge-ok">instalado</span>{{else if building}}<span class="cb-badge">em obra</span>{{else}}
-            <button type="button" class="cb-btn cb-btn-small" data-action="buyEnchantment" data-enchantment-id="{{id}}" {{#unless canBuy}}disabled{{/unless}}>Comprar</button>{{/if}}</td></tr>
+            <button type="button" class="cb-btn cb-btn-small" data-action="buyEnchantment" data-enchantment-id="{{id}}" {{#unless canBuy}}disabled data-tooltip="{{reason}}"{{/unless}}>Comprar</button>{{/if}}</td></tr>
       {{/each}}
       </tbody>
     </table>

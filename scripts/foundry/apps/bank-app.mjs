@@ -1,6 +1,7 @@
 /**
  * Janela do Banco (D-09): ApplicationV2 com abas Resumo, Equipe, Cofre e Defesas, Negócios, Clientes,
- * Módulos, Obras e Histórico. Re-renderiza ao ouvir "casa-bancaria.bankUpdated" (e "customUpdated");
+ * Módulos, Obras e Histórico. Re-renderiza ao ouvir "casa-bancaria.bankUpdated" (e "customUpdated" e
+ * "updateActor" das moedas da ficha do fundador);
  * fecha se o banco for apagado.
  *
  *   BankApp ............ new BankApp({ bankId }) — id da janela "cb-bank-<bankId>"
@@ -70,6 +71,7 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   #hook = null;
   #customHook = null;
+  #actorHook = null;
   #historyFilter = "";
 
   constructor(options = {}) {
@@ -107,6 +109,11 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     // Itens personalizados novos (D-286) aparecem nos catálogos das abas sem esperar outra mudança no banco.
     this.#customHook = Hooks.on(`${MODULE_ID}.customUpdated`, () => this.render());
+    // "Ouro na ficha do fundador": as fichas mudam DEPOIS de gravar o banco (ex.: cofre cheio no descanso).
+    this.#actorHook = Hooks.on("updateActor", (actor, changes) => {
+      if (actor.id !== storage.getBank(this.bankId)?.founderActorId) return;
+      if (foundry.utils.hasProperty(changes, "system.currency")) this.render();
+    });
   }
 
   _onRender(context, options) {
@@ -133,6 +140,8 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#hook = null;
     if (this.#customHook !== null) Hooks.off(`${MODULE_ID}.customUpdated`, this.#customHook);
     this.#customHook = null;
+    if (this.#actorHook !== null) Hooks.off("updateActor", this.#actorHook);
+    this.#actorHook = null;
   }
 }
 

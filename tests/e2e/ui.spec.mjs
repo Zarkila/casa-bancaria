@@ -45,7 +45,7 @@ async function confirm(page) {
 /** Responde todas as decisões que aparecerem (primeira opção de cada grupo). Devolve quantas respondeu. */
 async function answerDecisions(page, { waitFirst = 1500 } = {}) {
   let count = 0;
-  const box = page.locator("dialog.cb-decision-dialog[open]").last();
+  const box = page.locator("dialog.cb-decision-dialog[open]:not(.cb-answered)").last();
   for (;;) {
     try {
       await box.waitFor({ state: "visible", timeout: count === 0 ? waitFirst : 1500 });
@@ -53,7 +53,11 @@ async function answerDecisions(page, { waitFirst = 1500 } = {}) {
       return count;
     }
     await closeTours(page);
-    const groups = box.locator("fieldset.cb-decision-group");
+    // Trabalha sempre no MESMO diálogo (pelo id): o seletor `box` pode mudar enquanto um diálogo fecha.
+    const id = await box.getAttribute("id", { timeout: 2000 }).catch(() => null);
+    if (!id) continue;
+    const current = page.locator(`dialog[id="${id}"]`);
+    const groups = current.locator("fieldset.cb-decision-group");
     const n = await groups.count();
     for (let i = 0; i < n; i++) {
       const g = groups.nth(i);
@@ -61,7 +65,10 @@ async function answerDecisions(page, { waitFirst = 1500 } = {}) {
       if (await number.count()) await number.fill("3");
       else if ((await g.getAttribute("data-required")) === "1") await g.locator("input").first().check();
     }
-    await box.locator('button[data-action="ok"]').click();
+    // Se o diálogo fechar antes do clique (já respondido), segue; se continuar aberto sem resposta, é erro.
+    await current.locator('button[data-action="ok"]').click({ timeout: 10_000 }).catch(async (err) => {
+      if (await page.locator(`dialog[id="${id}"][open]:not(.cb-answered)`).count()) throw err;
+    });
     count++;
     await page.waitForTimeout(300);
   }

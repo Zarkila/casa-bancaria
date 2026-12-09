@@ -108,7 +108,7 @@ Cada item: testes primeiro → código → testes passando → revisão contra o
 - [x] F13 Motor do descanso longo completo (ordem dos eventos) + decisões pendentes
 - [x] F14 Integração Foundry: settings/armazenamento, dados, ouro das fichas, hook de descanso, chat
 - [x] F15 Interface: janelas e diálogos
-- [ ] F16 Testes E2E no Foundry de teste (inclui Plutonium carregado, zero erros no console)
+- [x] F16 Testes E2E no Foundry de teste (inclui Plutonium carregado, zero erros no console)
 - [ ] F17 Empacotamento + GitHub Actions + repositório + release v1.0.0
 - [ ] F18 Teste de instalação pelo manifest publicado + MANUAL.md/README
 

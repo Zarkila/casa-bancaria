@@ -315,7 +315,9 @@ function vaultView(bank, ctx) {
     text: e.text,
     installed: installedIds.has(e.id),
     building: buildingIds.has(e.id),
-    canBuy: !installedIds.has(e.id) && !buildingIds.has(e.id) && slots.free > 0 && !changing
+    canBuy: !installedIds.has(e.id) && !buildingIds.has(e.id) && slots.free > 0 && !changing,
+    reason: changing ? "Há um cofre novo em obra: os encantamentos do cofre atual se perdem."
+      : slots.free <= 0 ? "Sem vagas de encantamento neste cofre." : ""
   }));
   const contents = vaultContents(bank, ctx);
   const categories = Object.values(cat.defenseCategories).map((category) => ({
