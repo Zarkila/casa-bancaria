@@ -2,6 +2,8 @@
 
 Módulo para **Foundry VTT 14** com o sistema **D&D 5e (dnd5e 6.x)**. Ele aplica as regras do suplemento *A Casa Bancária*. O módulo calcula sozinho a renda, os testes de negócio, as complicações, os assaltos, as obras e a folha de pagamento. O mestre só clica em botões, sem macros e sem comandos.
 
+As regras completas estão no arquivo `A Casa Bancaria.pdf`, na raiz do repositório.
+
 ---
 
 ## 1. Instalar
