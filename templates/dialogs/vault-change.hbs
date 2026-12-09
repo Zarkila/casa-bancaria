@@ -1,0 +1,13 @@
+<p>Cofre atual: <strong>{{current}}</strong>. O cofre novo fica pronto no fim da obra e <strong>perde todos os encantamentos</strong> do antigo.</p>
+<table class="cb-table cb-compact cb-vault-options">
+  <thead><tr><th></th><th>Cofre</th><th>CA</th><th>PV</th><th>Capacidade</th><th>Segurança</th><th>Custo</th><th>Obra</th><th>Notas</th></tr></thead>
+  <tbody>
+  {{#each rows}}
+  <tr class="{{#if current}}cb-current{{/if}}">
+    <td><input type="radio" name="vault" value="{{value}}" {{#if current}}disabled{{/if}}></td>
+    <td>{{name}}</td><td>{{ac}}</td><td>{{hp}}</td><td>{{capacity}}</td><td>{{security}}</td><td>{{cost}}</td><td>{{rests}} desc.</td><td class="cb-muted">{{notes}}</td>
+  </tr>
+  {{/each}}
+  </tbody>
+</table>
+{{{pay}}}

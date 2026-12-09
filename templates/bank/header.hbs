@@ -1,0 +1,19 @@
+<header class="cb-bank-header">
+  {{#if missing}}
+  <p class="cb-empty">Este banco não existe mais.</p>
+  {{else}}
+  <div class="cb-bank-title">
+    <i class="fa-solid fa-building-columns"></i>
+    <div>
+      <h2>{{bank.name}}</h2>
+      <span class="cb-muted">{{bank.founder}} · {{bank.settlement}}</span>
+    </div>
+  </div>
+  <div class="cb-header-stats">
+    <span class="cb-stat"><small>Nível</small><strong>{{summary.levelName}}</strong></span>
+    <span class="cb-stat"><small>Descanso</small><strong>nº {{summary.rest}}</strong></span>
+    <span class="cb-stat"><small>Segurança</small><strong>{{summary.security.total}}</strong></span>
+    <span class="cb-stat"><small>Saldo do fundador</small><strong>{{summary.founderBalance}}</strong></span>
+  </div>
+  {{/if}}
+</header>

@@ -1,0 +1,20 @@
+<p><strong>{{def.name}}</strong> — risco {{risk}}, CD {{def.dc}} ({{def.skillText}}), {{def.progress}} pontos de progresso, lucro {{profit}} além do capital de {{capital}}.</p>
+<fieldset>
+  <legend>Capital vindo dos depósitos (opcional)</legend>
+  {{#if blocked}}<p class="cb-negative">{{blocked}}</p>{{/if}}
+  <div class="form-group"><label>Depósitos da cidade (até {{cityMax}} po)</label>
+    <div class="form-fields"><input type="number" name="city" value="0" min="0" max="{{cityMax}}" step="1"></div></div>
+  {{#each clients}}
+  <div class="form-group"><label>{{name}} (até {{max}} po)</label>
+    <div class="form-fields"><input type="number" name="client-{{id}}" value="0" min="0" max="{{max}}" step="1"></div></div>
+  {{/each}}
+</fieldset>
+<p class="cb-quote cb-callout"></p>
+{{#if sheetGold}}
+<div class="form-group"><label>Completar com a ficha de {{founderName}} ({{sheetGold}})</label>
+  <div class="form-fields"><input type="checkbox" name="topUp" checked></div>
+  <p class="hint">O que faltar no cofre para a parte do fundador e a folha sai direto da ficha (não precisa caber no cofre).</p></div>
+{{/if}}
+{{#if needsApproval}}
+<div class="form-group"><label>Aprovado pelo Mestre (risco alto ou nível 3)</label><div class="form-fields"><input type="checkbox" name="gmApproved"></div></div>
+{{/if}}

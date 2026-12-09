@@ -1,0 +1,21 @@
+<p>Saldo do fundador no cofre: <strong>{{balance}}</strong>.</p>
+<div class="form-group">
+  <label>Direção</label>
+  <div class="form-fields"><select name="direction"><option value="in">Fichas → cofre (guardar)</option><option value="out">Cofre → ficha (sacar)</option></select></div>
+</div>
+<div class="cb-transfer-in">
+  <table class="cb-table cb-compact">
+    <thead><tr><th>Personagem</th><th>Na ficha</th><th>Guardar (po)</th></tr></thead>
+    <tbody>
+    {{#each actors}}
+      <tr data-actor-id="{{id}}"><td>{{name}}{{#if founder}} <span class="cb-muted">(fundador)</span>{{/if}}</td><td>{{gold}}</td>
+        <td><input type="number" name="in-{{id}}" value="0" min="0" step="1"></td></tr>
+    {{/each}}
+    </tbody>
+  </table>
+  <p class="hint">Aliados também podem guardar ouro: o valor entra no saldo do fundador (D-15).</p>
+</div>
+<div class="cb-transfer-out">
+  <div class="form-group"><label>Para a ficha de</label><div class="form-fields"><select name="outActor">{{#each actors}}<option value="{{id}}">{{name}}</option>{{/each}}</select></div></div>
+  <div class="form-group"><label>Sacar (po)</label><div class="form-fields"><input type="number" name="outAmount" value="0" min="0" step="1"></div></div>
+</div>

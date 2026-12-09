@@ -2,8 +2,12 @@
   "CASA_BANCARIA": {
     "title": "A Casa Bancária",
     "settings": {
-      "banks": { "name": "Bancos do mundo" },
-      "custom": { "name": "Itens personalizados do mestre" },
+      "banks": {
+        "name": "Bancos do mundo"
+      },
+      "custom": {
+        "name": "Itens personalizados do mestre"
+      },
       "autoRestPrompt": {
         "name": "Perguntar no descanso longo do fundador",
         "hint": "Quando o personagem fundador de um banco fizer um descanso longo na ficha, o mestre recebe a pergunta \"Avançar o banco um descanso longo?\". Desligado, use o botão manual de descanso do banco."
@@ -14,7 +18,10 @@
       "prompt": "{actor} terminou um descanso longo. Avançar o banco <strong>{bank}</strong> um descanso longo?",
       "noGM": "A Casa Bancária: nenhum mestre conectado para avançar o banco neste descanso longo. O mestre pode usar o botão manual depois.",
       "error": "A Casa Bancária: erro ao avançar o banco ({error}).",
-      "queryFailed": "A Casa Bancária: não foi possível avisar o mestre deste descanso longo. O mestre pode usar o botão manual de descanso do banco."
+      "queryFailed": "A Casa Bancária: não foi possível avisar o mestre deste descanso longo. O mestre pode usar o botão manual de descanso do banco.",
+      "paused": "A Casa Bancária: o descanso longo ficou parado esperando decisões. Use \"Continuar descanso\" na janela do banco.",
+      "cardTitle": "{bank} — descanso longo nº {rest}",
+      "cardPaused": "{bank} — descanso longo nº {rest} (parado: decisões pendentes)"
     },
     "warn": {
       "customInvalid": "A Casa Bancária: os itens personalizados têm um erro e foram ignorados ({error})."
@@ -29,6 +36,29 @@
       "clients": "Clientes especiais: {count}",
       "businesses": "Negócios em andamento: {count}",
       "construction": "Obras em andamento: {count}"
+    },
+    "ui": {
+      "open": "A Casa Bancária",
+      "listTitle": "A Casa Bancária — Bancos",
+      "foundTitle": "Fundar banco",
+      "founded": "Banco fundado: {name}.",
+      "deleted": "Banco excluído: {name}.",
+      "noCharacters": "Não há personagem sem banco para fundar um (cada personagem funda no máximo um banco).",
+      "bankNotFound": "A Casa Bancária: banco não encontrado.",
+      "decisionRequired": "Esta decisão é obrigatória: a ação foi cancelada e nada foi gravado.",
+      "summaryPosted": "Resumo do banco mostrado no chat.",
+      "noOffers": "Nenhum negócio em oferta que possa ser iniciado. Marque negócios como “em oferta” na aba Negócios.",
+      "error": "A Casa Bancária: erro inesperado ({error})."
+    },
+    "tabs": {
+      "resumo": "Resumo",
+      "equipe": "Equipe",
+      "cofre": "Cofre e Defesas",
+      "negocios": "Negócios",
+      "clientes": "Clientes",
+      "modulos": "Módulos",
+      "obras": "Obras",
+      "historico": "Histórico"
     }
   }
 }

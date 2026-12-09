@@ -1,0 +1,85 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="cofre">
+{{#unless missing}}
+  <div class="cb-grid">
+    <div class="cb-card">
+      <h3><i class="fa-solid fa-vault"></i> {{vault.name}}</h3>
+      <dl class="cb-dl">
+        <dt>CA</dt><dd class="cb-vault-ac">{{vault.ac}}</dd>
+        <dt>PV</dt><dd class="cb-vault-hp">{{vault.hp}} / {{vault.maxHp}}</dd>
+        <dt>Capacidade</dt><dd>{{vault.capacity}}</dd>
+        <dt>Segurança do cofre</dt><dd>{{vault.securityFromVault}}</dd>
+        <dt>Resistências</dt><dd>{{vault.resistances}}</dd>
+        <dt>Imunidades</dt><dd>{{vault.immunities}}</dd>
+        <dt>Vulnerabilidades</dt><dd>{{vault.vulnerabilities}}</dd>
+      </dl>
+      {{#if vault.notes.length}}<ul class="cb-notes">{{#each vault.notes}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+      <div class="cb-actions">
+        <button type="button" class="cb-btn" data-action="changeVault" {{#if vault.changing}}disabled data-tooltip="Já há um cofre novo em obra."{{/if}}><i class="fa-solid fa-arrows-rotate"></i> Trocar cofre</button>
+        <button type="button" class="cb-btn" data-action="damageVault"><i class="fa-solid fa-hammer"></i> Dano</button>
+        {{#if vault.damaged}}<button type="button" class="cb-btn" data-action="repairVault"><i class="fa-solid fa-screwdriver-wrench"></i> Consertar</button>{{/if}}
+      </div>
+    </div>
+    <div class="cb-card">
+      <h3><i class="fa-solid fa-sack-dollar"></i> Conteúdo</h3>
+      <dl class="cb-dl">
+        <dt>Ouro do fundador</dt><dd>{{vault.contents.founder}}</dd>
+        <dt>Depósitos da cidade</dt><dd>{{vault.contents.city}}</dd>
+        <dt>Clientes</dt><dd>{{vault.contents.clients}}</dd>
+        {{#each vault.clientParts}}<dt class="cb-sub">{{name}}</dt><dd>{{amount}}{{#if item}} + {{item}}{{/if}}</dd>{{/each}}
+        <dt>Gemas e objetos</dt><dd>{{vault.contents.items}}</dd>
+        <dt><strong>Total</strong></dt><dd><strong>{{vault.contents.total}}</strong></dd>
+      </dl>
+      <ul class="cb-list-plain cb-items">
+        {{#each vault.items}}
+        <li data-item-id="{{id}}">{{name}} — {{value}}
+          <button type="button" class="cb-icon-btn" data-action="removeItem" data-item-id="{{id}}" data-tooltip="Retirar"><i class="fa-solid fa-xmark"></i></button></li>
+        {{/each}}
+      </ul>
+      <div class="cb-actions">
+        <button type="button" class="cb-btn" data-action="transfer"><i class="fa-solid fa-right-left"></i> Transferir ouro</button>
+        <button type="button" class="cb-btn" data-action="addItem"><i class="fa-solid fa-gem"></i> Guardar gema/objeto</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="cb-card">
+    <h3><i class="fa-solid fa-wand-sparkles"></i> Encantamentos <span class="cb-muted">(vagas: {{vault.slots.used}}/{{vault.slots.max}})</span></h3>
+    {{#if vault.installedEnchantments.length}}
+    <ul class="cb-list-plain">{{#each vault.installedEnchantments}}<li><strong>{{name}}</strong> — {{text}} <span class="cb-muted">({{sourceText}})</span></li>{{/each}}</ul>
+    {{/if}}
+    {{#if vault.freeEnchantment}}
+    <button type="button" class="cb-btn" data-action="freeEnchantment" data-client-id="{{vault.freeEnchantment}}"><i class="fa-solid fa-hat-wizard"></i> Escolher encantamento do arquimago</button>
+    {{/if}}
+    <table class="cb-table cb-compact">
+      <thead><tr><th>Encantamento</th><th>Efeito</th><th>Custo</th><th>Obra</th><th></th></tr></thead>
+      <tbody>
+      {{#each vault.enchantments}}
+        <tr><td>{{name}}</td><td>{{text}}</td><td>{{cost}}</td><td>{{rests}} desc.</td>
+          <td>{{#if installed}}<span class="cb-badge cb-badge-ok">instalado</span>{{else if building}}<span class="cb-badge">em obra</span>{{else}}
+            <button type="button" class="cb-btn cb-btn-small" data-action="buyEnchantment" data-enchantment-id="{{id}}" {{#unless canBuy}}disabled{{/unless}}>Comprar</button>{{/if}}</td></tr>
+      {{/each}}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="cb-card">
+    <h3><i class="fa-solid fa-shield-halved"></i> Defesas</h3>
+    {{#each vault.categories}}
+    <h4>{{name}}{{#if single}} <span class="cb-muted">(uma por vez)</span>{{/if}}</h4>
+    <table class="cb-table cb-compact cb-defenses" data-category="{{id}}">
+      <tbody>
+      {{#each defenses}}
+        <tr class="cb-defense-row" data-defense-id="{{id}}">
+          <td>{{name}}</td><td>nível {{level}}</td><td>{{security}}</td><td>{{cost}}</td><td>{{rests}} desc.</td><td class="cb-muted">{{note}}</td>
+          <td>{{#if installed}}<span class="cb-badge cb-badge-ok">instalada</span>
+              <button type="button" class="cb-icon-btn cb-danger" data-action="removeDefense" data-defense-id="{{id}}" data-tooltip="Remover"><i class="fa-solid fa-xmark"></i></button>
+            {{else if building}}<span class="cb-badge">em obra</span>
+            {{else}}<button type="button" class="cb-btn cb-btn-small" data-action="buyDefense" data-defense-id="{{id}}" {{#unless canBuy}}disabled data-tooltip="{{reason}}"{{/unless}}>Comprar</button>{{/if}}</td>
+        </tr>
+      {{/each}}
+      </tbody>
+    </table>
+    {{/each}}
+  </div>
+{{/unless}}
+</section>

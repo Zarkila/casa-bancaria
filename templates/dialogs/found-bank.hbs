@@ -1,0 +1,20 @@
+<p>Fundar uma <strong>{{levelName}}</strong> custa <strong>{{costText}}</strong> (terreno, obras, licenças, equipe comum e uma arca de carvalho). A montagem leva {{rests}} descansos longos do fundador.</p>
+<div class="form-group">
+  <label>Personagem fundador</label>
+  <div class="form-fields"><select name="founder">{{#each founders}}<option value="{{id}}">{{name}} ({{goldText}})</option>{{/each}}</select></div>
+</div>
+<div class="form-group"><label>Nome do banco</label><div class="form-fields"><input type="text" name="name" placeholder="ex.: Casa de Câmbio do Porto"></div></div>
+<div class="form-group"><label>Povoado</label><div class="form-fields"><input type="text" name="settlement" placeholder="cidade ou vila (obrigatório)"></div></div>
+<div class="form-group"><label>Autorização da autoridade local obtida</label><div class="form-fields"><input type="checkbox" name="authorized"></div></div>
+<fieldset class="cb-allies">
+  <legend>Aliados que dividem o custo (opcional)</legend>
+  <table class="cb-table cb-compact">
+    <tbody>
+    {{#each allies}}
+    <tr data-actor-id="{{id}}"><td>{{name}}</td><td class="cb-muted">na ficha {{goldText}}</td>
+      <td><input type="number" class="cb-ally-amount" name="ally-{{id}}" value="0" min="0" step="1"></td></tr>
+    {{/each}}
+    </tbody>
+  </table>
+  <p>Parte do fundador: <strong class="cb-founder-share"></strong></p>
+</fieldset>

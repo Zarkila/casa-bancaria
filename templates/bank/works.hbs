@@ -1,0 +1,21 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="obras">
+{{#unless missing}}
+  <div class="cb-card">
+    <h3><i class="fa-solid fa-hammer"></i> Obras em andamento <span class="cb-muted">(todas correm em paralelo)</span></h3>
+    {{#if works.length}}
+    <table class="cb-table cb-works-table">
+      <thead><tr><th>Obra</th><th>Pronta no descanso</th><th>Faltam</th><th>Custo</th><th></th></tr></thead>
+      <tbody>
+      {{#each works}}
+      <tr class="cb-work-row" data-work-id="{{id}}">
+        <td>{{label}}</td><td>nº {{readyAtRest}}</td><td>{{remaining}} descanso(s)</td><td>{{cost}}</td>
+        <td>{{#if canCancel}}<button type="button" class="cb-icon-btn cb-danger" data-action="cancelWork" data-work-id="{{id}}" data-kind="{{kind}}" data-tooltip="Cancelar (sem reembolso)"><i class="fa-solid fa-xmark"></i></button>
+            {{else}}<span class="cb-muted" data-tooltip="A fundação não pode ser cancelada.">fundação</span>{{/if}}</td>
+      </tr>
+      {{/each}}
+      </tbody>
+    </table>
+    {{else}}<p class="cb-muted">Nenhuma obra em andamento.</p>{{/if}}
+  </div>
+{{/unless}}
+</section>

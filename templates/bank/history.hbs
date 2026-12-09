@@ -1,0 +1,26 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="historico">
+{{#unless missing}}
+  <div class="cb-actions">
+    <label>Filtrar por tipo
+      <select class="cb-history-filter">
+        <option value="">Todos</option>
+        {{#each history.types}}<option value="{{id}}">{{name}}</option>{{/each}}
+      </select>
+    </label>
+  </div>
+  {{#if history.empty}}<p class="cb-muted">Nenhum lançamento.</p>{{else}}
+  <table class="cb-table cb-compact cb-ledger">
+    <thead><tr><th>Descanso</th><th>Tipo</th><th>Valor</th><th>Origem</th><th>Descrição</th></tr></thead>
+    <tbody>
+    {{#each history.rows}}
+      <tr class="cb-ledger-row" data-type="{{type}}">
+        <td>nº {{rest}}</td><td>{{typeName}}</td>
+        <td class="{{#if positive}}cb-positive{{/if}}{{#if negative}}cb-negative{{/if}}">{{amount}}</td>
+        <td>{{source}}</td><td>{{text}}</td>
+      </tr>
+    {{/each}}
+    </tbody>
+  </table>
+  {{/if}}
+{{/unless}}
+</section>

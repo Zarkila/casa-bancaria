@@ -1,0 +1,47 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="clientes">
+{{#unless missing}}
+  <div class="cb-actions">
+    <button type="button" class="cb-btn" data-action="customClient"><i class="fa-solid fa-plus"></i> Cliente personalizado</button>
+    <span class="cb-push-right cb-pill">Clientes: {{clients.count}} / {{clients.max}}</span>
+  </div>
+  <div class="cb-card">
+    <h3><i class="fa-solid fa-user-tie"></i> Clientes atuais</h3>
+    {{#if clients.hasCurrent}}
+    {{#each clients.current}}
+    <div class="cb-client" data-entry-id="{{id}}">
+      <div class="cb-running-head">
+        <strong>{{name}}</strong> <span class="cb-muted">no cofre {{amount}} · depósito {{deposit}} · renda {{income}} (tabela {{tableIncome}}) · desde o descanso {{acceptedAtRest}}</span>
+        <button type="button" class="cb-icon-btn cb-danger cb-push-right" data-action="removeClient" data-entry-id="{{id}}" data-tooltip="Cliente sai do banco"><i class="fa-solid fa-door-open"></i></button>
+      </div>
+      {{#if text}}<p class="cb-muted">{{text}}</p>{{/if}}
+      {{#if reminders.length}}<ul class="cb-notes">{{#each reminders}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+      <div class="cb-actions">
+        {{#if ownerCanWithdraw}}<button type="button" class="cb-btn cb-btn-small" data-action="ownerWithdraw" data-entry-id="{{id}}"><i class="fa-solid fa-box-open"></i> Saque do baú</button>{{/if}}
+        {{#if hasReturnDate}}<button type="button" class="cb-btn cb-btn-small" data-action="setReturnDate" data-entry-id="{{id}}"><i class="fa-solid fa-ring"></i> Data do dote{{#if returnAtRest}} (nº {{returnAtRest}}){{/if}}</button>{{/if}}
+        {{#each perks}}
+        <button type="button" class="cb-btn cb-btn-small" data-action="usePerk" data-entry-id="{{../id}}" data-perk="{{perk}}" data-tooltip="{{text}}" {{#unless available}}disabled{{/unless}}><i class="fa-solid fa-star"></i> Usar favor</button>
+        {{/each}}
+      </div>
+    </div>
+    {{/each}}
+    {{else}}<p class="cb-muted">Nenhum cliente especial.</p>{{/if}}
+  </div>
+  {{#each clients.catalog}}
+  <div class="cb-card">
+    <h3>Clientes de nível {{level}} <span class="cb-muted">({{name}})</span></h3>
+    <table class="cb-table cb-compact cb-client-table">
+      <thead><tr><th>Cliente</th><th>Depósito</th><th>Renda</th><th>Particularidade</th><th></th></tr></thead>
+      <tbody>
+      {{#each items}}
+      <tr class="cb-client-row" data-client-id="{{id}}">
+        <td>{{name}}{{#if custom}} <span class="cb-muted">(pers.)</span>{{/if}}</td><td>{{deposit}}</td><td>{{income}}</td><td class="cb-muted">{{text}}</td>
+        <td>{{#if accepted}}<span class="cb-badge cb-badge-ok">cliente</span>{{else}}
+          <button type="button" class="cb-btn cb-btn-small" data-action="presentClient" data-client-id="{{id}}" {{#unless canPresent}}disabled data-tooltip="{{blockers}}"{{/unless}}>Apresentar</button>{{/if}}</td>
+      </tr>
+      {{/each}}
+      </tbody>
+    </table>
+  </div>
+  {{/each}}
+{{/unless}}
+</section>

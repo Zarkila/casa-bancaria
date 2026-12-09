@@ -1,0 +1,29 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="modulos">
+{{#unless missing}}
+  <div class="cb-card">
+    <h3><i class="fa-solid fa-puzzle-piece"></i> Instalados</h3>
+    {{#if modules.hasInstalled}}
+    <table class="cb-table cb-compact">
+      <thead><tr><th>Módulo</th><th>Contra</th><th>Uso</th></tr></thead>
+      <tbody>{{#each modules.installed}}<tr data-tooltip="{{text}}"><td>{{name}}</td><td>{{againstText}}</td><td>{{recharge}}</td></tr>{{/each}}</tbody>
+    </table>
+    <p class="cb-muted">Os módulos são oferecidos automaticamente nas decisões de complicação e de assalto.</p>
+    {{else}}<p class="cb-muted">Nenhum módulo instalado.</p>{{/if}}
+  </div>
+  <div class="cb-card">
+    <h3>Catálogo</h3>
+    <table class="cb-table cb-compact cb-module-table">
+      <thead><tr><th>Módulo</th><th>Contra</th><th>Nível</th><th>Custo</th><th>Obra</th><th>Item</th><th>Uso</th><th></th></tr></thead>
+      <tbody>
+      {{#each modules.catalog}}
+      <tr class="cb-module-row" data-module-id="{{id}}" >
+        <td data-tooltip="{{text}}">{{name}}</td><td>{{against}}</td><td>{{level}}</td><td>{{cost}}</td><td>{{rests}} desc.</td><td>{{#if item}}{{item}}{{else}}—{{/if}}</td><td>{{recharge}}</td>
+        <td>{{#if installed}}<span class="cb-badge cb-badge-ok">instalado</span>{{else if building}}<span class="cb-badge">em obra</span>{{else}}
+          <button type="button" class="cb-btn cb-btn-small" data-action="buyModule" data-module-id="{{id}}" {{#unless canBuy}}disabled data-tooltip="{{reason}}"{{/unless}}>Comprar</button>{{/if}}</td>
+      </tr>
+      {{/each}}
+      </tbody>
+    </table>
+  </div>
+{{/unless}}
+</section>

@@ -1,0 +1,27 @@
+<p class="cb-callout">{{sheet.text}}</p>
+<div class="cb-assault-steps">
+  {{#each sheet.steps}}
+  <div class="cb-card cb-step">
+    <h4>{{order}}. {{name}}{{#if minutesPerAttempt}} <span class="cb-muted">({{minutesPerAttempt}} min por tentativa)</span>{{/if}}</h4>
+    <p class="cb-muted">{{text}}</p>
+    {{#if defenses.length}}<ul>{{#each defenses}}<li><strong>{{name}}</strong>{{#if note}} — {{note}}{{/if}}</li>{{/each}}</ul>{{/if}}
+    {{#if guards.length}}<p>Guardas: {{#each guards}}{{name}}{{#if count}} ×{{count}}{{/if}}{{#unless @last}}, {{/unless}}{{/each}}</p>{{/if}}
+    {{#if notes.length}}<ul class="cb-notes">{{#each notes}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+  </div>
+  {{/each}}
+</div>
+<div class="cb-card">
+  <h4>Cofre: {{vault.name}}</h4>
+  <p>CA {{vault.ac}} · PV {{vault.hp}}/{{vault.maxHp}} · Resistências: {{vault.resistances}} · Imunidades: {{vault.immunities}} · Vulnerabilidades: {{vault.vulnerabilities}}</p>
+  <p>No cofre: fundador {{contents.founder}} · cidade {{contents.city}} · clientes {{contents.clients}} · gemas/objetos {{contents.items}}.
+    Moedas ao alcance dos ladrões: <strong>{{exposed}}</strong>.</p>
+  {{#if sheet.reminders.length}}<ul class="cb-notes">{{#each sheet.reminders}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+</div>
+<fieldset>
+  <legend>O que os invasores levaram</legend>
+  <div class="form-group"><label>Moedas levadas (po)</label><div class="form-fields"><input type="number" name="amount" value="0" min="0" max="{{max}}" step="1"></div>
+    <p class="hint">Dividido entre fundador, cidade e clientes na proporção do que cada um tem no cofre.</p></div>
+  {{#each items}}
+  <label class="cb-choice"><input type="checkbox" name="item-{{id}}"> {{name}} ({{value}})</label>
+  {{/each}}
+</fieldset>

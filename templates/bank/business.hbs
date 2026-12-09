@@ -1,0 +1,46 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="negocios">
+{{#unless missing}}
+  <div class="cb-actions">
+    <button type="button" class="cb-btn cb-btn-primary" data-action="startBusiness" {{#unless business.open}}disabled data-tooltip="O banco ainda não abriu."{{/unless}}><i class="fa-solid fa-handshake"></i> Iniciar negócio</button>
+    <button type="button" class="cb-btn" data-action="customBusiness"><i class="fa-solid fa-plus"></i> Negócio personalizado</button>
+    <span class="cb-push-right cb-pill">Máximo simultâneo: {{business.max}} · Folha: {{business.payroll}} · Capital dos depósitos: {{business.depositCapital}}</span>
+  </div>
+  <div class="cb-card">
+    <h3><i class="fa-solid fa-chart-line"></i> Em andamento</h3>
+    {{#if business.hasRunning}}
+    {{#each business.running}}
+    <div class="cb-running" data-entry-id="{{id}}">
+      <div class="cb-running-head">
+        <strong>{{name}}</strong> <span class="cb-muted">risco {{risk}} · CD {{dc}} · {{skill}} · lucro {{profit}}</span>
+        <button type="button" class="cb-icon-btn cb-danger cb-push-right" data-action="cancelBusiness" data-entry-id="{{id}}" data-tooltip="Cancelar negócio"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="cb-bar"><div class="cb-bar-fill cb-bar-progress" style="width: {{percent}}%"></div><span class="cb-bar-text">{{progress}} / {{required}}</span></div>
+      <p class="cb-muted">Capital {{capital}} ({{capitalFrom}}) · começou no descanso {{startedAtRest}} · último teste: {{lastTested}}
+        {{#if hasLosses}}· <span class="cb-negative">perdas {{losses}} (pagas {{lossesPaid}})</span>{{/if}}</p>
+      {{#if effects.length}}<ul class="cb-notes">{{#each effects}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+    </div>
+    {{/each}}
+    {{else}}<p class="cb-muted">Nenhum negócio em andamento.</p>{{/if}}
+  </div>
+  {{#each business.catalog}}
+  <div class="cb-card">
+    <h3>Negócios de nível {{level}} <span class="cb-muted">({{name}})</span></h3>
+    <table class="cb-table cb-compact cb-business-table">
+      <thead><tr><th>Negócio</th><th>Risco</th><th>Capital</th><th>CD</th><th>Prog.</th><th>Lucro</th><th>Perícia</th><th>Oferta</th><th>Desonesto</th><th></th></tr></thead>
+      <tbody>
+      {{#each items}}
+        <tr class="cb-business-row" data-business-id="{{id}}">
+          <td>{{name}}{{#if custom}} <span class="cb-muted">(pers.)</span>{{/if}}{{#if needsApproval}} <i class="fa-solid fa-gavel" data-tooltip="Exige aprovação do Mestre"></i>{{/if}}</td>
+          <td class="cb-risk-{{riskId}}">{{risk}}</td><td>{{capital}}</td><td>{{dc}}</td><td>{{progress}}</td><td>{{profit}}</td><td>{{skill}}</td>
+          <td><input type="checkbox" class="cb-offer" data-action="toggleOffer" data-business-id="{{id}}" {{checked offered}}></td>
+          <td><input type="checkbox" class="cb-dishonest" data-action="toggleDishonest" data-business-id="{{id}}" {{checked dishonest}}></td>
+          <td>{{#if running}}<span class="cb-badge">em andamento</span>{{else}}
+            <button type="button" class="cb-btn cb-btn-small" data-action="startBusiness" data-business-id="{{id}}" {{#unless canStart}}disabled data-tooltip="{{blockers}}"{{/unless}}>Iniciar</button>{{/if}}</td>
+        </tr>
+      {{/each}}
+      </tbody>
+    </table>
+  </div>
+  {{/each}}
+{{/unless}}
+</section>

@@ -639,3 +639,30 @@ describe("auxiliares para complicações", () => {
     expect(s.bank.businesses[0].flags.firstTestDisadvantage).toBe(false);
   });
 });
+
+describe("iniciar um negócio com o ouro da ficha do fundador (D-289)", () => {
+  it("[R-NEG-01] com o cofre cheio de depósitos, o fundador paga capital e folha com o ouro da ficha", async () => {
+    const b = mkBank({ founder: 100 });
+    const q = startQuote(b, { businessId: "penhores", sheetGold: 500 });
+    expect(q).toMatchObject({ total: 325, available: 600, fromVault: 100, fromSheet: 225, canPayCapital: true, canPayPayroll: true });
+    const r = await startBusiness(b, { businessId: "penhores", sheetGold: 500 }, ctxR([]));
+    expect(r.started).toBe(true);
+    expect(r.fromSheet).toBe(225);
+    expect(r.bank.funds.founder).toBe(0);
+    const pays = r.bank.ledger.map((l) => [l.type, l.amount, l.source]);
+    expect(pays).toEqual([["capital-negocio", -100, "vault"], ["capital-negocio", -200, "external"], ["folha", -25, "external"]]);
+    expect(r.bank.ledger[1].contributors).toEqual([{ actorId: "a", amount: 200 }]);
+  });
+
+  it("[R-NEG-01] sem saldo no cofre, tudo sai da ficha; sem ouro suficiente na ficha, nada acontece", async () => {
+    const b = mkBank({ founder: 0 });
+    const r = await startBusiness(b, { businessId: "penhores", sheetGold: 325 }, ctxR([]));
+    expect(r.fromSheet).toBe(325);
+    expect(r.bank.ledger.every((l) => l.source === "external")).toBe(true);
+    expect(await acode(startBusiness(b, { businessId: "penhores", sheetGold: 299 }, ctxR([])))).toBe("INSUFFICIENT_FUNDS");
+    expect(code(() => startQuote(b, { businessId: "penhores", sheetGold: -1 }))).toBe("INVALID_AMOUNT");
+    const semFolha = await startBusiness(b, { businessId: "penhores", sheetGold: 310 }, ctxR([]));
+    expect(semFolha.started).toBe(false);
+    expect(semFolha.events[0].text).toContain("ouro após o capital: 10 po");
+  });
+});

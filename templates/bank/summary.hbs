@@ -1,0 +1,94 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="resumo">
+{{#unless missing}}
+  <div class="cb-actions cb-actions-main">
+    {{#if summary.restRun}}
+    <button type="button" class="cb-btn cb-btn-big cb-btn-primary" data-action="advanceRest">
+      <i class="fa-solid fa-list-check"></i> Continuar descanso nº {{summary.restRun.rest}} ({{summary.restRun.open}} decisão(ões))</button>
+    <button type="button" class="cb-btn cb-btn-big cb-btn-danger" data-action="abortRest"><i class="fa-solid fa-stop"></i> Interromper descanso</button>
+    {{else}}
+    <button type="button" class="cb-btn cb-btn-big cb-btn-primary" data-action="advanceRest"><i class="fa-solid fa-bed"></i> Avançar descanso longo</button>
+    {{/if}}
+    <button type="button" class="cb-btn cb-btn-big" data-action="startBusiness" {{#unless summary.open}}disabled data-tooltip="O banco ainda não abriu."{{/unless}}>
+      <i class="fa-solid fa-handshake"></i> Iniciar negócio</button>
+    <button type="button" class="cb-btn cb-btn-big" data-action="postSummary"><i class="fa-solid fa-comment-dots"></i> Mostrar resumo no chat</button>
+    <button type="button" class="cb-btn cb-btn-big cb-toggle {{#if summary.founderPresent}}cb-on{{/if}}" data-action="toggleFounder" aria-pressed="{{summary.founderPresent}}">
+      <i class="fa-solid {{#if summary.founderPresent}}fa-user-check{{else}}fa-person-hiking{{/if}}"></i>
+      {{#if summary.founderPresent}}Fundador presente{{else}}Fundador ausente{{/if}}</button>
+  </div>
+  <div class="cb-actions">
+    <button type="button" class="cb-btn" data-action="transfer"><i class="fa-solid fa-right-left"></i> Transferir ouro</button>
+    {{#if summary.nextLevel}}
+    <button type="button" class="cb-btn" data-action="upgradeLevel"><i class="fa-solid fa-arrow-up"></i> Ampliar para {{summary.nextLevel.name}} ({{summary.nextLevel.cost}})</button>
+    {{/if}}
+    {{#if summary.creditLetter}}
+    <button type="button" class="cb-btn" data-action="creditLetter" {{#unless summary.creditLetter.available}}disabled data-tooltip="{{summary.creditLetter.reason}}"{{/unless}}>
+      <i class="fa-solid fa-file-signature"></i> Carta de crédito</button>
+    {{/if}}
+    {{#if summary.overdraftPerk}}
+    <button type="button" class="cb-btn" data-action="overdraft" {{#unless summary.overdraftPerk.available}}disabled data-tooltip="{{summary.overdraftPerk.reason}}"{{/unless}}>
+      <i class="fa-solid fa-hand-holding-dollar"></i> Saque além do saldo</button>
+    {{/if}}
+    {{#if summary.overdraft}}<button type="button" class="cb-btn" data-action="repayOverdraft"><i class="fa-solid fa-receipt"></i> Quitar saque</button>{{/if}}
+    {{#if summary.debt}}<button type="button" class="cb-btn" data-action="repayDebt"><i class="fa-solid fa-scale-balanced"></i> Repor depositantes</button>{{/if}}
+    {{#if summary.open}}<button type="button" class="cb-btn" data-action="narratedAssault"><i class="fa-solid fa-mask"></i> Assalto narrado</button>{{/if}}
+    <button type="button" class="cb-btn cb-btn-danger cb-push-right" data-action="deleteBank"><i class="fa-solid fa-trash"></i> Excluir banco</button>
+  </div>
+
+  {{#if summary.alerts.length}}
+  <div class="cb-card cb-alerts">
+    <h3><i class="fa-solid fa-triangle-exclamation"></i> Alertas</h3>
+    <ul>{{#each summary.alerts}}<li class="{{cls}}">{{text}}</li>{{/each}}</ul>
+  </div>
+  {{/if}}
+
+  <div class="cb-grid">
+    <div class="cb-card">
+      <h3><i class="fa-solid fa-landmark"></i> Situação</h3>
+      <dl class="cb-dl">
+        <dt>Nível</dt><dd class="cb-level">{{summary.levelName}}</dd>
+        <dt>Descanso atual</dt><dd class="cb-rest">nº {{summary.rest}}</dd>
+        <dt>Abertura</dt><dd>{{summary.openedText}}</dd>
+        <dt>CD de assalto</dt><dd>{{summary.assault.dc}} · d6 a cada 7: {{summary.assault.faces}}</dd>
+        <dt>Renda dos depósitos</dt><dd>{{summary.income.rate}} → {{summary.income.city}} por ciclo</dd>
+      </dl>
+    </div>
+    <div class="cb-card">
+      <h3><i class="fa-solid fa-calendar-days"></i> Próximos eventos</h3>
+      {{#if summary.nextEvents.length}}
+      <ul class="cb-events">{{#each summary.nextEvents}}<li><strong>{{when}}</strong> — {{text}}</li>{{/each}}</ul>
+      {{else}}<p class="cb-muted">Nada agendado.</p>{{/if}}
+      {{#if summary.effects.length}}
+      <h4>Efeitos ativos</h4>
+      <ul>{{#each summary.effects}}<li>{{text}}</li>{{/each}}</ul>
+      {{/if}}
+    </div>
+    <div class="cb-card">
+      <h3><i class="fa-solid fa-shield-halved"></i> Segurança <span class="cb-big-number">{{summary.security.total}}</span></h3>
+      <ul class="cb-parts">
+        {{#each summary.security.parts}}<li><span>{{label}}</span><span class="{{#if negative}}cb-negative{{/if}}">{{value}}</span></li>{{/each}}
+      </ul>
+      {{#if summary.security.capped}}<p class="cb-muted">Soma {{summary.security.uncapped}}; limite +{{summary.security.cap}}.</p>{{/if}}
+    </div>
+    <div class="cb-card">
+      <h3><i class="fa-solid fa-coins"></i> Dinheiro</h3>
+      <dl class="cb-dl">
+        <dt>Saldo do fundador no cofre</dt><dd class="cb-founder-balance">{{summary.founderBalance}}</dd>
+        <dt>Ouro na ficha do fundador</dt><dd class="cb-founder-sheet">{{summary.founderSheetGold}}</dd>
+        <dt>Depósitos da cidade</dt><dd class="cb-city-deposits">{{summary.cityDeposits}} <span class="cb-muted">(tabela: {{summary.cityTarget}})</span></dd>
+        {{#if summary.cityLent}}<dt>Emprestado a negócios</dt><dd>{{summary.cityLent}}</dd>{{/if}}
+        {{#if summary.cityWaiting}}<dt>Esperando cofre maior</dt><dd>{{summary.cityWaiting}}</dd>{{/if}}
+        <dt>Depósitos de clientes</dt><dd>{{summary.clientsDeposits}}</dd>
+        <dt>Gemas e objetos</dt><dd>{{summary.items}}</dd>
+        {{#if summary.debt}}<dt>Dívida com depositantes</dt><dd class="cb-negative">{{summary.debt}}</dd>{{/if}}
+        {{#if summary.overdraft}}<dt>Saque a quitar</dt><dd class="cb-negative">{{summary.overdraft}}</dd>{{/if}}
+      </dl>
+      <div class="cb-capacity">
+        <div class="cb-capacity-label"><span>Cofre: {{summary.capacity.used}} de {{summary.capacity.max}}</span><span>livre {{summary.capacity.free}}</span></div>
+        {{#unless summary.capacity.unlimited}}
+        <div class="cb-bar {{#if summary.capacity.full}}cb-bar-full{{/if}}"><div class="cb-bar-fill" style="width: {{summary.capacity.percent}}%"></div></div>
+        {{/unless}}
+      </div>
+    </div>
+  </div>
+{{/unless}}
+</section>

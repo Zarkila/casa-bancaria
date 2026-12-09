@@ -1,0 +1,25 @@
+<div class="cb-list">
+  <header class="cb-list-head">
+    <p class="cb-muted">Bancos deste mundo. Cada personagem pode fundar um banco.</p>
+    <button type="button" class="cb-btn cb-btn-primary" data-action="foundBank"><i class="fa-solid fa-building-columns"></i> Fundar banco</button>
+  </header>
+  {{#if empty}}
+  <p class="cb-empty">Nenhum banco fundado ainda. Clique em <strong>Fundar banco</strong>.</p>
+  {{else}}
+  <table class="cb-table cb-bank-table">
+    <thead><tr><th>Banco</th><th>Fundador</th><th>Nível</th><th>Descanso</th><th>Alertas</th><th></th></tr></thead>
+    <tbody>
+    {{#each rows}}
+      <tr class="cb-bank-row" data-bank-id="{{id}}">
+        <td><strong>{{name}}</strong><br><span class="cb-muted">{{settlement}}</span></td>
+        <td>{{founder}}</td>
+        <td>{{level}}</td>
+        <td>nº {{rest}}</td>
+        <td>{{#if alerts}}<span class="cb-badge cb-badge-danger">{{alerts}}</span>{{else}}<span class="cb-badge cb-badge-ok">ok</span>{{/if}}</td>
+        <td><button type="button" class="cb-btn" data-action="openBank" data-bank-id="{{id}}"><i class="fa-solid fa-door-open"></i> Abrir</button></td>
+      </tr>
+    {{/each}}
+    </tbody>
+  </table>
+  {{/if}}
+</div>

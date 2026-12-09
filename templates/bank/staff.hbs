@@ -1,0 +1,52 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="equipe">
+{{#unless missing}}
+  <div class="cb-actions">
+    <button type="button" class="cb-btn cb-btn-primary" data-action="hire"><i class="fa-solid fa-user-plus"></i> Contratar</button>
+    <button type="button" class="cb-btn" data-action="hireExtra"><i class="fa-solid fa-dragon"></i> Contratar extraordinário</button>
+    <button type="button" class="cb-btn" data-action="hireCustom"><i class="fa-solid fa-wand-magic-sparkles"></i> Funcionário personalizado</button>
+    <span class="cb-push-right cb-pill">Folha por negócio: <strong class="cb-payroll">{{staff.payroll}}</strong></span>
+  </div>
+  <div class="cb-roles">
+    {{#each staff.roles}}
+    <div class="cb-role {{#if ok}}cb-role-ok{{else}}cb-role-open{{/if}}" data-role="{{id}}" data-tooltip="{{description}}">
+      <span class="cb-role-name">{{name}}</span>
+      <span class="cb-role-count">{{active}} / {{required}}</span>
+      {{#if open}}<span class="cb-badge cb-badge-danger">{{open}} vaga(s)</span>{{/if}}
+    </div>
+    {{/each}}
+  </div>
+  {{#if staff.empty}}
+  <p class="cb-empty">Ninguém contratado ainda. A equipe comum exigida chega quando a montagem do nível termina.</p>
+  {{else}}
+  <table class="cb-table cb-staff-table">
+    <thead><tr><th>Função</th><th>Nome</th><th>Categoria</th><th>Salário</th><th>Situação</th><th></th></tr></thead>
+    <tbody>
+    {{#each staff.members}}
+      <tr class="cb-staff-row {{#if suspect}}cb-suspect{{/if}}" data-staff-id="{{id}}">
+        <td>{{role}}</td>
+        <td>{{name}}{{#if count}} ×{{count}}{{/if}}{{#if suspect}} <span class="cb-badge cb-badge-warn">suspeito</span>{{/if}}</td>
+        <td data-tooltip="{{advantage}}">{{category}}</td>
+        <td>{{salary}}</td>
+        <td>{{status}}{{#if promotion}}<br><span class="cb-muted">{{promotion}}</span>{{/if}}</td>
+        <td class="cb-row-actions">
+          {{#if canPromote}}<button type="button" class="cb-icon-btn" data-action="promote" data-staff-id="{{id}}" data-tooltip="Promover / trocar"><i class="fa-solid fa-arrow-up"></i></button>{{/if}}
+          <button type="button" class="cb-icon-btn" data-action="toggleSuspect" data-staff-id="{{id}}" data-tooltip="{{#if suspect}}Tirar suspeita{{else}}Marcar suspeito{{/if}}"><i class="fa-solid fa-user-secret"></i></button>
+          {{#if discoverable}}<button type="button" class="cb-icon-btn" data-action="skeletons" data-tooltip="Foram descobertos"><i class="fa-solid fa-skull"></i></button>{{/if}}
+          <button type="button" class="cb-icon-btn cb-danger" data-action="removeStaff" data-staff-id="{{id}}" data-tooltip="Remover (morte, prisão, saída)"><i class="fa-solid fa-user-minus"></i></button>
+        </td>
+      </tr>
+    {{/each}}
+    </tbody>
+  </table>
+  {{/if}}
+  {{#if staff.hires.length}}
+  <h3>Contratações em andamento</h3>
+  <ul class="cb-list-plain">
+    {{#each staff.hires}}
+    <li>{{label}} — chega no descanso nº {{readyAtRest}} (faltam {{remaining}})
+      <button type="button" class="cb-icon-btn cb-danger" data-action="cancelWork" data-work-id="{{id}}" data-kind="hire" data-tooltip="Cancelar (sem reembolso)"><i class="fa-solid fa-xmark"></i></button></li>
+    {{/each}}
+  </ul>
+  {{/if}}
+{{/unless}}
+</section>

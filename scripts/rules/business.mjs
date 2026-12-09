@@ -188,7 +188,7 @@ function depositRequest(capitalFromDeposits) {
  * @returns {{capital:number, fromDeposits:number, founderPart:number, payroll:number, total:number,
  *   founderBalance:number, canPayCapital:boolean, canPayPayroll:boolean}}
  */
-export function startQuote(bank, { businessId, capitalFromDeposits } = {}, ctx) {
+export function startQuote(bank, { businessId, capitalFromDeposits, sheetGold = 0 } = {}, ctx) {
   const c = withDefaults(ctx);
   const def = businessDef(businessId, c);
   const dep = depositRequest(capitalFromDeposits);
@@ -198,15 +198,24 @@ export function startQuote(bank, { businessId, capitalFromDeposits } = {}, ctx) 
   const founderPart = def.capital - dep.total;
   const folha = payroll(bank, c);
   const balance = bank.funds.founder;
+  if (!Number.isFinite(sheetGold) || sheetGold < 0) {
+    throw new RuleError("INVALID_AMOUNT", `Ouro da ficha inválido: ${sheetGold}.`);
+  }
+  const available = balance + sheetGold;
+  const total = founderPart + folha;
   return {
     capital: def.capital,
     fromDeposits: dep.total,
     founderPart,
     payroll: folha,
-    total: founderPart + folha,
+    total,
     founderBalance: balance,
-    canPayCapital: balance >= founderPart,
-    canPayPayroll: balance >= founderPart + folha
+    sheetGold,
+    available,
+    fromVault: Math.min(balance, total),
+    fromSheet: Math.max(0, Math.min(total, available) - balance),
+    canPayCapital: available >= founderPart,
+    canPayPayroll: available >= total
   };
 }
 
@@ -229,7 +238,8 @@ function complicationPending(id, complication, businessIds, source, prompt) {
 }
 
 /**
- * O fundador inicia um negócio: paga a parte dele do capital e a folha do saldo no cofre (R-NEG-01, D-33),
+ * O fundador inicia um negócio: paga a parte dele do capital e a folha do saldo no cofre e, se faltar, da ficha
+ * do fundador até `sheetGold` (D-289; o resultado traz `fromSheet` para a interface debitar) (R-NEG-01, D-33),
  * e pode usar até metade dos depósitos como capital (R-DEP-10). Regras: banco aberto, em oferta (D-44),
  * nível ≤ banco (D-42), máximo de negócios (1/1/2, diferentes no nível 3 — R-NIV-10), Modron e Esfinge
  * (R-EXT-14, R-EXT-08), aprovação do Mestre para risco alto/nível 3 (`gmApproved` — R-NEG-03, D-203).
@@ -237,24 +247,25 @@ function complicationPending(id, complication, businessIds, source, prompt) {
  * andamento (pendência "complication" para a F09). Ao iniciar: d6 do Diabrete e do Mímico (R-EXT-18,
  * R-EXT-40) e lembrete da Bruxa (R-EXT-30). O negócio sai da lista de ofertas (D-204).
  * @param {object} bank
- * @param {{businessId:string, capitalFromDeposits?:{city?:number, clients?:Record<string,number>}, gmApproved?:boolean, id?:string}} args
+ * @param {{businessId:string, capitalFromDeposits?:{city?:number, clients?:Record<string,number>}, gmApproved?:boolean, id?:string, sheetGold?:number}} args
  * @param {{catalog?:object, roller:Function}} ctx
  * @returns {Promise<{bank:object, events:object[], pending:object[], started:boolean, entry:object|null}>}
  */
 export async function startBusiness(bank, args, ctx) {
   const c = withDefaults(ctx);
-  const { businessId, capitalFromDeposits, gmApproved = false } = args ?? {};
+  const { businessId, capitalFromDeposits, gmApproved = false, sheetGold = 0 } = args ?? {};
   const def = businessDef(businessId, c);
   const blockers = blockersFor(bank, def, c);
   if (blockers.length > 0) throw new RuleError(blockers[0].code, blockers[0].text);
   if (needsApproval(def, c) && gmApproved !== true) {
     throw new RuleError("APPROVAL_REQUIRED", `${def.name} exige a aprovação do Mestre para ser iniciado.`);
   }
-  const quote = startQuote(bank, { businessId, capitalFromDeposits }, c);
+  const quote = startQuote(bank, { businessId, capitalFromDeposits, sheetGold }, c);
   if (!quote.canPayCapital) {
     throw new RuleError(
       "INSUFFICIENT_FUNDS",
-      `Saldo do fundador no cofre insuficiente: ${quote.founderBalance} po para a parte dele do capital (${quote.founderPart} po).`
+      `Ouro do fundador insuficiente: ${quote.founderBalance} po no cofre` +
+        (sheetGold > 0 ? ` + ${sheetGold} po na ficha` : "") + ` para a parte dele do capital (${quote.founderPart} po).`
     );
   }
   // Valida o uso dos depósitos (limite da metade, dívida, vaga de tesoureiro…) antes de decidir a folha:
@@ -263,7 +274,7 @@ export async function startBusiness(bank, args, ctx) {
   const taken = takeDepositCapital(bank, { city: dep.city, clients: dep.clients }, c);
   if (!quote.canPayPayroll) {
     const ids = bank.businesses.map((b) => b.id);
-    const text = `Folha não paga (${quote.payroll} po; saldo após o capital: ${quote.founderBalance - quote.founderPart} po): ` +
+    const text = `Folha não paga (${quote.payroll} po; ouro após o capital: ${quote.available - quote.founderPart} po): ` +
       `${def.name} não começa` + (ids.length > 0
       ? ", e ocorre uma Revolta da equipe média nos negócios em andamento."
       : ". Não há negócios em andamento para sofrer a Revolta da equipe.");
@@ -282,16 +293,26 @@ export async function startBusiness(bank, args, ctx) {
   let next = taken.bank;
   const events = [...taken.events];
   const pending = [];
-  if (quote.founderPart > 0) {
-    const r = pay(next, quote.founderPart, { reason: `Capital de ${def.name}`, type: "capital-negocio" }, c);
-    next = r.bank;
-    events.push(...r.events);
-  }
-  if (quote.payroll > 0) {
-    const r = pay(next, quote.payroll, { reason: `Folha (${def.name})`, type: "folha" }, c);
-    next = r.bank;
-    events.push(...r.events);
-  }
+  // D-289: paga primeiro do saldo no cofre; o que faltar sai da ficha do fundador (sheetGold).
+  let vaultLeft = quote.founderBalance;
+  const payPart = (amount, reason, type) => {
+    const fromVault = Math.min(vaultLeft, amount);
+    vaultLeft -= fromVault;
+    if (fromVault > 0) {
+      const r = pay(next, fromVault, { reason, type }, c);
+      next = r.bank;
+      events.push(...r.events);
+    }
+    const fromSheet = amount - fromVault;
+    if (fromSheet > 0) {
+      const r = pay(next, fromSheet, { reason, type, source: "external",
+        contributors: [{ actorId: bank.founderActorId, amount: fromSheet }] }, c);
+      next = r.bank;
+      events.push(...r.events);
+    }
+  };
+  payPart(quote.founderPart, `Capital de ${def.name}`, "capital-negocio");
+  payPart(quote.payroll, `Folha (${def.name})`, "folha");
   const rest = next.clock.rest;
   const entry = {
     id: args.id ?? newEntryId(next, `${def.id}-${rest}`),
@@ -357,7 +378,7 @@ export async function startBusiness(bank, args, ctx) {
     }
   }
   next.businesses.push(entry);
-  return { bank: next, events, pending, started: true, entry: clone(entry) };
+  return { bank: next, events, pending, started: true, entry: clone(entry), fromSheet: quote.fromSheet };
 }
 
 function progressFor(margin, c) {
