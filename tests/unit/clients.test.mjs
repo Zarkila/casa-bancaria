@@ -477,3 +477,12 @@ describe("clientes — correções da revisão F07", () => {
     expect(ids).toContain("veios-de-ferro-vivo");
   });
 });
+
+describe("clientes — lembrete do dote vencido (revisão F13)", () => {
+  it("[R-CLI-25] depois da data do casamento o lembrete avisa que a devolução está vencida", () => {
+    const b = acceptClient(mkBank(), "dote-de-uma-noiva", undefined, { returnAtRest: 3 }).bank;
+    const atRest = (rest) => ({ ...b, clock: { ...b.clock, rest } });
+    expect(clientReminders(atRest(2)).find((x) => x.kind === "return-date").text).toContain("descanso 3");
+    expect(clientReminders(atRest(3)).find((x) => x.kind === "return-date").text).toContain("DATA VENCIDA");
+  });
+});

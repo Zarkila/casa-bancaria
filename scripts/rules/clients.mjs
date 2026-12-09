@@ -691,7 +691,9 @@ export function clientReminders(bank, ctx) {
       const due = entry.returnAtRest ?? null;
       add("return-date", due === null
         ? "precisa ser devolvido na data do casamento (data ainda não informada)."
-        : `precisa ser devolvido no descanso ${due} (data do casamento).`);
+        : due <= bank.clock.rest
+          ? `DATA VENCIDA (descanso ${due}): devolva o dote agora.`
+          : `precisa ser devolvido no descanso ${due} (data do casamento).`);
     }
     if (effects.notCapital) add("not-capital", "não pode ser usado como capital.");
     if (effects.dangerousOwner) add("dangerous-owner", "o dono é perigoso.");
