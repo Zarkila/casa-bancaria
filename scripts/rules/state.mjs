@@ -9,6 +9,9 @@
  *   blankBank() → Bank ........................ banco vazio com TODOS os campos canônicos (sem validação)
  *       `restRun` = cursor do descanso longo em andamento (engine.mjs, D-260); null = nenhum. Bancos
  *       salvos antes dele não têm o campo: leia com `bank.restRun ?? null`.
+ *       `vault.credit` = crédito do cofre de carvalho incluso no nível ainda não usado ({size, value} ou null —
+ *       G02, D-300, D-321). Bancos salvos antes não têm o campo: leia com `bank.vault.credit ?? null`
+ *       (vault.mjs: vaultCredit). A migração v1 → v2 que grava o campo é da G06.
  *   createBank(args, ctx) → {bank, events, pending}
  *       args = { id, name, founderActorId, founderName, settlement, authorized,
  *                contributors?: [{actorId, amount}], available?: number }
@@ -70,7 +73,7 @@ export function blankBank() {
     level: 0,
     founderPresent: false,
     clock: { rest: 0, openedAtRest: null },
-    vault: { material: "carvalho-reforcado", size: "arca", enchantments: [] },
+    vault: { material: "carvalho-reforcado", size: "arca", enchantments: [], credit: null },
     funds: { founder: 0, items: [] },
     deposits: { city: 0, debt: 0 },
     staff: [],
@@ -130,7 +133,7 @@ export function createBank(args, ctx) {
     authorized: true
   });
   const included = level1.includedVault ?? c.catalog.vaultRules.startingVault;
-  bank.vault = { material: included.material, size: included.size, enchantments: [] };
+  bank.vault = { material: included.material, size: included.size, enchantments: [], credit: null };
 
   const contributors = a.contributors ?? [{ actorId: a.founderActorId, amount: level1.cost }];
   const paid = pay(
@@ -226,6 +229,8 @@ export function validateBank(bank) {
   const opened = bank.clock?.openedAtRest;
   if (opened !== null && !isCount(opened)) errors.push("clock.openedAtRest inválido");
   if (!nonEmpty(bank.vault?.material) || !nonEmpty(bank.vault?.size)) errors.push("vault inválido");
+  const credit = bank.vault?.credit ?? null; // G02: ausente = sem crédito (leitura tolerante)
+  if (credit !== null && (!nonEmpty(credit.size) || !isMoney(credit.value))) errors.push("vault.credit inválido");
   if (!isMoney(bank.funds?.founder)) errors.push("funds.founder inválido");
   if (!Array.isArray(bank.funds?.items)) errors.push("funds.items não é lista");
   if (!isMoney(bank.deposits?.city) || !isMoney(bank.deposits?.debt)) errors.push("deposits inválido");

@@ -1,7 +1,8 @@
 /**
  * Fila de obras e ampliações de nível.
  * Fonte: PDF p.1 ("Níveis e equipe": cada nível exige o anterior; o custo inclui terreno, obras, licenças
- * e a contratação de uma equipe comum; durante uma ampliação o banco continua operando); D-19, D-30.
+ * e a contratação de uma equipe comum; durante uma ampliação o banco continua operando), p.3 ("Cofres": cada
+ * nível inclui um cofre de carvalho); D-19, D-30, D-321.
  *
  * Obra: { id, kind, targetId, readyAtRest, cost, data }.
  *   kind ∈ CONSTRUCTION_KINDS: "level" | "vault" | "enchantment" | "defense" | "module" | "hire".
@@ -20,8 +21,9 @@
  *       (UPGRADE_IN_PROGRESS), máximo 3 (MAX_LEVEL); paga o custo; bank.level só muda ao concluir.
  *   completeLevel(bank, item, ctx) → { bank, events, pending }
  *       aplica o nível; no nível 1 grava clock.openedAtRest (abertura, D-20); contrata a equipe
- *       COMUM que faltar para o novo nível (D-30); emite "level-completed" com `level` — os depósitos
- *       da cidade (F06) reagem a esse evento.
+ *       COMUM que faltar para o novo nível (D-30); aplica o cofre de carvalho incluso no nível
+ *       (applyLevelVault de vault.mjs: amplia o carvalho menor ou dá o crédito — R-COF-29, D-321);
+ *       emite "level-completed" com `level` — os depósitos da cidade (F06) reagem a esse evento.
  *   countStaff(bank, role) → vagas ocupadas na função (entradas fora de STAFF_VACANT_STATUSES,
  *       somando `count`, padrão 1; inclui quem ainda está chegando).
  *
@@ -31,6 +33,7 @@
 import { RuleError, clone } from "./util.mjs";
 import { withDefaults, uniqueId } from "./state.mjs";
 import { pay } from "./funds.mjs";
+import { applyLevelVault } from "./vault.mjs";
 
 export const CONSTRUCTION_KINDS = Object.freeze(["level", "vault", "enchantment", "defense", "module", "hire"]);
 
@@ -153,7 +156,8 @@ export function countStaff(bank, role) {
 }
 
 /**
- * Conclui uma obra de nível: aplica o nível, abre o banco (nível 1) e contrata a equipe comum que falta.
+ * Conclui uma obra de nível: aplica o nível, abre o banco (nível 1), contrata a equipe comum que falta e
+ * aplica o cofre de carvalho incluso no nível (R-COF-29, R-NIV-15).
  * @param {object} bank @param {object} item obra de kind "level" (já fora da fila ou não)
  * @param {{catalog?:object}} [ctx]
  * @returns {{bank:object, events:object[], pending:object[]}}
@@ -205,5 +209,6 @@ export function completeLevel(bank, item, ctx) {
       events.push({ type: "staff-hired", staff: member, text: `${roleName} comum contratado com o nível.` });
     }
   }
-  return { bank: next, events, pending: [] };
+  const vault = applyLevelVault(next, next.level, c);
+  return { bank: vault.bank, events: [...events, ...vault.events], pending: vault.pending };
 }

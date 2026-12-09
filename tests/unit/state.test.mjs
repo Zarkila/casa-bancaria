@@ -84,7 +84,17 @@ describe("state — createBank", () => {
   });
   it("[R-NIV-07] a Casa de Câmbio inclui uma arca de carvalho reforçado", () => {
     const { bank } = createBank(ARGS);
-    expect(bank.vault).toEqual({ material: "carvalho-reforcado", size: "arca", enchantments: [] });
+    expect(bank.vault).toEqual({ material: "carvalho-reforcado", size: "arca", enchantments: [], credit: null });
+  });
+  it("[R-COF-29] o banco nasce sem crédito de cofre incluso; banco antigo sem o campo é lido como sem crédito", () => {
+    expect(blankBank().vault.credit).toBeNull();
+    const { bank } = createBank(ARGS);
+    const old = { ...bank, vault: { material: "carvalho-reforcado", size: "arca", enchantments: [] } };
+    expect(validateBank(old).ok).toBe(true);
+    expect(validateBank({ ...bank, vault: { ...bank.vault, credit: { size: "armario", value: 200 } } }).ok).toBe(true);
+    expect(validateBank({ ...bank, vault: { ...bank.vault, credit: { size: "", value: 200 } } }).errors).toEqual(["vault.credit inválido"]);
+    expect(validateBank({ ...bank, vault: { ...bank.vault, credit: { size: "armario", value: -1 } } }).errors).toEqual(["vault.credit inválido"]);
+    expect(migrateBank({ id: "b", name: "B", founderActorId: "a" }).vault.credit).toBeNull();
   });
   it("[R-NIV-07] sem cofre incluso no catálogo, usa o cofre inicial das regras", () => {
     const base = defaultCatalog();

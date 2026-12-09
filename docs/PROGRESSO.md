@@ -47,3 +47,7 @@ Atualizado: 2026-12-09
 
 ## Comandos
 - `npm run test:unit` (regras) · `npx playwright test` (Foundry de teste) · `npm test` (tudo) · `npm run test:install` (instalação pelo manifest publicado)
+
+## Notas para a interface v1.1 (acumular aqui; aplicar na etapa de interface)
+- G02 cofre: barra/avisos de capacidade usam `vaultContents().limited` (não `total`); ouro e bens do fundador "fora do limite"; lembrete fixo enquanto `vaultCredit(bank)` ≠ null; diálogo de troca de cofre usa `vaultQuote` (custo, tipo, crédito, `fits`), opção "Aceitar o carvalho do nível" (`acceptIncludedVault`); `buyVault` pode devolver `item: null`; eventos "overflow" não existem mais.
+- G06 migração: `vault.credit: null`; bancos v1 nível 2/3 com cofre menor → `applyLevelVault(bank, bank.level)`.

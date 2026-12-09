@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   vaultStats, vaultSecurity, enchantmentSlots, buyVault, completeVault, buyEnchantment, completeEnchantment,
-  grantClientEnchantment, removeClientEnchantment, damageVault, repairVault, vaultRoundStart
+  grantClientEnchantment, removeClientEnchantment, damageVault, repairVault, vaultRoundStart,
+  vaultQuote, vaultCredit, acceptIncludedVault, applyLevelVault
 } from "../../scripts/rules/vault.mjs";
 import { advanceRest } from "../../scripts/rules/clock.mjs";
 import { createBank } from "../../scripts/rules/state.mjs";
@@ -20,7 +21,7 @@ function code(fn) {
 function bankWith({ material = "carvalho-reforcado", size = "arca", enchantments = [], founder = 0, hp } = {}) {
   const b = createBank(ARGS).bank;
   b.construction = [];
-  b.vault = { material, size, enchantments };
+  b.vault = { material, size, enchantments, credit: null };
   if (hp !== undefined) b.vault.hp = hp;
   b.funds.founder = founder;
   return b;
@@ -89,7 +90,7 @@ describe("vault — ficha do cofre", () => {
   it("[R-COF-22] aceita encantamentos no formato antigo (só o id) e cofre sem lista de encantamentos", () => {
     const s = vaultStats(bankWith({ enchantments: ["tempera-ana"] }));
     expect(s.enchantments).toEqual([
-      { id: "tempera-ana", name: "Têmpera Anã", source: "obra", clientId: null, text: "CA +2" }
+      { id: "tempera-ana", name: "Têmpera Anã", source: "obra", clientId: null, text: "CA +2", countsTowardLimit: true }
     ]);
     const b = bankWith();
     delete b.vault.enchantments;
@@ -169,13 +170,39 @@ describe("vault — Segurança do cofre", () => {
 });
 
 describe("vault — troca de cofre", () => {
-  it("[R-COF-02] trocar de cofre paga o preço integral do novo (não a diferença)", () => {
+  it("[R-COF-02] trocar de material paga o preço integral do novo (não a diferença) e perde os encantamentos", () => {
+    const b = bankWith({ material: "pedra", size: "arca", founder: 2000 });
+    const r = buyVault(b, { material: "ferro", size: "armario" });
+    expect(r.bank.funds.founder).toBe(600);
+    expect(r.item).toMatchObject({
+      kind: "vault", targetId: "ferro-armario", cost: 1400,
+      data: { material: "ferro", size: "armario", change: "material-change", credit: 0 }
+    });
+    expect(r.quote).toMatchObject({ kind: "material-change", fullPrice: 1400, price: 1400, credit: 0, cost: 1400, keepsEnchantments: false });
+    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "cofre", amount: -1400, source: "vault" });
+    expect(r.events.map((e) => e.type)).toEqual(["payment", "construction-started"]);
+  });
+
+  it("[R-COF-31] ampliar mantendo o material custa só a diferença de preço entre os tamanhos", () => {
     const b = bankWith({ material: "pedra", size: "arca", founder: 1000 });
     const r = buyVault(b, { material: "pedra", size: "armario" });
-    expect(r.bank.funds.founder).toBe(300);
-    expect(r.item).toMatchObject({ kind: "vault", targetId: "pedra-armario", cost: 700, data: { material: "pedra", size: "armario" } });
-    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "cofre", amount: -700, source: "vault" });
-    expect(r.events.map((e) => e.type)).toEqual(["payment", "construction-started"]);
+    expect(r.bank.funds.founder).toBe(600); // 700 − 300
+    expect(r.item).toMatchObject({ cost: 400, data: { change: "upgrade" } });
+    expect(r.quote).toMatchObject({ kind: "upgrade", fullPrice: 700, price: 400, cost: 400, keepsEnchantments: true });
+    expect(vaultQuote(b, { material: "pedra", size: "camara" }).cost).toBe(1200); // 1.500 − 300
+  });
+
+  it("[R-COF-31] [R-ENC-04] ao ampliar mantendo o material os encantamentos continuam e os PV voltam cheios", () => {
+    const b = bankWith({ material: "ferro", size: "arca", founder: 5000, hp: 3, enchantments: [ench("tempera-ana")] });
+    const bought = buyVault(b, { material: "ferro", size: "armario" });
+    expect(bought.events.map((e) => e.type)).not.toContain("vault-enchantments-warning");
+    expect(bought.quote.enchantmentsKept).toEqual(["tempera-ana"]);
+    expect(bought.quote.text).toBe("Armário de ferro: 800 po (diferença de 800 po entre os tamanhos) — os encantamentos continuam.");
+    const done = completeVault(bought.bank, bought.item);
+    expect(done.bank.vault).toMatchObject({ material: "ferro", size: "armario", enchantments: [ench("tempera-ana")] });
+    expect(done.bank.vault.hp).toBeUndefined();
+    expect(done.events.map((e) => e.type)).toEqual(["vault-completed"]);
+    expect(vaultStats(done.bank).ac).toBe(21);
   });
 
   it("[R-COF-02] saldo insuficiente impede a compra; pagamento por fora e sem pagamento também são aceitos", () => {
@@ -193,6 +220,7 @@ describe("vault — troca de cofre", () => {
     for (const [material, n] of [["carvalho-reforcado", 1], ["pedra", 2], ["ferro", 3], ["mithral", 4], ["adamantina", 5]]) {
       const r = buyVault(b, { material, size: "camara" });
       expect(r.item.readyAtRest).toBe(b.clock.rest + n);
+      expect(r.quote.rests).toBe(n);
     }
     let x = buyVault(b, { material: "ferro", size: "armario" }).bank;
     x = rests(x, 2).bank;
@@ -209,65 +237,113 @@ describe("vault — troca de cofre", () => {
     expect(code(() => buyVault(b, { material: "ferro", size: "caixa" }))).toBe("UNKNOWN_VAULT_SIZE");
     expect(code(() => buyVault(b))).toBe("UNKNOWN_VAULT_MATERIAL");
     expect(code(() => buyVault(b, { material: "carvalho-reforcado", size: "arca" }))).toBe("SAME_VAULT");
+    expect(code(() => vaultQuote(b, { material: "carvalho-reforcado", size: "arca" }))).toBe("SAME_VAULT");
     const started = buyVault(b, { material: "pedra", size: "arca" }).bank;
     expect(code(() => buyVault(started, { material: "ferro", size: "arca" }))).toBe("VAULT_CHANGE_IN_PROGRESS");
   });
 
-  it("[R-COF-15] [R-COF-27] não troca para um cofre menor que gemas, objetos e depósitos (D-141); ouro do fundador não bloqueia", () => {
-    // arca de 3.000 (v1.1): 1.500 de depósitos + 1.700 de gema/cliente não cabem
-    const b = bankWith({ material: "pedra", size: "armario", founder: 3000 });
+  it("[R-COF-15] [R-COF-27] não troca para um cofre menor que os depósitos da cidade + clientes; ouro, gemas e objetos não bloqueiam", () => {
+    const b = bankWith({ material: "pedra", size: "armario", founder: 30000 });
     b.deposits.city = 1500;
-    b.funds.items = [{ id: "g", name: "Gema", value: 1700 }];
-    expect(code(() => buyVault(b, { material: "ferro", size: "arca" }))).toBe("VAULT_TOO_SMALL");
-    b.funds.items = [];
     b.clients = [{ id: "c", clientId: "x", amount: 1700 }];
     expect(code(() => buyVault(b, { material: "ferro", size: "arca" }))).toBe("VAULT_TOO_SMALL");
+    expect(vaultQuote(b, { material: "ferro", size: "arca" })).toMatchObject({ fits: false, capacity: 3000, limited: 3200 });
     b.clients = [];
+    b.funds.items = [{ id: "g", name: "Gema", value: 9000 }];
     const r = buyVault(b, { material: "ferro", size: "arca" });
-    expect(r.bank.funds.founder).toBe(2400);
+    expect(r.bank.funds.founder).toBe(29400);
+    const done = completeVault(r.bank, r.item);
+    expect(done.bank.funds).toEqual({ founder: 29400, items: [{ id: "g", name: "Gema", value: 9000 }] });
+    expect(done.events.map((e) => e.type)).toEqual(["vault-completed"]);
   });
 
-  it("[R-COF-26] [R-COF-27] ao concluir um cofre menor, o ouro do fundador excedente vai para a ficha", () => {
+  it("[R-COF-27] reduzir mantendo o material: preço integral (sem diferença) e o ouro do fundador fica no cofre", () => {
     const b = bankWith({ material: "pedra", size: "armario", founder: 3000 });
-    b.deposits.city = 2500; // arca de 3.000 (v1.1): sobram 500 para o fundador
-    let x = buyVault(b, { material: "ferro", size: "arca" }).bank; // fundador fica com 2400
-    const done = rests(x, 3);
-    expect(done.bank.funds.founder).toBe(500);
-    expect(done.events.find((e) => e.type === "overflow")).toMatchObject({ amount: 1900 });
+    b.deposits.city = 2500;
+    const bought = buyVault(b, { material: "pedra", size: "arca" });
+    expect(bought.quote).toMatchObject({ kind: "downgrade", price: 300, cost: 300, keepsEnchantments: true });
+    const done = rests(bought.bank, 2);
+    expect(done.bank.funds.founder).toBe(2700);
+    expect(done.bank.vault).toMatchObject({ material: "pedra", size: "arca" });
+    expect(done.events.map((e) => e.type)).not.toContain("overflow");
   });
 
-  it("[R-COF-26] se depósitos cresceram durante a obra e não cabem, aviso + pendência ao mestre", () => {
+  it("[R-COF-27] [R-ENC-02] reduzir mantendo o material conserva os encantamentos mais antigos até o limite do novo tamanho (D-323)", () => {
+    const b = bankWith({ material: "pedra", size: "camara", founder: 5000, enchantments: [ench("tempera-ana"), ench("olho-vigilante"), ench("selo-das-cinzas")] });
+    const bought = buyVault(b, { material: "pedra", size: "arca" });
+    expect(bought.quote).toMatchObject({ enchantmentsKept: ["tempera-ana"], enchantmentsLost: ["olho-vigilante", "selo-das-cinzas"] });
+    expect(bought.quote.text).toBe("Arca de pedra: 300 po (preço 300 po) — perde 2 encantamento(s) que não cabem no novo tamanho.");
+    expect(bought.events.at(-1)).toMatchObject({
+      type: "vault-enchantments-warning", text: "O cofre menor aceita menos encantamentos: 2 se perderão ao concluir."
+    });
+    const done = completeVault(bought.bank, bought.item);
+    expect(done.bank.vault.enchantments).toEqual([ench("tempera-ana")]);
+    expect(done.events[1]).toMatchObject({
+      type: "vault-enchantments-lost", text: "Encantamentos que não cabem no cofre menor se perdem: Olho Vigilante, Selo das Cinzas."
+    });
+  });
+
+  it("[R-COF-27] se depósitos cresceram durante a obra e não cabem, aviso + pendência ao mestre", () => {
     const b = bankWith({ material: "pedra", size: "armario", founder: 600 });
     let x = buyVault(b, { material: "ferro", size: "arca" }).bank;
     x.deposits.city = 3500; // 500 além da arca de 3.000 (v1.1)
     const item = x.construction[0];
     const r = completeVault(x, item);
     expect(r.bank.funds.founder).toBe(0);
+    expect(r.bank.deposits.city).toBe(3500);
     expect(r.events.find((e) => e.type === "vault-overfull")).toMatchObject({ shortfall: 500 });
     expect(r.pending[0]).toMatchObject({ kind: "vault-overfull", context: { shortfall: 500 } });
   });
 
-  it("[R-ENC-04] todos os encantamentos se perdem ao trocar de cofre; PV voltam cheios; aviso na compra", () => {
+  it("[R-ENC-04] trocar o MATERIAL perde todos os encantamentos; PV voltam cheios; aviso na compra", () => {
     const b = bankWith({ material: "pedra", size: "armario", founder: 5000, hp: 3, enchantments: [ench("tempera-ana"), "olho-vigilante"] });
     const bought = buyVault(b, { material: "ferro", size: "armario" });
-    expect(bought.events.at(-1)).toMatchObject({ type: "vault-enchantments-warning" });
+    expect(bought.events.at(-1)).toMatchObject({
+      type: "vault-enchantments-warning", text: "Ao trocar o material do cofre, todos os encantamentos se perdem (2 instalado(s) ou em obra)."
+    });
+    expect(bought.quote.text).toBe("Armário de ferro: 1400 po (preço 1400 po) — troca de material: todos os encantamentos se perdem.");
     const r = completeVault(bought.bank, bought.item);
     expect(r.bank.vault.enchantments).toEqual([]);
     expect(r.bank.vault.hp).toBeUndefined();
     expect(vaultStats(r.bank).hp).toBe(60);
-    expect(r.events[1]).toMatchObject({ type: "vault-enchantments-lost", text: "Encantamentos perdidos com a troca de cofre: Têmpera Anã, Olho Vigilante." });
+    expect(r.events[1]).toMatchObject({ type: "vault-enchantments-lost", text: "Encantamentos perdidos com a troca de material: Têmpera Anã, Olho Vigilante." });
     expect(r.pending).toEqual([]);
   });
 
-  it("[R-ENC-04] [R-ENC-21] encantamento em obra é cancelado sem reembolso quando o cofre novo fica pronto (D-142)", () => {
-    let b = bankWith({ material: "pedra", size: "armario", founder: 5000 });
+  it("[R-ENC-04] [R-ENC-21] trocar o material cancela sem reembolso o encantamento em obra (D-142)", () => {
+    let b = bankWith({ material: "pedra", size: "armario", founder: 6000 });
     b = buyEnchantment(b, "olho-vigilante").bank;
-    const bought = buyVault(b, { material: "pedra", size: "camara" });
+    const bought = buyVault(b, { material: "ferro", size: "camara" });
+    expect(bought.quote.enchantmentsCancelled).toBe(1);
     expect(bought.events.at(-1).type).toBe("vault-enchantments-warning");
+    expect(code(() => buyEnchantment(bought.bank, "tempera-ana"))).toBe("VAULT_CHANGE_IN_PROGRESS");
     const r = completeVault(bought.bank, bought.item);
     expect(r.bank.construction).toEqual([]);
-    expect(r.events.find((e) => e.type === "construction-cancelled").text).toMatch(/sem reembolso/);
-    expect(r.bank.funds.founder).toBe(5000 - 2000 - 1500);
+    expect(r.events.find((e) => e.type === "construction-cancelled").text).toMatch(/sem reembolso.*material/);
+    expect(r.bank.funds.founder).toBe(6000 - 2000 - 3000);
+  });
+
+  it("[R-ENC-21] [R-COF-31] ampliar mantendo o material não cancela o encantamento em obra e permite encomendar outro (D-324)", () => {
+    let b = bankWith({ material: "pedra", size: "armario", founder: 5000 });
+    b = buyEnchantment(b, "olho-vigilante").bank; // 4 descansos
+    const bought = buyVault(b, { material: "pedra", size: "camara" }); // 2 descansos, 800 po
+    expect(bought.quote).toMatchObject({ enchantmentsCancelled: 0, cost: 800 });
+    const more = buyEnchantment(bought.bank, "tempera-ana"); // vagas pelo tamanho atual (armário: 2)
+    expect(code(() => buyEnchantment(more.bank, "selo-das-cinzas"))).toBe("ENCHANTMENT_LIMIT");
+    const done = rests(more.bank, 4);
+    expect(done.bank.vault).toMatchObject({ material: "pedra", size: "camara" });
+    expect(done.bank.vault.enchantments.map((e) => e.id)).toEqual(["tempera-ana", "olho-vigilante"]);
+    expect(done.events.map((e) => e.type)).not.toContain("construction-cancelled");
+  });
+
+  it("[R-ENC-21] durante uma redução não se encomenda encantamento; o que estava em obra só entra se houver vaga", () => {
+    let b = bankWith({ material: "pedra", size: "armario", founder: 5000, enchantments: [ench("tempera-ana")] });
+    b = buyEnchantment(b, "olho-vigilante").bank;
+    const bought = buyVault(b, { material: "pedra", size: "arca" });
+    expect(code(() => buyEnchantment(bought.bank, "selo-das-cinzas"))).toBe("VAULT_CHANGE_IN_PROGRESS");
+    const done = rests(bought.bank, 4);
+    expect(done.bank.vault.enchantments).toEqual([ench("tempera-ana")]);
+    expect(done.events.find((e) => e.type === "enchantment-lost").text).toBe("Olho Vigilante se perdeu: o cofre não tem mais vaga de encantamento.");
   });
 
   it("[R-ENC-04] [R-ENC-21] encantamento e cofre novo prontos no mesmo descanso: o encantamento se perde (fila em ordem)", () => {
@@ -279,7 +355,7 @@ describe("vault — troca de cofre", () => {
     expect(done.events.map((e) => e.type)).toEqual(["enchantment-completed", "vault-completed", "vault-enchantments-lost"]);
   });
 
-  it("[R-ENC-04] o encantamento grátis do arquimago também se perde; pendência para escolher outro (D-145)", () => {
+  it("[R-ENC-04] o encantamento grátis do arquimago se perde na troca de material; pendência para escolher outro (D-145)", () => {
     const b = bankWith({ material: "pedra", size: "camara", founder: 5000, enchantments: [ench("tempera-ana", "arquimago", "cli-1")] });
     b.clients = [ARQ];
     const bought = buyVault(b, { material: "ferro", size: "camara" });
@@ -291,11 +367,152 @@ describe("vault — troca de cofre", () => {
     expect(vaultStats(again.bank).enchantments[0]).toMatchObject({ id: "olho-vigilante", source: "arquimago" });
   });
 
+  it("[R-ENC-20] o encantamento do arquimago fica fora do limite: continua ao reduzir o cofre mantendo o material", () => {
+    const b = bankWith({ material: "pedra", size: "armario", founder: 5000, enchantments: [ench("tempera-ana"), ench("olho-vigilante"), ench("selo-das-cinzas", "arquimago", "cli-1")] });
+    b.clients = [ARQ];
+    const bought = buyVault(b, { material: "pedra", size: "arca" });
+    expect(bought.quote).toMatchObject({ enchantmentsKept: ["tempera-ana", "selo-das-cinzas"], enchantmentsLost: ["olho-vigilante"] });
+    const r = completeVault(bought.bank, bought.item);
+    expect(r.bank.vault.enchantments.map((e) => e.id)).toEqual(["tempera-ana", "selo-das-cinzas"]);
+    expect(r.pending).toEqual([]);
+  });
+
   it("[R-COF-24] completeVault valida a obra", () => {
     const b = bankWith();
     expect(code(() => completeVault(b, { kind: "enchantment" }))).toBe("INVALID_CONSTRUCTION");
     expect(code(() => completeVault(b, null))).toBe("INVALID_CONSTRUCTION");
     expect(code(() => completeVault(b, { kind: "vault", id: "v" }))).toBe("UNKNOWN_VAULT_MATERIAL");
+  });
+});
+
+describe("vault — cofre de carvalho incluso por nível e crédito (D-300)", () => {
+  const credit = (size, value) => ({ size, value });
+  function withCredit(opts, c = credit("armario", 200)) {
+    const b = bankWith(opts);
+    b.vault.credit = c;
+    return b;
+  }
+
+  it("[R-COF-29] cofre de carvalho menor que o do nível vira o carvalho do novo tamanho, com os encantamentos", () => {
+    const b = bankWith({ enchantments: [ench("tempera-ana")], hp: 4 });
+    const r = applyLevelVault(b, 2);
+    expect(r.bank.vault).toEqual({ material: "carvalho-reforcado", size: "armario", enchantments: [ench("tempera-ana")], credit: null });
+    expect(r.events[0]).toMatchObject({
+      type: "vault-included-upgraded",
+      text: "O nível inclui um armário de carvalho reforçado: o cofre de carvalho foi ampliado, com os encantamentos."
+    });
+    expect(r.pending).toEqual([]);
+    expect(applyLevelVault(r.bank, 3).bank.vault).toMatchObject({ size: "camara", enchantments: [ench("tempera-ana")] });
+  });
+
+  it("[R-COF-29] quem já tem cofre do mesmo tamanho ou maior não recebe outro e não perde o que tem", () => {
+    for (const [material, size, level] of [["ferro", "armario", 2], ["pedra", "camara", 2], ["carvalho-reforcado", "arca", 1], ["mithral", "camara", 3]]) {
+      const b = bankWith({ material, size, enchantments: [ench("tempera-ana")] });
+      const r = applyLevelVault(b, level);
+      expect(r.bank).toEqual(b);
+      expect(r.events).toEqual([]);
+    }
+    expect(applyLevelVault(bankWith(), 0).events).toEqual([]); // nível sem cofre incluso
+  });
+
+  it("[R-COF-30] cofre de outro material menor que o do nível: mantém o cofre e ganha crédito do carvalho do tamanho", () => {
+    const b = bankWith({ material: "ferro", size: "arca", enchantments: [ench("tempera-ana")] });
+    const r = applyLevelVault(b, 2);
+    expect(r.bank.vault).toMatchObject({ material: "ferro", size: "arca", enchantments: [ench("tempera-ana")], credit: { size: "armario", value: 200 } });
+    expect(r.events[0]).toMatchObject({ type: "vault-credit-granted", size: "armario", value: 200, upgradeCost: 600 });
+    expect(r.events[0].text).toBe(
+      "O nível inclui um armário de carvalho reforçado, mas o cofre atual (Arca de ferro) é de outro material: o banco o mantém e " +
+      "ganha um crédito de 200 po. Opções (Trocar cofre): aceitar o armário de carvalho reforçado sem custo (troca de material: " +
+      "os encantamentos se perdem); ampliar mantendo o material — Armário de ferro por 600 po, com os encantamentos; ou comprar " +
+      "um cofre de outro material do tamanho Armário (ou maior) pelo preço menos 200 po."
+    );
+    const lvl3 = applyLevelVault(r.bank, 3);
+    expect(lvl3.bank.vault.credit).toEqual({ size: "camara", value: 600 }); // não acumula: o novo substitui
+  });
+
+  it("[R-COF-32] D-300: o crédito vale para ampliar mantendo o material (arca de ferro → armário = 1.400 − 600 − 200)", () => {
+    const b = withCredit({ material: "ferro", size: "arca", founder: 1000, enchantments: [ench("tempera-ana")] });
+    const q = vaultQuote(b, { material: "ferro", size: "armario" });
+    expect(q).toMatchObject({ kind: "upgrade", fullPrice: 1400, price: 800, credit: 200, cost: 600, enchantmentsKept: ["tempera-ana"] });
+    expect(q.text).toBe("Armário de ferro: 600 po (diferença de 800 po entre os tamanhos, menos o crédito de 200 po) — os encantamentos continuam.");
+    const r = buyVault(b, { material: "ferro", size: "armario" });
+    expect(r.bank.funds.founder).toBe(400);
+    expect(r.bank.vault.credit).toBeNull();
+    expect(r.events.map((e) => e.type)).toEqual(["payment", "construction-started", "vault-credit-used"]);
+    expect(r.events.at(-1).text).toBe("Crédito do cofre de carvalho incluso usado: 200 po abatidos do armário de ferro.");
+    expect(completeVault(r.bank, r.item).bank.vault.enchantments).toEqual([ench("tempera-ana")]);
+  });
+
+  it("[R-COF-30] [R-COF-02] trocar de material no tamanho do nível (ou maior): preço integral menos o crédito", () => {
+    const b = withCredit({ material: "ferro", size: "arca", founder: 5000 });
+    expect(vaultQuote(b, { material: "mithral", size: "armario" })).toMatchObject({ kind: "material-change", price: 3500, credit: 200, cost: 3300 });
+    expect(vaultQuote(b, { material: "mithral", size: "camara" })).toMatchObject({ credit: 200, cost: 6800 });
+    expect(vaultQuote(b, { material: "carvalho-reforcado", size: "camara" })).toMatchObject({ kind: "material-change", cost: 400 });
+    const small = vaultQuote(b, { material: "mithral", size: "arca" }); // menor que o crédito: não vale
+    expect(small).toMatchObject({ credit: 0, cost: 1500 });
+    const kept = buyVault(b, { material: "mithral", size: "arca" });
+    expect(kept.bank.vault.credit).toEqual({ size: "armario", value: 200 });
+    const big = withCredit({ material: "pedra", size: "arca", founder: 0 }, credit("camara", 600));
+    expect(vaultQuote(big, { material: "pedra", size: "armario" })).toMatchObject({ credit: 0, cost: 400 });
+    expect(vaultQuote(withCredit({ size: "arca" }, credit("armario", 5000)), { material: "pedra", size: "armario" }).cost).toBe(0);
+  });
+
+  it("[R-COF-32] aceitar o carvalho do nível: sem custo, na hora, usando o crédito; troca de material perde os encantamentos", () => {
+    const b = withCredit({ material: "ferro", size: "arca", founder: 0, enchantments: [ench("tempera-ana")] });
+    const q = vaultQuote(b, { material: "carvalho-reforcado", size: "armario" });
+    expect(q).toMatchObject({ kind: "accept-included", price: 200, credit: 200, cost: 0, rests: 0, enchantmentsLost: ["tempera-ana"] });
+    const r = buyVault(b, { material: "carvalho-reforcado", size: "armario" });
+    expect(r.item).toBeNull();
+    expect(r.bank.vault).toEqual({ material: "carvalho-reforcado", size: "armario", enchantments: [], credit: null });
+    expect(r.bank.construction).toEqual([]);
+    expect(r.bank.ledger).toEqual(b.ledger);
+    expect(r.events.map((e) => e.type)).toEqual(["vault-included-accepted", "vault-enchantments-lost"]);
+    expect(r.events[0].text).toBe("O fundador aceita o cofre incluso no nível: Armário de carvalho reforçado (crédito de 200 po usado, sem custo).");
+    expect(acceptIncludedVault(b).bank.vault).toEqual(r.bank.vault);
+  });
+
+  it("[R-COF-32] aceitar o carvalho: erros (sem crédito, troca em andamento, depósitos não cabem) e arquimago pede outro", () => {
+    expect(code(() => acceptIncludedVault(bankWith()))).toBe("NO_VAULT_CREDIT");
+    const busy = withCredit({ material: "ferro", size: "arca", founder: 5000 });
+    const started = buyVault(busy, { material: "mithral", size: "arca" }).bank;
+    expect(code(() => acceptIncludedVault(started))).toBe("VAULT_CHANGE_IN_PROGRESS");
+    const full = withCredit({ material: "ferro", size: "camara" });
+    full.deposits.city = 25000;
+    expect(code(() => acceptIncludedVault(full))).toBe("VAULT_TOO_SMALL");
+    const arq = withCredit({ material: "ferro", size: "arca", enchantments: [ench("tempera-ana", "arquimago", "cli-1")] });
+    arq.clients = [ARQ];
+    const r = acceptIncludedVault(arq);
+    expect(r.pending[0]).toMatchObject({ kind: "choose-free-enchantment", context: { clientId: "cli-1" } });
+    expect(r.quote.kind).toBe("accept-included");
+  });
+
+  it("[R-COF-32] carvalho menor com crédito guardado: aceitar o carvalho do nível amplia e mantém os encantamentos", () => {
+    const b = withCredit({ material: "carvalho-reforcado", size: "arca", enchantments: [ench("tempera-ana")] });
+    const r = acceptIncludedVault(b);
+    expect(r.quote).toMatchObject({ kind: "accept-included", price: 200, cost: 0, keepsEnchantments: true });
+    expect(r.bank.vault).toEqual({ material: "carvalho-reforcado", size: "armario", enchantments: [ench("tempera-ana")], credit: null });
+  });
+
+  it("[R-COF-30] D-321: arca de pedra → armário de mithral = 3.500 − 200; cancelar a obra não devolve o crédito", async () => {
+    const { cancelConstruction } = await import("../../scripts/rules/construction.mjs");
+    const b = withCredit({ material: "pedra", size: "arca", founder: 3300 });
+    expect(vaultQuote(b, { material: "mithral", size: "armario" })).toMatchObject({ kind: "material-change", price: 3500, credit: 200, cost: 3300 });
+    const r = buyVault(b, { material: "mithral", size: "armario" });
+    expect(r.bank.funds.founder).toBe(0);
+    const cancelled = cancelConstruction(r.bank, r.item.id).bank;
+    expect(cancelled.vault).toMatchObject({ material: "pedra", size: "arca", credit: null });
+    expect(cancelled.funds.founder).toBe(0);
+  });
+
+  it("[R-COF-30] vaultCredit descreve o crédito guardado (leitura tolerante: sem campo = sem crédito)", () => {
+    expect(vaultCredit(bankWith())).toBeNull();
+    const b = bankWith();
+    delete b.vault.credit;
+    expect(vaultCredit(b)).toBeNull();
+    expect(vaultCredit(withCredit({ material: "ferro" }))).toEqual({
+      size: "armario", sizeName: "Armário", value: 200,
+      text: "Crédito do armário de carvalho reforçado incluso no nível: 200 po, abatidos de um cofre do tamanho Armário ou maior."
+    });
   });
 });
 
@@ -334,14 +551,14 @@ describe("vault — encantamentos", () => {
     const arca = bankWith({ founder: 10000 });
     const one = buyEnchantment(arca, "tempera-ana").bank;
     expect(code(() => buyEnchantment(one, "selo-das-cinzas"))).toBe("ENCHANTMENT_LIMIT");
-    expect(enchantmentSlots(one)).toEqual({ max: 1, installed: 0, inProgress: 1, used: 1, free: 0 });
+    expect(enchantmentSlots(one)).toEqual({ max: 1, installed: 0, inProgress: 1, used: 1, free: 0, outsideLimit: 0 });
     const armario = bankWith({ size: "armario", founder: 10000, enchantments: [ench("tempera-ana")] });
     const two = buyEnchantment(armario, "selo-das-cinzas").bank;
     expect(code(() => buyEnchantment(two, "olho-vigilante"))).toBe("ENCHANTMENT_LIMIT");
     const camara = bankWith({ size: "camara", founder: 10000, enchantments: [ench("tempera-ana"), ench("selo-das-cinzas")] });
     const three = buyEnchantment(camara, "olho-vigilante").bank;
     expect(code(() => buyEnchantment(three, "peso-da-montanha"))).toBe("ENCHANTMENT_LIMIT");
-    expect(enchantmentSlots(camara)).toEqual({ max: 3, installed: 2, inProgress: 0, used: 2, free: 1 });
+    expect(enchantmentSlots(camara)).toEqual({ max: 3, installed: 2, inProgress: 0, used: 2, free: 1, outsideLimit: 0 });
   });
 
   it("[R-ENC-03] cada encantamento só pode ser aplicado uma vez (instalado ou em obra)", () => {
@@ -390,14 +607,39 @@ describe("vault — encantamento grátis do arquimago (D-51)", () => {
     expect(vaultStats(r.bank).regen).toBe(10);
   });
 
-  it("[R-ENC-02] [R-ENC-20] o encantamento grátis ocupa vaga do tamanho (D-140) e não pode repetir outro", () => {
+  it("[R-ENC-02] [R-ENC-20] o encantamento grátis NÃO conta no limite do cofre (D-325) e não pode repetir outro", () => {
     const full = arqBank({ enchantments: [ench("tempera-ana"), ench("selo-das-cinzas"), ench("olho-vigilante")] });
-    expect(code(() => grantClientEnchantment(full, "peso-da-montanha", { clientId: "cli-1" }))).toBe("ENCHANTMENT_LIMIT");
+    const granted = grantClientEnchantment(full, "peso-da-montanha", { clientId: "cli-1" }).bank;
+    expect(enchantmentSlots(granted)).toEqual({ max: 3, installed: 3, inProgress: 0, used: 3, free: 0, outsideLimit: 1 });
+    expect(vaultStats(granted).enchantments.map((e) => e.countsTowardLimit)).toEqual([true, true, true, false]);
+    expect(vaultSecurity(granted)).toBe(2); // Olho Vigilante + Peso da Montanha
+    const arca = bankWith({ founder: 5000, enchantments: [ench("tempera-ana")] });
+    arca.clients = [ARQ];
+    const arcaGranted = grantClientEnchantment(arca, "olho-vigilante", { clientId: "cli-1" }).bank;
+    expect(enchantmentSlots(arcaGranted).free).toBe(0);
+    const empty = bankWith({ founder: 5000 });
+    empty.clients = [ARQ];
+    const g = grantClientEnchantment(empty, "olho-vigilante", { clientId: "cli-1" }).bank;
+    expect(enchantmentSlots(g).free).toBe(1);
+    expect(buyEnchantment(g, "tempera-ana").item.targetId).toBe("tempera-ana");
     const b = arqBank({ enchantments: [ench("tempera-ana")] });
     expect(code(() => grantClientEnchantment(b, "tempera-ana", { clientId: "cli-1" }))).toBe("ENCHANTMENT_ALREADY_APPLIED");
-    const granted = grantClientEnchantment(b, "selo-das-cinzas", { clientId: "cli-1" }).bank;
-    expect(enchantmentSlots(granted).used).toBe(2);
-    expect(code(() => buyEnchantment({ ...granted, funds: { ...granted.funds, founder: 5000 } }, "selo-das-cinzas"))).toBe("ENCHANTMENT_ALREADY_APPLIED");
+    const sel = grantClientEnchantment(b, "selo-das-cinzas", { clientId: "cli-1" }).bank;
+    expect(code(() => buyEnchantment({ ...sel, funds: { ...sel.funds, founder: 5000 } }, "selo-das-cinzas"))).toBe("ENCHANTMENT_ALREADY_APPLIED");
+  });
+
+  it("[R-ENC-20] cliente personalizado com freeEnchantmentOutsideLimit: false ocupa vaga; cliente que saiu não conta", () => {
+    const base = defaultCatalog();
+    const catalog = { ...base, clients: { ...base.clients, mago: { ...base.clients["cofre-de-um-arquimago"], id: "mago", effects: { freeEnchantment: true, freeEnchantmentOutsideLimit: false } } } };
+    const b = bankWith({ enchantments: [ench("tempera-ana")] });
+    b.clients = [{ id: "m1", clientId: "mago", amount: 0 }];
+    expect(code(() => grantClientEnchantment(b, "olho-vigilante", { clientId: "m1" }, { catalog }))).toBe("ENCHANTMENT_LIMIT");
+    const room = bankWith();
+    room.clients = [{ id: "m1", clientId: "mago", amount: 0 }];
+    const g = grantClientEnchantment(room, "olho-vigilante", { clientId: "m1" }, { catalog }).bank;
+    expect(enchantmentSlots(g, { catalog })).toMatchObject({ installed: 1, free: 0, outsideLimit: 0 });
+    const gone = bankWith({ enchantments: [ench("olho-vigilante", "arquimago", "saiu")] });
+    expect(enchantmentSlots(gone).outsideLimit).toBe(1);
   });
 
   it("[R-ENC-03] um encantamento grátis por cliente; só clientes elegíveis", () => {
@@ -530,5 +772,18 @@ describe("vault — correções da revisão F04", () => {
     expect(r.events[0].type).toBe("enchantment-lost");
     expect(r.bank.vault.enchantments).toEqual([]);
     expect(r.bank.construction.some(x => x.id === ench.item.id)).toBe(false);
+  });
+});
+
+describe("crédito do carvalho incluso e obras de cofre em andamento (D-327)", () => {
+  it("[R-COF-30] um cofre pronto do tamanho do crédito (ou maior) apaga o crédito que sobrou", () => {
+    const b = bankWith({ material: "ferro", size: "arca" });
+    const withCreditBank = applyLevelVault(b, 2).bank;
+    const item = { id: "obra-1", kind: "vault", data: { material: "pedra", size: "armario" } };
+    const r = completeVault(withCreditBank, item);
+    expect(r.bank.vault.credit).toBeNull();
+    expect(r.events.at(-1).type).toBe("vault-credit-expired");
+    const small = completeVault(withCreditBank, { id: "obra-2", kind: "vault", data: { material: "pedra", size: "arca" } });
+    expect(small.bank.vault.credit).toEqual({ size: "armario", value: 200 });
   });
 });

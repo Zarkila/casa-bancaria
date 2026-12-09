@@ -188,6 +188,40 @@ describe("construction — abertura e ampliações", () => {
   });
 });
 
+describe("construction — cofre de carvalho incluso por nível (G02)", () => {
+  function levelUp(bank) {
+    const up = startLevelUpgrade(bank, undefined, { source: "external" });
+    return completeLevel(up.bank, up.item);
+  }
+  function opened(vault) {
+    const b = rests(createBank(ARGS).bank, 5).bank;
+    return { ...b, vault: { ...b.vault, ...vault } };
+  }
+
+  it("[R-NIV-15] [R-COF-29] a Casa Bancária inclui um armário de carvalho e o Grande Banco uma câmara de carvalho", () => {
+    const lvl1 = opened({ enchantments: [{ id: "tempera-ana", source: "obra", clientId: null }] });
+    expect(lvl1.vault).toMatchObject({ material: "carvalho-reforcado", size: "arca" });
+    const lvl2 = levelUp(lvl1);
+    expect(lvl2.bank.level).toBe(2);
+    expect(lvl2.bank.vault).toMatchObject({ material: "carvalho-reforcado", size: "armario", credit: null });
+    expect(lvl2.bank.vault.enchantments.map((e) => e.id)).toEqual(["tempera-ana"]);
+    expect(lvl2.events.map((e) => e.type)).toContain("vault-included-upgraded");
+    expect(lvl2.events[0].type).toBe("level-completed");
+    const lvl3 = levelUp(lvl2.bank);
+    expect(lvl3.bank.vault).toMatchObject({ material: "carvalho-reforcado", size: "camara" });
+  });
+
+  it("[R-COF-29] [R-COF-30] cofre de outro material menor: mantém o cofre e ganha o crédito; maior ou igual: nada muda", () => {
+    const iron = levelUp(opened({ material: "ferro" }));
+    expect(iron.bank.vault).toMatchObject({ material: "ferro", size: "arca", credit: { size: "armario", value: 200 } });
+    expect(iron.events.find((e) => e.type === "vault-credit-granted")).toMatchObject({ value: 200, upgradeCost: 600 });
+    expect(iron.pending).toEqual([]);
+    const big = levelUp(opened({ material: "pedra", size: "armario" }));
+    expect(big.bank.vault).toMatchObject({ material: "pedra", size: "armario", credit: null });
+    expect(big.events.map((e) => e.type).filter((t) => t.startsWith("vault"))).toEqual([]);
+  });
+});
+
 describe("construction — correções da revisão F02", () => {
   it("[R-REQ-03] a montagem da fundação (nível 1) não pode ser cancelada (D-126)", () => {
     const { bank } = createBank(ARGS);
