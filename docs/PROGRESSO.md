@@ -32,6 +32,10 @@ Atualizado: 2026-12-09
   (GitHub Action `release.yml` cria o release a cada tag vX.Y.Z). O usuário escolheu publicar também o PDF.
 - F18 instalação pelo manifest publicado testada no Foundry de teste (`npm run test:install`); manual em docs/MANUAL.md = README.md.
 
+## Próximo passo
+- v1.0.0 instalada pelo usuário no Foundry dele e funcionando (2026-12-09).
+- v1.1: o usuário vai listar as mudanças. Para cada uma: TDD + revisor, commit; no fim, versão 1.1.0 em module.json, tag v1.1.0, `npm test` e `npm run test:install`.
+
 ## Como lançar uma versão nova
 1. Atualizar `version` e o `download` (vX.Y.Z) em module.json; `npm test`.
 2. Commit, `git tag vX.Y.Z`, `git push origin main vX.Y.Z` → a Action publica o release.
