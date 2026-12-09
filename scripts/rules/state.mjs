@@ -7,6 +7,8 @@
  *   withDefaults(ctx) → ctx ................... devolve { ...ctx, catalog } com defaultCatalog() se faltar
  *   uniqueId(existingIds, prefix) → string .... id determinístico ("prefix", "prefix-2", ...) sem colisão
  *   blankBank() → Bank ........................ banco vazio com TODOS os campos canônicos (sem validação)
+ *       `restRun` = cursor do descanso longo em andamento (engine.mjs, D-260); null = nenhum. Bancos
+ *       salvos antes dele não têm o campo: leia com `bank.restRun ?? null`.
  *   createBank(args, ctx) → {bank, events, pending}
  *       args = { id, name, founderActorId, founderName, settlement, authorized,
  *                contributors?: [{actorId, amount}], available?: number }
@@ -82,7 +84,8 @@ export function blankBank() {
     overdraft: 0,
     offers: [],
     dishonest: ["mercadoria-sem-procedencia"],
-    ledger: []
+    ledger: [],
+    restRun: null
   };
 }
 

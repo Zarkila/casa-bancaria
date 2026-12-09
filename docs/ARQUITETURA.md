@@ -75,7 +75,8 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
   overdraft: 0,                              // saque do Grande Banco a quitar
   offers: [],                                // negócios marcados "em oferta" (D-44)
   dishonest: ["mercadoria-sem-procedencia"], // D-28
-  ledger: []                                 // {rest, type, amount, text}
+  ledger: [],                                // {rest, type, amount, text}
+  restRun: null                              // cursor do descanso em andamento (engine.mjs, D-260); ler com ?? null
 }
 ```
 

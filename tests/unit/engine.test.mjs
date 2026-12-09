@@ -1,0 +1,266 @@
+import { describe, it, expect } from "vitest";
+import { runLongRest, resumeLongRest, abortLongRest, restInProgress } from "../../scripts/rules/engine.mjs";
+import { blankBank } from "../../scripts/rules/state.mjs";
+import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
+import { startBusiness, cancelBusiness } from "../../scripts/rules/business.mjs";
+import { acceptClient } from "../../scripts/rules/clients.mjs";
+import { buyDefense } from "../../scripts/rules/security.mjs";
+import { buyModule } from "../../scripts/rules/modules.mjs";
+import { buyVault, buyEnchantment } from "../../scripts/rules/vault.mjs";
+import { hireStaff, removeStaff } from "../../scripts/rules/staff.mjs";
+import { startConstruction } from "../../scripts/rules/construction.mjs";
+import { scriptedRoller } from "./helpers.mjs";
+
+async function acode(p) {
+  try { await p; } catch (e) { return e.code ?? e.name; }
+  return null;
+}
+function code(fn) {
+  try { fn(); } catch (e) { return e.code; }
+  return null;
+}
+
+const EXT = { source: "external" };
+const ctxR = (vals) => ({ roller: scriptedRoller(vals) });
+const types = (r) => r.events.map((e) => e.type);
+
+/** Banco aberto (no descanso `opened`) no nível dado, com a equipe exigida comum. */
+function mkBank({ level = 1, rest = 5, opened = 0, founder = 5000, city = 0, size = "armario", founderPresent = false, modules = [] } = {}) {
+  const b = blankBank();
+  Object.assign(b, { id: "b", name: "Banco", founderActorId: "a", authorized: true, level, founderPresent });
+  b.clock = { rest, openedAtRest: level > 0 ? opened : null };
+  b.vault = { ...b.vault, size };
+  b.funds = { founder, items: [] };
+  b.deposits = { city, debt: 0 };
+  b.modules = modules;
+  b.offers = Object.keys(defaultCatalog().businesses);
+  const req = defaultCatalog().levels[level]?.requiredStaff ?? {};
+  for (const [role, n] of Object.entries(req)) {
+    for (let i = 0; i < n; i++) {
+      b.staff.push({ id: `${role}-${i + 1}`, role, tier: "comum", extraordinaryId: null, name: `${role} comum`, status: "ativo", readyAtRest: null, suspect: false, count: 1 });
+    }
+  }
+  return b;
+}
+async function withBusiness(bank, businessId, progress = 0) {
+  const r = await startBusiness(bank, { businessId, gmApproved: true }, ctxR([]));
+  const next = r.bank;
+  next.businesses.find((b) => b.id === r.entry.id).progress = progress;
+  return { bank: next, id: r.entry.id };
+}
+const readyNext = (bank) => {
+  const next = structuredClone(bank);
+  for (const item of next.construction) item.readyAtRest = next.clock.rest + 1;
+  return next;
+};
+
+describe("engine — ordem do descanso longo", () => {
+  it("[R-REQ-11] processa obras, fim de ciclo (renda), clientes, d6 de assalto e testes dos negócios, nesta ordem", async () => {
+    let bank = mkBank({ rest: 6, city: 2000 });
+    bank = acceptClient(bank, "dote-de-uma-noiva", undefined, { returnAtRest: 7 }).bank;
+    ({ bank } = await withBusiness(bank, "penhores"));
+    bank = buyDefense(bank, "fechadura-de-ferro", undefined, EXT).bank;
+    const ctx = ctxR([3, 10]); // d6 de assalto 3 (nada); teste: 10 + 4 = 14 contra CD 10
+    const r = await runLongRest(bank, ctx);
+    expect(r.done).toBe(true);
+    expect(r.bank.restRun).toBeNull();
+    expect(r.bank.clock.rest).toBe(7);
+    const t = types(r);
+    const at = (type, from = 0) => t.indexOf(type, from);
+    expect(t[0]).toBe("rest-advanced");
+    expect(at("construction-completed")).toBeLessThan(at("defense-installed"));
+    expect(at("defense-installed")).toBeLessThan(at("cycle-closed"));
+    expect(at("cycle-closed")).toBeLessThan(at("receipt"));
+    expect(at("receipt")).toBeLessThan(at("client-return-due"));
+    expect(at("client-return-due")).toBeLessThan(at("random-assault-check"));
+    expect(at("random-assault-check")).toBeLessThan(at("business-test"));
+    expect(t.at(-1)).toBe("rest-completed");
+    expect(r.events.find((e) => e.type === "cycle-closed")).toMatchObject({ period: 7 });
+    const receipts = r.events.filter((e) => e.type === "receipt").map((e) => e.amount);
+    expect(receipts).toEqual([100, 40]); // 5% de 2.000 po da cidade + renda do Dote
+    // Lembrete não bloqueia: vem junto, com o descanso concluído.
+    expect(r.pending.map((p) => p.kind)).toEqual(["client-return-due"]);
+    expect(r.bank.businesses[0].progress).toBe(1);
+    expect(ctx.roller.remaining()).toBe(0);
+  });
+
+  it("[R-REQ-11] no fim de um ciclo de 15 avisa a renovação dos usos de 15 descansos", async () => {
+    const r = await runLongRest(mkBank({ rest: 14 }), ctxR([]));
+    expect(r.events.filter((e) => e.type === "cycle-closed").map((e) => e.period)).toEqual([15]);
+    const quiet = await runLongRest(mkBank({ rest: 2 }), ctxR([]));
+    expect(types(quiet)).toEqual(["rest-advanced", "rest-completed"]);
+  });
+
+  it("[R-REQ-04] com o fundador longe, obras ficam prontas e o gerente testa os negócios", async () => {
+    let bank = mkBank({ founderPresent: false });
+    ({ bank } = await withBusiness(bank, "penhores"));
+    bank = buyDefense(bank, "fechadura-de-ferro", undefined, EXT).bank;
+    const r = await runLongRest(bank, ctxR([10]), { founderSkillBonus: { inv: 9 } });
+    expect(r.bank.defenses).toEqual(["fechadura-de-ferro"]);
+    expect(r.events.find((e) => e.type === "business-test")).toMatchObject({ roller: "gerente", total: 14 });
+  });
+
+  it("[R-REQ-04] fundador presente testa com o próprio bônus; à distância só com os Corvos Mensageiros", async () => {
+    let bank = mkBank({ founderPresent: true });
+    ({ bank } = await withBusiness(bank, "penhores"));
+    const r = await runLongRest(bank, ctxR([10]), { founderSkillBonus: { inv: 7 } });
+    expect(r.events.find((e) => e.type === "business-test")).toMatchObject({ roller: "fundador", total: 17 });
+    let away = mkBank({ modules: ["corvos-mensageiros"] });
+    ({ bank: away } = await withBusiness(away, "penhores"));
+    const remote = await runLongRest(away, ctxR([10]), { founderSkillBonus: 2, remote: true });
+    expect(remote.events.find((e) => e.type === "business-test")).toMatchObject({ roller: "fundador", total: 12 });
+  });
+});
+
+describe("engine — obras", () => {
+  it("[R-REQ-11] aplica cada tipo de obra pronta na ordem da fila (nível, encantamento, defesa, módulo, contratação)", async () => {
+    let bank = mkBank({ level: 0, rest: 4, founder: 10000 });
+    bank = startConstruction(bank, { kind: "level", targetId: 1, rests: 1, cost: 0, data: { name: "Casa de Câmbio" } }).bank;
+    bank = buyEnchantment(bank, "olho-vigilante", undefined, EXT).bank;
+    bank = buyDefense(bank, "fechadura-de-ferro", undefined, EXT).bank;
+    bank = buyModule(bank, "mural-dos-procurados", undefined, EXT).bank;
+    bank = hireStaff(bank, { role: "guarda", tier: "experiente" }, undefined, EXT).bank;
+    const r = await runLongRest(readyNext(bank), ctxR([]));
+    expect(r.done).toBe(true);
+    const t = types(r);
+    expect(t).toEqual(expect.arrayContaining(["level-completed", "city-deposits-arrived", "enchantment-completed", "defense-installed", "module-installed", "staff-arrived"]));
+    expect(t.indexOf("level-completed")).toBeLessThan(t.indexOf("city-deposits-arrived"));
+    expect(t.indexOf("city-deposits-arrived")).toBeLessThan(t.indexOf("enchantment-completed"));
+    expect(r.bank.level).toBe(1);
+    expect(r.bank.clock.openedAtRest).toBe(5);
+    expect(r.bank.deposits.city).toBe(2000);
+    expect(r.bank.construction).toEqual([]);
+    expect(r.bank.modules).toEqual(["mural-dos-procurados"]);
+  });
+
+  it("[R-REQ-11] cofre novo pronto: os depósitos da cidade que esperavam espaço entram", async () => {
+    let bank = mkBank({ level: 2, size: "arca", founder: 0, city: 2000 });
+    bank = buyVault(bank, { material: "carvalho-reforcado", size: "armario" }, undefined, EXT).bank;
+    const r = await runLongRest(readyNext(bank), ctxR([]));
+    expect(types(r)).toEqual(expect.arrayContaining(["vault-completed", "city-deposits-arrived"]));
+    expect(r.bank.vault.size).toBe("armario");
+    expect(r.bank.deposits.city).toBe(10000);
+  });
+
+  it("[R-REQ-11] obra que não pode ser aplicada vira aviso e o descanso continua; erro inesperado sobe", async () => {
+    let bank = mkBank();
+    bank.construction.push({ id: "x1", kind: "level", targetId: 3, readyAtRest: 6, cost: 0, data: { name: "Grande Banco" } });
+    bank.construction.push({ id: "x2", kind: "estranha", targetId: 1, readyAtRest: 6, cost: 0, data: {} });
+    const r = await runLongRest(bank, ctxR([]));
+    const failed = r.events.filter((e) => e.type === "construction-failed");
+    expect(failed.map((e) => e.code)).toEqual(["LEVEL_MISMATCH", "INVALID_CONSTRUCTION"]);
+    expect(failed[1].text).toMatch(/estranha/);
+    expect(r.done).toBe(true);
+    const broken = buyDefense(mkBank(), "fechadura-de-ferro", undefined, EXT).bank;
+    const catalog = { ...defaultCatalog(), defenses: undefined };
+    expect(await acode(runLongRest(readyNext(broken), { catalog, roller: scriptedRoller([]) }))).toBe("TypeError");
+  });
+});
+
+describe("engine — decisões e retomada", () => {
+  it("[R-REQ-11] uma decisão do Mestre para o descanso; o cursor é JSON; resumeLongRest continua (D-260, D-265)", async () => {
+    let bank = mkBank();
+    let id;
+    ({ bank, id } = await withBusiness(bank, "emprestimo-a-artesaos", 1));
+    // gerente +4: d20 8 → 12 contra CD 12 (margem 0: +1, completa) → risco médio: complicação; d6 5 = Revolta leve.
+    const r = await runLongRest(bank, ctxR([8, 5]));
+    expect(r.done).toBe(false);
+    expect(r.pending.map((p) => p.kind)).toEqual(["complication-choice"]);
+    expect(restInProgress(r.bank)).toMatchObject({ rest: 6, step: "businesses", phase: "check", businessIdx: 0 });
+    expect(await acode(runLongRest(r.bank, ctxR([])))).toBe("REST_IN_PROGRESS");
+    const saved = JSON.parse(JSON.stringify(r.bank));
+    expect(saved).toEqual(r.bank);
+    const same = await resumeLongRest(saved, {}, ctxR([]));
+    expect(same.done).toBe(false);
+    expect(same.pending).toEqual(r.pending);
+    const done = await resumeLongRest(saved, { [r.pending[0].id]: { revoltaLeve: "progress" } }, ctxR([]));
+    expect(done.done).toBe(true);
+    // O teste completou, mas a Revolta tirou 1 ponto: o negócio NÃO é concluído (D-265).
+    const entry = done.bank.businesses.find((b) => b.id === id);
+    expect(entry.progress).toBe(1);
+    expect(types(done)).not.toContain("business-completed");
+    expect(done.bank.restRun).toBeNull();
+    expect(saved.restRun).not.toBeNull(); // entrada não é mutada
+  });
+
+  it("[R-REQ-11] respostas em lista; id desconhecido e respostas inválidas são recusados", async () => {
+    let bank = mkBank();
+    ({ bank } = await withBusiness(bank, "emprestimo-a-artesaos"));
+    const r = await runLongRest(bank, ctxR([8, 5]));
+    const pid = r.pending[0].id;
+    expect(await acode(resumeLongRest(r.bank, { nada: {} }, ctxR([])))).toBe("PENDING_NOT_FOUND");
+    expect(await acode(resumeLongRest(r.bank, null, ctxR([])))).toBe("INVALID_ANSWER");
+    expect(await acode(resumeLongRest(r.bank, [{ id: pid, answer: {} }], ctxR([])))).toBe("CHOICE_REQUIRED");
+    const ok = await resumeLongRest(r.bank, [{ id: pid, answer: { revoltaLeve: "payroll" } }], ctxR([]));
+    expect(ok.done).toBe(true);
+    expect(ok.bank.businesses[0].losses.accrued).toBe(25); // folha extra do nível 1: gerente 15 + escriba 5 + guarda 5
+    expect(await acode(resumeLongRest(ok.bank, {}, ctxR([])))).toBe("NO_REST_IN_PROGRESS");
+  });
+
+  it("[R-REQ-11] gerente vago e fundador presente sem bônus: o motor pede o bônus; opts novos valem na retomada", async () => {
+    let bank = mkBank({ level: 3, rest: 21, founder: 30000, founderPresent: true, size: "camara" });
+    let a;
+    let b;
+    ({ bank, id: a } = await withBusiness(bank, "hipotecas-de-terras"));
+    ({ bank, id: b } = await withBusiness(bank, "titulos-da-cidade"));
+    bank = removeStaff(bank, "gerente-1", "saida").bank;
+    const r = await runLongRest(bank, ctxR([]), { remote: false });
+    expect(r.done).toBe(false);
+    expect(r.pending.map((p) => p.kind)).toEqual(["business-founder-test"]);
+    expect(r.bank.restRun.opts).toEqual({ founderSkillBonus: null, remote: false });
+    // Bônus do 1º informado na resposta; o 2º usa os opts novos (his +6).
+    const ctx = ctxR([10, 10]);
+    const done = await resumeLongRest(r.bank, { [r.pending[0].id]: { bonus: 5 } }, ctx, { founderSkillBonus: { his: 6 } });
+    expect(done.done).toBe(true);
+    const tests = done.events.filter((e) => e.type === "business-test");
+    expect(tests.map((e) => [e.entryId, e.roller, e.total])).toEqual([[a, "fundador", 15], [b, "fundador", 16]]);
+    expect(ctx.roller.remaining()).toBe(0);
+  });
+
+  it("[R-REQ-11] negócio que deixou de existir durante a pausa é pulado", async () => {
+    let bank = mkBank({ level: 3, rest: 21, founder: 30000, size: "camara" });
+    let b;
+    ({ bank } = await withBusiness(bank, "financiamento-de-caravana"));
+    ({ bank, id: b } = await withBusiness(bank, "hipotecas-de-terras"));
+    // gerente +4: 12 + 4 = 16 contra CD 15 (margem 1, risco médio) → complicação; d6 5 = Revolta leve (decisão).
+    const r = await runLongRest(bank, ctxR([12, 5]));
+    expect(r.pending[0].kind).toBe("complication-choice");
+    const paused = cancelBusiness(r.bank, b, { reason: "teste" }).bank;
+    const done = await resumeLongRest(paused, { [r.pending[0].id]: { revoltaLeve: "progress" } }, ctxR([]));
+    expect(done.done).toBe(true);
+    expect(done.events.filter((e) => e.type === "business-test")).toEqual([]);
+  });
+
+  it("[R-REQ-11] d6 de assalto no fim do ciclo: a resolução do assalto para o descanso antes dos negócios", async () => {
+    let bank = mkBank({ rest: 6, city: 2000, founder: 1000 });
+    ({ bank } = await withBusiness(bank, "penhores"));
+    const r = await runLongRest(bank, ctxR([1]));
+    expect(r.pending.map((p) => p.kind)).toEqual(["resolve-assault"]);
+    expect(r.bank.restRun.step).toBe("businesses");
+    expect(types(r)).not.toContain("business-test");
+    // Segurança 0 (carvalho, guarda comum) + 1d20 15 = 15 contra CD 13: sucesso; depois o teste (10 + 4).
+    const done = await resumeLongRest(r.bank, { [r.pending[0].id]: "roll" }, ctxR([15, 10]));
+    expect(done.done).toBe(true);
+    expect(types(done)).toEqual(expect.arrayContaining(["assault-roll", "assault-repelled", "business-test", "rest-completed"]));
+    expect(types(done).indexOf("assault-repelled")).toBeLessThan(types(done).indexOf("business-test"));
+  });
+
+  it("abortLongRest descarta o resto do descanso; sem descanso em andamento é recusado", async () => {
+    let bank = mkBank({ rest: 6 });
+    ({ bank } = await withBusiness(bank, "penhores"));
+    const r = await runLongRest(bank, ctxR([1]));
+    const ab = abortLongRest(r.bank);
+    expect(ab.done).toBe(true);
+    expect(ab.bank.restRun).toBeNull();
+    expect(ab.events[0]).toMatchObject({ type: "rest-aborted", rest: 7, step: "businesses", discarded: [r.pending[0].id] });
+    expect(code(() => abortLongRest(ab.bank))).toBe("NO_REST_IN_PROGRESS");
+    const again = await runLongRest(ab.bank, ctxR([10]));
+    expect(again.bank.clock.rest).toBe(8);
+  });
+
+  it("restInProgress lê bancos salvos antes do campo restRun", () => {
+    const old = mkBank();
+    delete old.restRun;
+    expect(restInProgress(old)).toBeNull();
+  });
+});
