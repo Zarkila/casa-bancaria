@@ -93,6 +93,19 @@ describe("F14 moedas das fichas (D-230)", () => {
     expect(founderSkillBonus(actor, "itm", "str")).toBe(4);
     expect(founderSkillBonus({ system: { skills: { itm: { total: 2 } } } }, "itm", "int")).toBe(2);
   });
+
+  it("[R-B1-05] com a ficha dnd5e, usa o cálculo do sistema para a perícia com outro atributo", () => {
+    const prep = vi.fn((skill, { ability }) => ({ total: ability === "int" ? 5 : NaN }));
+    const actor = { _prepareSkill: prep, system: {
+      skills: { itm: { total: 7, ability: "cha" } },
+      abilities: { cha: { mod: 3 }, int: { mod: -1 }, str: { mod: 0 } }
+    } };
+    expect(founderSkillBonus(actor, "itm")).toBe(7);
+    expect(prep).not.toHaveBeenCalled();
+    expect(founderSkillBonus(actor, "itm", "int")).toBe(5);
+    expect(prep).toHaveBeenCalledWith("itm", { ability: "int" });
+    expect(founderSkillBonus(actor, "itm", "str")).toBe(4);
+  });
 });
 
 describe("F14 auxiliares da camada Foundry", () => {

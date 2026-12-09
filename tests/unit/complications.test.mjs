@@ -454,12 +454,14 @@ describe("efeitos por tipo", () => {
     expect(entry((await apply(mkBank(), { type: "fraude", severity: "media" })).bank).losses.accrued).toBe(100);
   });
 
-  it("[R-COM-31] Fraude grave: 25% e o gerente fica sob suspeita (só aviso — D-29)", async () => {
+  it("[R-COM-31] Fraude grave: 25% e um caso com 2 suspeitos, um deles o gerente (sem a marca antiga D-29)", async () => {
     const r = await apply(mkBank(), { type: "fraude", severity: "grave" });
     expect(entry(r.bank).losses.accrued).toBe(250);
-    expect(r.bank.staff.find((s) => s.role === "gerente").suspect).toBe(true);
+    expect(r.bank.staff.some((s) => s.suspect)).toBe(false);
+    expect(r.events.some((e) => e.type === "staff-suspect")).toBe(false);
+    expect(r.pending.find((p) => p.kind === "open-case").context).toMatchObject({ count: 2, mustInclude: "gerente" });
     const sem = await apply(mkBank({ without: ["gerente"] }), { type: "fraude", severity: "grave" });
-    expect(sem.events.some((e) => e.type === "staff-suspect" && e.staffId === null)).toBe(true);
+    expect(sem.pending.find((p) => p.kind === "open-case").context.candidates.some((x) => x.role === "gerente")).toBe(false);
   });
 
   it("[R-COM-03] um teste bem-sucedido não gera complicação, qualquer que seja o risco", async () => {
@@ -590,7 +592,7 @@ describe("complicações sem negócio próprio (pendências de outras áreas)", 
     const grave = await resolvePendingComplication(b, { kind: "complication", context: { complication: { type: "corrida", severity: "grave" } } }, {}, ctxR());
     expect(grave.bank.effects.some((e) => e.kind === PANIC_EFFECT)).toBe(true);
     const sus = await resolvePendingComplication(b, { kind: "complication", context: { complication: { type: "fraude", severity: "grave" } } }, {}, ctxR());
-    expect(sus.bank.staff.find((s) => s.role === "gerente").suspect).toBe(true);
+    expect(sus.pending.find((p) => p.kind === "open-case").context).toMatchObject({ loss: 0, businessIds: [], mustInclude: "gerente" });
   });
 
   it("folha não paga (D-34): Revolta média em cada negócio listado", async () => {
@@ -933,7 +935,7 @@ describe("G04 — número de suspeitos (o caso é da G05)", () => {
     expect(r.pending).toEqual([]);
   });
 
-  it("[R-SUS-04] a pendência open-case bloqueia o descanso até o Mestre responder (tratamento provisório)", async () => {
+  it("[R-SUS-04] a pendência open-case bloqueia o descanso até o Mestre escolher os suspeitos (abre o caso)", async () => {
     const b = mkBank({ businesses: [biz("a", { risk: "medio" })] });
     b.clock.rest = 5;
     // d20 1 + gerente: falha por muito (média no risco médio); d8 8 = Vazamento médio (6% e 2 suspeitos)
@@ -943,11 +945,19 @@ describe("G04 — número de suspeitos (o caso é da G05)", () => {
     expect(isBlockingPending(r.pending[0])).toBe(true);
     expect(describePending(r.pending[0])).toMatchObject({ title: "Suspeitos: abrir um caso", blocking: true });
     expect(entry(r.bank).losses.accrued).toBe(60);
-    expect(await acode(applyDecision(r.bank, r.pending[0], "fechar", ctxR([])))).toBe("INVALID_ANSWER");
-    const done = await resumeLongRest(r.bank, { [r.pending[0].id]: "open" }, ctxR([]));
+    expect(await acode(applyDecision(r.bank, r.pending[0], "fechar", ctxR([])))).toBe("INVALID_SUSPECTS");
+    // d6 secreto = 1: sem culpado; ainda assim a pendência secreta "case-setup" vem (o Mestre só confirma — D-359)
+    const mid = await resumeLongRest(r.bank, { [r.pending[0].id]: { suspects: ["gerente-1", "escriba-1"] } }, ctxR([1]));
+    expect(mid.done).toBe(false);
+    expect(mid.pending.map((p) => p.kind)).toEqual(["case-setup"]);
+    expect(describePending(mid.pending[0])).toMatchObject({ secret: true, blocking: true, groups: [] });
+    const done = await resumeLongRest(mid.bank, { [mid.pending[0].id]: {} }, ctxR([]));
     expect(done.done).toBe(true);
-    const ev = done.events.find((e) => e.type === "case-open-requested");
-    expect(ev).toMatchObject({ pendingId: r.pending[0].id, context: { count: 2, complication: { type: "vazamento" } } });
+    done.events.unshift(...mid.events);
+    const ev = done.events.find((e) => e.type === "case-opened");
+    expect(ev).toMatchObject({ caseId: "caso-1" });
+    expect(done.bank.cases[0]).toMatchObject({ status: "open", pendingId: r.pending[0].id, loss: 60, complication: { type: "vazamento" } });
+    expect(done.bank.staff.filter((s) => s.suspect).map((s) => s.id)).toEqual(["gerente-1", "escriba-1"]);
   });
 });
 

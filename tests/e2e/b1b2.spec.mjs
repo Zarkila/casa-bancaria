@@ -5,8 +5,12 @@ import { test, expect } from "./fixtures.mjs";
 const dialog = (page) => page.locator("dialog.cb-dialog[open]").last();
 const bankWindow = (page) => page.locator(".cb-bank-app").first();
 
+/** Fecha tours do Foundry; se sobrar a camada escura do tour por cima da tela, remove. */
 async function closeTours(page) {
-  await page.evaluate(() => foundry.nue.Tour.activeTour?.exit());
+  await page.evaluate(() => {
+    foundry.nue.Tour.activeTour?.exit();
+    for (const el of document.querySelectorAll(".tour-overlay, .tour-fadeout, aside.tour")) el.remove();
+  });
 }
 
 async function confirm(page) {
@@ -48,7 +52,7 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
     const api = game.modules.get("casa-bancaria").api;
     const actor = await Actor.create({
       name: "CBB Fundadora", type: "character",
-      system: { currency: { gp: 9000 }, abilities: { cha: { value: 16 }, int: { value: 8 } }, skills: { itm: { value: 1 } } }
+      system: { currency: { gp: 9000 }, abilities: { cha: { value: 16 }, int: { value: 8 } } }
     });
     const created = await api.storage.createBankFor(actor, { name: "Banco B1", settlement: "Porto", authorized: true });
     let bank = created.bank;
@@ -84,8 +88,8 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
   await expect(d.locator(".cb-check-preview")).toContainText("Inteligência (Intimidação)");
   await confirm(gm);
 
+  await expect.poll(async () => (await customList(gm)).length).toBe(1);
   let list = await customList(gm);
-  expect(list).toHaveLength(1);
   const id = list[0].id;
   expect(list[0]).toMatchObject({ name: "Cobrança Erudita", skill: "itm", ability: "int", dc: 10 });
   const row = bankWindow(gm).locator(`.cb-business-row[data-business-id="${id}"]`);
@@ -103,6 +107,7 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
   await expect(d.locator(".cb-check-preview")).toContainText("Inteligência (Intimidação)");
   await d.locator("input[name=dc]").fill("11");
   await confirm(gm);
+  await expect.poll(async () => (await customList(gm))[0]?.dc).toBe(11);
   list = await customList(gm);
   expect(list).toHaveLength(1);
   expect(list[0]).toMatchObject({ id, dc: 11, skill: "itm", ability: "int" });
@@ -117,8 +122,8 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
   await d.locator("select[name=skill]").selectOption("ath");
   await expect(d.locator(".cb-check-preview")).toContainText("Força (Atletismo)");
   await confirm(gm);
+  await expect.poll(async () => (await customList(gm)).map((x) => x.name)).toEqual(["Cobrança Erudita", "Feira Simples"]);
   list = await customList(gm);
-  expect(list.map((x) => x.name)).toEqual(["Cobrança Erudita", "Feira Simples"]);
   const otherId = list[1].id;
   await expect(bankWindow(gm).locator(`.cb-business-row[data-business-id="${otherId}"]`)).toContainText("Força (Atletismo)");
 
@@ -144,12 +149,15 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
     const next = { ...bank, founderPresent: true, clock: { ...bank.clock, rest: bank.clock.rest + 1 } };
     const r = await api.rules.business.businessTest(next, bank.businesses[0].id, api.dice.makeCtx(), { founderSkillBonus: skills });
     return {
-      key: skills["itm:int"], expected: s.skills.itm.total - s.abilities.cha.mod + s.abilities.int.mod,
+      key: skills["itm:int"], expected: s.skills.itm.total - s.abilities[s.skills.itm.ability].mod + s.abilities.int.mod,
+      itmAbility: s.skills.itm.ability, system: actor._prepareSkill("itm", { ability: "int" }).total,
       itm: skills.itm, itmTotal: s.skills.itm.total, count: Object.keys(skills).length,
       roller: r.test.roller, bonus: r.test.bonus, text: r.events.find((e) => e.type === "business-test")?.text
     };
   }, bankId);
+  expect(roll.itmAbility).toBe("cha");
   expect(roll.key).toBe(roll.expected);
+  expect(roll.key).toBe(roll.system);
   expect(roll.itm).toBe(roll.itmTotal);
   expect(roll.key).not.toBe(roll.itm);
   expect(roll.count).toBe(19);
@@ -166,8 +174,7 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
   await expect(d.locator(".cb-in-use")).toContainText("Banco B1");
   await confirm(gm);
   await expect(row).toHaveCount(0);
-  list = await customList(gm);
-  expect(list.map((x) => x.id)).toEqual([otherId]);
+  await expect.poll(async () => (await customList(gm)).map((x) => x.id)).toEqual([otherId]);
   // O negócio em andamento continua com os dados guardados.
   await expect(running).toHaveCount(1);
   await expect(running).toContainText("Cobrança Erudita");
@@ -182,7 +189,7 @@ test("[E2E B1] [E2E B2] negócio personalizado com Intimidação + Inteligência
   await expect(dialog(gm)).toContainText("Feira Simples");
   await confirm(gm);
   await expect(other).toHaveCount(0);
-  expect(await customList(gm)).toEqual([]);
+  await expect.poll(() => customList(gm)).toEqual([]);
   await expect(gm.locator("dialog.cb-dialog[open]")).toHaveCount(0);
 
   expect(gm.moduleErrors()).toEqual([]);

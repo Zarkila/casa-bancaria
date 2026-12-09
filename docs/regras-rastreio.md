@@ -459,7 +459,7 @@ Regras que vêm de pedidos do usuário (não do PDF). Página = "pedido v1.1".
 | R-B1-02 | Todo negócio tem o atributo do teste (`ability`); sem escolha, vale o padrão da perícia. Os negócios do livro usam o atributo do PDF. | pedido v1.1, D-380 | B1 |
 | R-B1-03 | O teste aparece no formato "Atributo (Perícia)" com o atributo escolhido (ex.: Inteligência (Intimidação)) em todo lugar: catálogo, negócios em andamento, diálogos, cartões e descanso. | pedido v1.1 | B1 |
 | R-B1-04 | Negócio personalizado só é aceito com perícia e atributo válidos. | pedido v1.1 | B1 |
-| R-B1-05 | O fundador testa com o bônus do par (perícia, atributo): total da perícia − mod do atributo padrão + mod do atributo escolhido; o gerente usa o próprio bônus. | pedido v1.1, D-381 | B1 |
+| R-B1-05 | O fundador testa com o bônus do par (perícia, atributo), calculado como o dnd5e calcula a perícia com outro atributo (inclui bônus de teste do atributo escolhido); o gerente usa o próprio bônus. | pedido v1.1, D-381 | B1 |
 | R-B1-06 | A entrada do negócio em andamento guarda perícia, atributo e o texto do teste; entradas antigas sem atributo usam o padrão. | pedido v1.1, D-380 | B1 |
 | R-B2-01 | Negócio personalizado pode ser criado, editado e excluído (com confirmação); negócios do livro não podem ser editados nem excluídos. | pedido v1.1 | B2 |
 | R-B2-02 | Excluir ou editar um negócio personalizado não mexe nos que já estão em andamento: eles vão até o fim com os dados guardados na entrada do banco. | pedido v1.1, D-382 | B2 |

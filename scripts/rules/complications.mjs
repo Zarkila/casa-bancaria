@@ -1,7 +1,7 @@
 /**
  * Complicações dos negócios (v1.1): gatilho só na FALHA, tipo (d8), gravidade pela falha, ajustes de grau,
  * opções do Mestre (módulos, bardos, Esqueletos, Revolta leve, favor do Diabo, modo do assalto, defesa
- * sabotada, pagar na hora), aplicação dos efeitos, suspeitos (pendência "open-case" para a G05) e reparo da
+ * sabotada, pagar na hora), aplicação dos efeitos, suspeitos (pendência "open-case", que abre o caso — cases.mjs) e reparo da
  * defesa inutilizada pela Sabotagem grave.
  * Fonte: `A Casa Bancaria2.pdf` p.7 ("Complicações", "Suspeitos"), p.2–3 (vaga de avaliador, extraordinários),
  * p.6 (clientes), p.9 (módulos); D-34..D-41, D-43, D-46, D-117, D-138, D-170, D-174, D-206, D-226, D-240..D-246,
@@ -75,7 +75,7 @@
  * result: { type, base, severity, ignored, ignoredBy, businessIds, losses, lossMultiplier,
  *   cancelledBusinessIds, assault, disabledDefense, suspects }.
  * Pendências criadas: "complication-choice" { context: { request, severity, adjustments, lossPreview, groups } },
- *   "open-case" (bloqueia; G05), "sentimental-object" (lembrete da Bruxa).
+ *   "open-case" (bloqueia; resposta { suspects } → cases.openCase), "sentimental-object" (lembrete da Bruxa).
  * Códigos de erro: INVALID_RISK, INVALID_MARGIN, INVALID_COMPLICATION, INVALID_ROLL, INVALID_PENDING,
  *   INVALID_CHOICE, CHOICE_REQUIRED, NOT_FOUND, PERK_UNAVAILABLE, NOT_DISABLED, REPAIR_IN_PROGRESS,
  *   INVALID_CONSTRUCTION (+ os de business.mjs, modules.mjs, clients.mjs, assault.mjs, staff.mjs, security.mjs,
@@ -88,7 +88,7 @@ import { pay } from "./funds.mjs";
 import { startConstruction } from "./construction.mjs";
 import { completeDefense } from "./security.mjs";
 import { addBusinessLoss, setBusinessFlag, loseProgress, resetProgress, cancelBusiness } from "./business.mjs";
-import { vacancyEffects, roleBenefit, extraordinaryOf, payroll, setSuspect, removeStaff, activeStaff } from "./staff.mjs";
+import { vacancyEffects, roleBenefit, extraordinaryOf, payroll, removeStaff, activeStaff } from "./staff.mjs";
 import { clientSeverityShifts, clientPerks, clientReminders, useClientPerk, PERKS } from "./clients.mjs";
 import { moduleOptions, useModule } from "./modules.mjs";
 import { startPanic } from "./deposits.mjs";
@@ -719,11 +719,6 @@ async function run(bank, req, choices, c) {
       type: "sabotage-no-defense", businessIds: next.businesses.map((b) => b.id),
       text: `Não há defesa para inutilizar: cada negócio em andamento perde ${effects.noDefenseProgressLossAll} ponto de progresso.`
     });
-  }
-  if (effects.managerSuspect) {
-    const managers = activeStaff(next, "gerente");
-    for (const m of managers) merge(setSuspect(next, m.id, true));
-    if (managers.length === 0) events.push({ type: "staff-suspect", staffId: null, suspect: false, text: "Não há gerente para ficar sob suspeita." });
   }
   let assaultLoss = 0;
   let lossPending = false;

@@ -745,7 +745,7 @@ describe("complicações", () => {
     expect(eff("fraude")).toEqual([
       { lossPayroll: true },
       { lossPct: 0.1, suspects: 2 },
-      { lossPct: 0.25, suspects: 2, suspectsInclude: ["gerente"], managerSuspect: true /* legado até a G05 */ }
+      { lossPct: 0.25, suspects: 2, suspectsInclude: ["gerente"] }
     ]);
   });
   it("[R-COM-36] Sabotagem: uma folha / 5% e 2 suspeitos / 12%, 3 suspeitos, defesa inutilizada (reparo 1 descanso e metade do custo)", () => {

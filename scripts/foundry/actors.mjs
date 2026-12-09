@@ -149,7 +149,9 @@ export async function creditGold(actor, po) {
 
 /**
  * Bônus total da perícia na ficha dnd5e 6.x (`system.skills[abrev].total`: atributo + proficiência + bônus).
- * Com `ability` diferente do atributo da perícia na ficha (B1, D-381): total − mod do atributo da perícia +
+ * Com `ability` diferente do atributo da perícia na ficha (B1, D-381): o total que o próprio dnd5e calcula para a
+ * perícia com outro atributo (`actor._prepareSkill(abrev, { ability })`, o mesmo das rolagens/passivas com atributo
+ * trocado — inclui o bônus de teste do atributo escolhido); sem essa função, total − mod do atributo da perícia +
  * mod do atributo escolhido (`system.abilities[x].mod`), ex.: Intimidação com Inteligência.
  * @param {Actor} actor @param {string} skillAbbr abreviação dnd5e (inv, his, sur, ins, per, dec, itm...)
  * @param {string} [ability] atributo escolhido (str, dex, con, int, wis, cha); omitido = o da perícia
@@ -161,6 +163,10 @@ export function founderSkillBonus(actor, skillAbbr, ability) {
   if (!skill) throw new RuleError("UNKNOWN_SKILL", `A ficha não tem a perícia "${skillAbbr}".`);
   const total = Number(skill.total ?? 0);
   if (!ability || ability === skill.ability) return total;
+  if (typeof actor._prepareSkill === "function") {
+    const custom = Number(actor._prepareSkill(skillAbbr, { ability })?.total);
+    if (Number.isFinite(custom)) return custom;
+  }
   const abilities = actor.system.abilities ?? {};
   const mod = (a) => Number(abilities[a]?.mod ?? 0);
   return total - mod(skill.ability) + mod(ability);

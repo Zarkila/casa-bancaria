@@ -10,8 +10,17 @@
  *   complication-choice ....... complications (checkAndResolve, complicationOptions)
  *                               → resposta = as escolhas `{ modules, bards, skeletons, revoltaLeve, devilFavor,
  *                                 assault, assaultReroll, disableDefense, payNow }` (D-245).       bloqueia
- *   open-case ................. complications (complicação com suspeitos — R-SUS-01) → "open". PROVISÓRIO (G04):
- *                               só registra o evento "case-open-requested"; a G05 abre o caso.      bloqueia
+ *   open-case ................. complications (complicação com suspeitos — R-SUS-01) → `{ suspects: [staffIds] }`
+ *                               (exatamente `count`, com mustInclude) → cases.openCase.            bloqueia
+ *   case-setup (secreta) ...... cases.openCase → `{ culprit, discard, doppelganger, clue }` (setupCase).  bloqueia
+ *   case-reveal (secreta) ..... cases.investigate → choice = inocente (revealInnocent).          bloqueia
+ *   case-resign (secreta) ..... cases.caseEchoes (eco 4) → choice = suspeito (resignSuspect).    bloqueia
+ *   case-discard (secreta) .... cases.useDoppelganger → choice = inocente (useDoppelganger).     bloqueia
+ *   case-offended ............. cases.investigate (falha por 5+ sem culpado) → `{ suspect, choice:
+ *                               "pay-vault"|"pay-external"|"leave" }` (resolveOffended).          bloqueia
+ *   case-fee .................. cases (caso resolvido com Doppelgänger) → "vault" | "external" (payCaseFee).  bloqueia
+ *   case-recovery ............. cases (culpado preso com perda pendente) → `{ loss }` (recoverCaseLoss).  bloqueia
+ *   Pendências com `secret: true` são só do Mestre (describePending repassa `secret`).
  *   resolve-assault ........... assault.randomAssaultCheck / assaultPrompt
  *                               → "roll" | "roll-beggar" (resolveAssault) | "narrate" (evento).   bloqueia
  *   assault-reroll ............ assault.resolveAssault (Mural/Ogro) → "reroll" | "reroll-extra:<staffId>"
@@ -36,8 +45,9 @@
  * API
  *   PENDING_KINDS ......................... { [kind]: { blocking, title } }
  *   isBlockingPending(pending) → boolean
- *   describePending(pending, ctx) → { id, kind, title, text, blocking, groups:[{ key, label, multiple, required,
- *       input?, options:[{ id, label, value }] }] }   forma única para a interface (grupos de escolha)
+ *   describePending(pending, ctx) → { id, kind, title, text, blocking, secret, groups:[{ key, label, multiple,
+ *       required, input?, count?, options:[{ id, label, value }] }] }   forma única para a interface (grupos de escolha;
+ *       `count` = quantas opções escolher num grupo múltiplo, ex.: suspeitos)
  *   async applyDecision(bank, pending, answer, ctx, opts?) → { bank, events, pending, ... }
  *       opts = { remote } (business-founder-test). Extras repassados da função de área (result, roll, losses, test…).
  *   dismissPending(bank, pending) → { bank, events, pending }   só pendências que não bloqueiam (NOT_DISMISSABLE)
@@ -52,12 +62,23 @@ import { businessTest } from "./business.mjs";
 import { acceptClient, declineClient, removeClient } from "./clients.mjs";
 import { grantClientEnchantment } from "./vault.mjs";
 import { rerollClientBroker } from "./modules.mjs";
+import {
+  openCase, openCaseGroups, setupCase, revealInnocent, resignSuspect, useDoppelganger, resolveOffended, payCaseFee,
+  recoverCaseLoss
+} from "./cases.mjs";
 
 /** Tipos de pendência conhecidos: se bloqueiam o motor do descanso (D-262) e o título para a interface. */
 export const PENDING_KINDS = Object.freeze({
   "complication": { blocking: true, title: "Complicação" },
   "complication-choice": { blocking: true, title: "Complicação: escolhas do Mestre" },
   "open-case": { blocking: true, title: "Suspeitos: abrir um caso" },
+  "case-setup": { blocking: true, title: "Caso: escolhas secretas do Mestre" },
+  "case-reveal": { blocking: true, title: "Caso: revelar um inocente" },
+  "case-resign": { blocking: true, title: "Caso: um suspeito pede demissão" },
+  "case-discard": { blocking: true, title: "Caso: descarte do Doppelgänger" },
+  "case-offended": { blocking: true, title: "Caso: suspeito ofendido" },
+  "case-fee": { blocking: true, title: "Caso: despesas do Doppelgänger" },
+  "case-recovery": { blocking: true, title: "Caso: perda a recuperar" },
   "resolve-assault": { blocking: true, title: "Assalto" },
   "assault-reroll": { blocking: true, title: "Rolar o assalto de novo (Mural/Ogro)" },
   "assault-items": { blocking: true, title: "Gemas e objetos levados" },
@@ -87,11 +108,16 @@ const optionGroup = (pending, label = "Decisão") => ({
   options: (pending.options ?? []).map((o) => ({ id: o.id, label: o.label, value: o.id }))
 });
 
-function groupsOf(pending) {
+function groupsOf(pending, ctx) {
   const context = pending.context ?? {};
   switch (pending.kind) {
     case "complication-choice":
+    case "case-setup":
+    case "case-offended":
+    case "case-recovery":
       return clone(context.groups ?? []);
+    case "open-case":
+      return openCaseGroups(context, ctx);
     case "assault-items":
       return [{
         key: "items",
@@ -103,7 +129,7 @@ function groupsOf(pending) {
     case "business-founder-test":
       return [{
         key: "bonus",
-        label: `Bônus do fundador na perícia (${context.skill}); vazio = sem teste neste descanso`,
+        label: `Bônus do fundador em ${context.skillText ?? context.skill}; vazio = sem teste neste descanso`,
         multiple: false,
         required: false,
         input: "number",
@@ -130,7 +156,8 @@ export function describePending(pending, ctx) {
     title: PENDING_KINDS[pending.kind]?.title ?? "Aviso",
     text: pending.prompt ?? "",
     blocking: isBlockingPending(pending),
-    groups: groupsOf(pending)
+    secret: pending.secret === true,
+    groups: groupsOf(pending, ctx)
   };
 }
 
@@ -239,18 +266,22 @@ export async function applyDecision(bank, pending, answer, ctx, opts = {}) {
         ? acceptAssaultResult(bank, context, c)
         : applyAssaultReroll(bank, { ...context, rerollBy: choice }, c);
     }
-    case "open-case": {
-      // PROVISÓRIO (G04): a G05 substitui por abrir o caso (suspeitos escolhidos pelo Mestre).
-      choiceOf(pending, a);
-      return {
-        bank: clone(bank),
-        events: [{
-          type: "case-open-requested", pendingId: pending.id, context: clone(context),
-          text: `Caso a abrir: ${pending.prompt}`
-        }],
-        pending: []
-      };
-    }
+    case "open-case":
+      return openCase(bank, { context, suspects: a.suspects, pendingId: pending.id }, c);
+    case "case-setup":
+      return setupCase(bank, context.caseId, a, c);
+    case "case-reveal":
+      return revealInnocent(bank, context.caseId, choiceOf(pending, a), c);
+    case "case-resign":
+      return resignSuspect(bank, context.caseId, choiceOf(pending, a), c);
+    case "case-discard":
+      return useDoppelganger(bank, { caseId: context.caseId, staffId: choiceOf(pending, a), doppelgangerId: context.doppelgangerId }, c);
+    case "case-offended":
+      return resolveOffended(bank, context.caseId, { staffId: a.suspect, choice: a.choice }, c);
+    case "case-fee":
+      return payCaseFee(bank, context, choiceOf(pending, a), c);
+    case "case-recovery":
+      return recoverCaseLoss(bank, context.caseId, a.loss, c);
     case "assault-items": {
       const items = a.items ?? [];
       if (!Array.isArray(items)) throw new RuleError("INVALID_ANSWER", "Informe a lista de itens levados.");

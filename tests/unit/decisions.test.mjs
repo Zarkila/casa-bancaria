@@ -47,7 +47,10 @@ const later = (bank, n = 1) => ({ ...bank, clock: { ...bank.clock, rest: bank.cl
 describe("decisions — tipos de pendência", () => {
   it("[R-REQ-11] classifica cada tipo de pendência do núcleo como bloqueante ou lembrete (D-262)", () => {
     const blocking = Object.keys(PENDING_KINDS).filter((k) => PENDING_KINDS[k].blocking);
-    expect(blocking).toEqual(["complication", "complication-choice", "open-case", "resolve-assault", "assault-reroll", "assault-items", "business-founder-test"]);
+    expect(blocking).toEqual([
+      "complication", "complication-choice", "open-case", "case-setup", "case-reveal", "case-resign", "case-discard",
+      "case-offended", "case-fee", "case-recovery", "resolve-assault", "assault-reroll", "assault-items", "business-founder-test"
+    ]);
     expect(Object.keys(PENDING_KINDS).filter((k) => !PENDING_KINDS[k].blocking)).toEqual([
       "client-offer", "choose-free-enchantment", "client-return-due", "sentimental-object", "client-favor", "crown-crime", "vault-overfull"
     ]);
@@ -93,7 +96,7 @@ describe("decisions — describePending (forma única para a interface)", () => 
     expect(ench).toMatchObject({ blocking: false, title: "Encantamento do arquimago" });
     expect(ench.groups[0]).toMatchObject({ key: "choice", label: "Encantamento", options: [{ id: "olho-vigilante", value: "olho-vigilante" }] });
     const odd = describePending({ id: "z", kind: "nova" });
-    expect(odd).toEqual({ id: "z", kind: "nova", title: "Aviso", text: "", blocking: false, groups: [{ key: "choice", label: "Decisão", multiple: false, required: true, options: [] }] });
+    expect(odd).toEqual({ id: "z", kind: "nova", title: "Aviso", text: "", blocking: false, secret: false, groups: [{ key: "choice", label: "Decisão", multiple: false, required: true, options: [] }] });
     expect(code(() => describePending(null))).toBe("UNKNOWN_PENDING");
   });
 });

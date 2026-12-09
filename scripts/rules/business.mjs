@@ -477,7 +477,7 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     return noTest(bank, entry, "founder-bonus-missing", text, [{
       id: `founder-test-${entry.id}-${rest}`,
       kind: "business-founder-test",
-      prompt: `${text} Informe o bônus da perícia na ficha.`,
+      prompt: `${text} Informe o bônus do fundador em ${label}.`,
       options: [{ id: "ok", label: "Entendido" }],
       context: { entryId: entry.id, skill: entry.skill, ability: checkAbility(entry.skill, entry.ability), skillText: label }
     }]);

@@ -138,7 +138,7 @@ function alertsOf(bank, ctx) {
   }
   const rec = managerRecommendation(bank, ctx);
   if (!rec.ok && rec.text) add("info", rec.text);
-  for (const s of bank.staff.filter((m) => m.suspect)) add("warn", `${staffName(s, ctx.catalog)} está sob suspeita (só aviso).`);
+  for (const s of bank.staff.filter((m) => m.suspect)) add("warn", `${staffName(s, ctx.catalog)} é suspeito em um caso aberto.`);
   for (const r of staffReminders(bank, ctx)) add("info", r.text);
   for (const r of clientReminders(bank, ctx)) add("info", r.text);
   const stats = vaultStats(bank, ctx);

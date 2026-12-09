@@ -101,6 +101,8 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
   `dice` (a interface já resolveu vantagem/desvantagem) usa esses dados; senão, com vantagem/desvantagem, pede
   um segundo `1d20` (é o que `scriptedRoller` faz nos testes). `extraBonus` (bônus dado na hora pelo Mestre)
   soma ao total. Devolve `{ dice, die, bonus, extraBonus, total, dc, margin, success, mode, parts }`.
+- `meta.kind` dos testes d20 é sempre `"check"`; o tipo do teste vai em `meta.checkType`
+  (`"investigation"` | `"business"` | `"assault"`), passado a `rollCheck` como `spec.checkType` (G05, D-359).
 - Rolagens de tabela (d8 de complicação, d6 de ecos, d6 de assalto aleatório, d6 secreto do culpado) mandam
   `meta.table` com TODAS as linhas; rolagens secretas mandam `meta.secret = true`.
 - Roller que só devolve `{ total }` continua válido (compatibilidade com os testes).

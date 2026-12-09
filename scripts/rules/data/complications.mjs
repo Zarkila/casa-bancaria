@@ -31,11 +31,10 @@
  *     disableDefense .................. uma defesa escolhida pelo Mestre fica inutilizada até ser reparada:
  *                                       {chosenBy, repairRests, repairCostFraction (do custo da defesa, D-315)}
  *     noDefenseProgressLossAll ........ sem defesas: cada negócio em andamento perde N pontos de progresso
- *     managerSuspect .................. LEGADO v1.0 (D-29, só aviso); a G05 troca por suspects/suspectsInclude
  * COMPLICATION_ORDER: ids na ordem do d8.
  *
  * A G04 removeu as chaves legadas da v1.0 (D-312): RISKS[id].triggerMarginBelow/triggerText,
- * SEVERITY_BY_RESULT e COMPLICATION_RULES.die. Fica só `managerSuspect` (da G05).
+ * SEVERITY_BY_RESULT e COMPLICATION_RULES.die; a G05 removeu `managerSuspect` (casos em cases.mjs).
  */
 import { deepFreeze } from "./freeze.mjs";
 
@@ -152,7 +151,7 @@ export const COMPLICATIONS = deepFreeze({
       },
       grave: {
         name: "Golpe elaborado",
-        effects: { lossPct: 0.25, suspects: 2, suspectsInclude: ["gerente"], managerSuspect: true },
+        effects: { lossPct: 0.25, suspects: 2, suspectsInclude: ["gerente"] },
         text: "Golpe elaborado: perde-se 25%, e dois funcionários, incluindo o gerente, passam a ser suspeitos"
       }
     }
