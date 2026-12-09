@@ -5,7 +5,7 @@ Projeto: `/home/zark/Projetos/A Casa Bancaria`. Não toque em `~/.local/share/Fo
 
 ## Leia
 1. `CLAUDE.md`, `docs/ARQUITETURA.md`, `docs/DECISOES.md`.
-2. O PDF `A Casa Bancaria.pdf` (Read com pages "2-7": as tabelas só são confiáveis nas imagens) e
+2. O PDF NOVO `A Casa Bancaria2.pdf` (Read com pages "2-9"; é a fonte das regras desde a v1.1) e
    `docs/regras-pdf.txt`.
 3. `docs/regras-rastreio.md` — as linhas da funcionalidade revisada.
 4. O código e os testes da funcionalidade (arquivos indicados no pedido).
