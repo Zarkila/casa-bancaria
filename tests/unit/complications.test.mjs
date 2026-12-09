@@ -107,8 +107,9 @@ describe("gatilho e gravidade", () => {
     const types = [];
     for (let i = 0; i < 6; i++) types.push((await rollComplicationType(ctx)).type);
     expect(types).toEqual(["calote", "assalto", "fiscal", "corrida", "revolta", "fraude"]);
-    expect(ctx.roller.calls).toEqual(Array(6).fill("1d6"));
-    expect(await acode(rollComplicationType(ctxR([7])))).toBe("INVALID_ROLL");
+    expect(ctx.roller.calls).toEqual(Array(6).fill("1d6")); // legado: o d8 (v1.1) entra na G04
+    // v1.1: a ordem tem 8 tipos (7 Sabotagem, 8 Vazamento); fora dela, resultado inválido
+    expect(await acode(rollComplicationType(ctxR([9])))).toBe("INVALID_ROLL");
   });
 });
 
@@ -133,7 +134,9 @@ describe("ajustes de grau", () => {
     const b = mkBank({ extraStaff: [xo("gerente", "vampiro-banqueiro")] });
     expect(adj(b, "corrida", "leve").severity).toBe("media");
     expect(adj(b, "corrida", "media").severity).toBe("grave");
-    expect(adj(b, "calote", "leve").severity).toBe("leve");
+    expect(adj(b, "fiscal", "leve").severity).toBe("leve");
+    // v1.1 (R-EXT-55, dado lido pelo código atual): Vampiro deixa o Calote um grau menos grave
+    expect(adj(b, "calote", "media").severity).toBe("leve");
   });
 
   it("[R-CLI-31] Ouro sem nome: Fiscal um grau mais grave, com lembrete do dono perigoso", async () => {

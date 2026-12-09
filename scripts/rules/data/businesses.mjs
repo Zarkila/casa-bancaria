@@ -1,6 +1,8 @@
 /**
- * Negócios (6 por nível) e perícias. Fonte: PDF p.5 ("Negócios", "Negócios de nível 1–3",
- * "Conduzindo um negócio").
+ * Negócios (6 por nível) e perícias. Fonte (v1.1): `A Casa Bancaria2.pdf` p.6 ("Negócios", "Negócios de
+ * nível 1–3", "Conduzindo um negócio"). Lucros alterados na v1.1: Artesãos 410, Taverna 710, Garimpeiro
+ * 2.400, Mercadoria 2.950, Caravana 2.100, Mina 2.600, Ruínas 9.800, Resgate 12.200, Frota 7.000,
+ * Colônia 8.600, Mercenários 32.900, Coroa 46.700.
  *
  * SKILLS[abrev dnd5e]: ability (abrev. dnd5e), abilityName, name, text ("Inteligência (Investigação)").
  * BUSINESSES[id]: name, level, risk (id de RISKS em complications.mjs), capital (po), dc, progress
@@ -43,20 +45,20 @@ function b(id, name, level, risk, capital, dc, progress, profit, skill) {
 export const BUSINESSES = deepFreeze(Object.fromEntries([
   b("penhores", "Penhores", 1, "baixo", 300, 10, 2, 200, "inv"),
   b("guarda-de-colheitas", "Guarda de colheitas", 1, "baixo", 400, 11, 2, 230, "sur"),
-  b("emprestimo-a-artesaos", "Empréstimo a artesãos", 1, "medio", 500, 12, 2, 450, "ins"),
-  b("reforma-de-uma-taverna", "Reforma de uma taverna", 1, "medio", 700, 13, 3, 780, "per"),
-  b("aposta-em-um-garimpeiro", "Aposta em um garimpeiro", 1, "alto", 800, 15, 3, 2900, "sur"),
-  b("mercadoria-sem-procedencia", "Mercadoria sem procedência", 1, "alto", 1000, 16, 3, 3600, "dec"),
+  b("emprestimo-a-artesaos", "Empréstimo a artesãos", 1, "medio", 500, 12, 2, 410, "ins"),
+  b("reforma-de-uma-taverna", "Reforma de uma taverna", 1, "medio", 700, 13, 3, 710, "per"),
+  b("aposta-em-um-garimpeiro", "Aposta em um garimpeiro", 1, "alto", 800, 15, 3, 2400, "sur"),
+  b("mercadoria-sem-procedencia", "Mercadoria sem procedência", 1, "alto", 1000, 16, 3, 2950, "dec"),
   b("cambio-de-moedas", "Câmbio de moedas", 2, "baixo", 1000, 12, 2, 600, "inv"),
   b("credito-a-guildas", "Crédito a guildas", 2, "baixo", 1500, 13, 3, 1000, "per"),
-  b("financiamento-de-caravana", "Financiamento de caravana", 2, "medio", 2000, 15, 3, 2300, "ins"),
-  b("concessao-de-uma-mina", "Concessão de uma mina", 2, "medio", 2500, 16, 3, 2900, "inv"),
-  b("expedicao-a-ruinas", "Expedição a ruínas", 2, "alto", 3000, 17, 4, 11900, "his"),
-  b("resgate-de-um-nobre-cativo", "Resgate de um nobre cativo", 2, "alto", 4000, 18, 4, 15500, "per"),
+  b("financiamento-de-caravana", "Financiamento de caravana", 2, "medio", 2000, 15, 3, 2100, "ins"),
+  b("concessao-de-uma-mina", "Concessão de uma mina", 2, "medio", 2500, 16, 3, 2600, "inv"),
+  b("expedicao-a-ruinas", "Expedição a ruínas", 2, "alto", 3000, 17, 4, 9800, "his"),
+  b("resgate-de-um-nobre-cativo", "Resgate de um nobre cativo", 2, "alto", 4000, 18, 4, 12200, "per"),
   b("hipotecas-de-terras", "Hipotecas de terras", 3, "baixo", 4000, 14, 3, 2600, "inv"),
   b("titulos-da-cidade", "Títulos da cidade", 3, "baixo", 5000, 15, 3, 2800, "his"),
-  b("frota-mercante", "Frota mercante", 3, "medio", 6000, 17, 4, 7800, "inv"),
-  b("fundacao-de-uma-colonia", "Fundação de uma colônia", 3, "medio", 8000, 18, 4, 9600, "sur"),
-  b("companhia-de-mercenarios", "Companhia de mercenários", 3, "alto", 10000, 20, 5, 44700, "itm"),
-  b("emprestimo-a-coroa", "Empréstimo à Coroa", 3, "alto", 15000, 21, 6, 69000, "per")
+  b("frota-mercante", "Frota mercante", 3, "medio", 6000, 17, 4, 7000, "inv"),
+  b("fundacao-de-uma-colonia", "Fundação de uma colônia", 3, "medio", 8000, 18, 4, 8600, "sur"),
+  b("companhia-de-mercenarios", "Companhia de mercenários", 3, "alto", 10000, 20, 5, 32900, "itm"),
+  b("emprestimo-a-coroa", "Empréstimo à Coroa", 3, "alto", 15000, 21, 6, 46700, "per")
 ].map((x) => [x.id, x])));

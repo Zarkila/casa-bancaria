@@ -1,22 +1,33 @@
 /**
  * Funções da equipe, salários, benefícios, contratação e vagas abertas.
- * Fonte: PDF p.1 ("Salários", "Funções") e p.2 ("Guarda", "Falta de funcionários").
+ * Fonte (v1.1): `A Casa Bancaria2.pdf` p.1 ("Equipe exigida", "Salários", "Funções") e p.2 ("Tesoureiro",
+ * "Guarda", "Investigador", "Investigador (opcional)", "Falta de funcionários").
  *
  * TIERS[id]: id, name, order (0 = Comum, 1 = Experiente, 2 = Mestre — "mais baixa" = menor order).
- * ROLES[id]: id, name, description, salary {comum, experiente, mestre} (po por funcionário, por negócio),
+ * ROLES[id]: id, name, description, optional (true = fora da equipe exigida: investigador),
+ *   salary {comum, experiente, mestre} (po por funcionário, por negócio),
  *   benefits {tier: efeitos}, benefitText {tier: texto}. Chaves de efeito dos benefícios:
  *     managerBonus ........ bônus do gerente nos testes de negócio
  *     fiscalLossReduction . fração de redução das perdas do Fiscal (0,25 = um quarto)
  *     calotLossReduction .. fração de redução das perdas de Calote
  *     fraudLossReduction .. fração de redução das perdas de Fraude
  *     incomeRate .......... taxa de renda dos depósitos (0,05 = 5%)
- *     securityBonus ....... bônus de Segurança (conta para o limite +10)
+ *     securityBonus ....... bônus de Segurança (conta para o limite +10; um só por função, não por guarda)
+ *     investigationBonus .. bônus do investigador nos testes de investigação dos casos
+ *     discardInnocentOnOpen  ao abrir um caso, o Mestre descarta de imediato um suspeito inocente
+ *                            (descartes automáticos nunca deixam menos de 2 suspeitos — CASE_RULES)
+ *     failByFiveAsFail .... uma falha por 5 ou mais na investigação conta como falha comum
  * ROLE_ORDER: ordem de exibição das funções.
- * HIRING_RULES: contratação/promoção/reposição.
+ * HIRING_RULES: contratação/promoção/reposição. optionalRoles/investigatorHire: o investigador não é
+ *   exigido; contratar Comum 100 po/1 descanso, Experiente 300 po/2, Mestre 600 po/5 (= 10× o salário e os
+ *   prazos de procura/reposição da regra geral). investigatorEachRest: ao fim de cada descanso longo testa
+ *   sozinho cada caso em aberto (não gasta o descanso do fundador; sucessos de ambos contam; suspeito não
+ *   investiga o próprio caso).
  * VACANCIES[id]: consequência de vaga aberta (efeitos estruturados + text). Chaves:
  *     noBusinessTests, unlessFounderPresent, businessTestDisadvantage, calotSeverityShift,
  *     fraudSeverityShift, depositsNoIncome, depositsNotCapital, securityPerVacancy,
- *     noNewBusiness, complication {id, severity}.
+ *     noNewBusiness, complication {id, severity}, casesOnlyByFounder (vaga de investigador: os casos só
+ *     avançam pelas investigações do fundador).
  */
 import { deepFreeze } from "./freeze.mjs";
 
@@ -26,7 +37,7 @@ export const TIERS = deepFreeze({
   mestre: { id: "mestre", name: "Mestre", order: 2 }
 });
 
-export const ROLE_ORDER = deepFreeze(["gerente", "escriba", "avaliador", "tesoureiro", "guarda"]);
+export const ROLE_ORDER = deepFreeze(["gerente", "escriba", "avaliador", "tesoureiro", "guarda", "investigador"]);
 
 export const ROLES = deepFreeze({
   gerente: {
@@ -84,6 +95,23 @@ export const ROLES = deepFreeze({
     salary: { comum: 5, experiente: 10, mestre: 25 },
     benefits: { comum: { securityBonus: 0 }, experiente: { securityBonus: 1 }, mestre: { securityBonus: 2 } },
     benefitText: { comum: "Segurança +0", experiente: "Segurança +1", mestre: "Segurança +2" }
+  },
+  investigador: {
+    id: "investigador",
+    name: "Investigador",
+    description: "Investiga os casos em aberto",
+    optional: true,
+    salary: { comum: 10, experiente: 30, mestre: 60 },
+    benefits: {
+      comum: { investigationBonus: 3 },
+      experiente: { investigationBonus: 5, discardInnocentOnOpen: true },
+      mestre: { investigationBonus: 7, discardInnocentOnOpen: true, failByFiveAsFail: true }
+    },
+    benefitText: {
+      comum: "Bônus +3",
+      experiente: "Bônus +5; ao abrir um caso, o Mestre descarta de imediato um suspeito inocente",
+      mestre: "Bônus +7; descarta um inocente como o Experiente, e uma falha por 5 ou mais conta como falha comum"
+    }
   }
 });
 
@@ -98,6 +126,20 @@ export const HIRING_RULES = deepFreeze({
   extraStaffAllowed: true,
   commonWorksUntilPromotionArrives: true,
   guardSecurityCountsTowardCap: true,
+  guardSecurityOnePerRole: true,
+  optionalRoles: ["investigador"],
+  investigatorHire: {
+    comum: { cost: 100, rests: 1 },
+    experiente: { cost: 300, rests: 2 },
+    mestre: { cost: 600, rests: 5 }
+  },
+  investigatorEachRest: {
+    testsEachOpenCase: true,
+    usesFounderRest: false,
+    successesOfBothCount: true,
+    suspectCannotInvestigateOwnCase: true,
+    bonusAddsToTests: true
+  },
   text: "Contratar um funcionário Experiente ou Mestre custa dez vezes o salário dele e leva 2 ou 5 descansos longos de procura, respectivamente. Recomenda-se um gerente Experiente no nível 2 e um Mestre no nível 3, pois as CDs dos negócios consideram esses bônus. Um gerente Mestre só aceita trabalhar em um banco de nível 2 ou superior."
 });
 
@@ -143,5 +185,11 @@ export const VACANCIES = deepFreeze({
     name: "Folha não paga",
     effects: { noNewBusiness: true, complication: { id: "revolta", severity: "media" } },
     text: "Nenhum negócio novo, e ocorre uma Revolta da equipe média"
+  },
+  investigador: {
+    id: "investigador",
+    name: "Investigador",
+    effects: { casesOnlyByFounder: true },
+    text: "Os casos só avançam pelas investigações do fundador"
   }
 });

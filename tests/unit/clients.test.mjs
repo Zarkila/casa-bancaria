@@ -95,13 +95,13 @@ describe("aceite de clientes especiais", () => {
   });
 
   it("[R-CLI-05] o valor soma aos depósitos no cofre; o ouro do fundador cede lugar (D-18); se não couber, VAULT_FULL", () => {
-    const b = mkBank({ size: "arca", city: 1000, founder: 800 });
+    const b = mkBank({ size: "arca", city: 2000, founder: 800 }); // arca de 3.000 (v1.1): 2.000 + 800 + 800 = 3.600
     const r = acceptClient(b, "bau-do-aventureiro");
     expect(vaultContents(r.bank).clients).toBe(800);
-    expect(vaultContents(r.bank).cityDeposits).toBe(1000);
+    expect(vaultContents(r.bank).cityDeposits).toBe(2000);
     expect(r.bank.funds.founder).toBe(200);
     expect(r.events.some((e) => e.type === "overflow" && e.amount === 600)).toBe(true);
-    const full = mkBank({ size: "arca", city: 1500, founder: 0 });
+    const full = mkBank({ size: "arca", city: 2500, founder: 0 }); // sobram 500 na arca de 3.000
     full.funds.items = [{ id: "g", name: "Gema", value: 0 }];
     expect(clientAcceptBlockers(full, "dote-de-uma-noiva").map((x) => x.code)).toEqual(["VAULT_FULL"]);
     expect(code(() => acceptClient(full, "dote-de-uma-noiva"))).toBe("VAULT_FULL");

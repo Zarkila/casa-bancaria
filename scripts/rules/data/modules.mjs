@@ -1,8 +1,10 @@
 /**
- * Módulos anti-complicação (10). Fonte: PDF p.6 ("Módulos").
+ * Módulos (13). Fonte (v1.1): `A Casa Bancaria2.pdf` p.8 ("Módulos": "existem para lidar com complicações e
+ * com clientes especiais"). Novos na v1.1: Sala de Audiências, Corretor de Clientes, Sala de Interrogatórios.
  *
  * MODULE_RULES: independentes; exigem só o nível; instalados uma única vez; recarga padrão 7 descansos.
- * MODULES[id]: name, against (ids de complicações; "Qualquer" = todas), againstText, level, cost (po),
+ * MODULES[id]: name, scope ("complicacoes" | "clientes" | "suspeitos"), against (ids de complicações;
+ *   "Qualquer" = todas as 8; vazio para clientes/suspeitos), againstText, level, cost (po),
  *   buildRests, item (item exigido, texto) ou null, consumesItem, rechargeRests (descansos entre usos;
  *   null = sem limite de usos), passive (efeito permanente, sem uso), effect (estruturado), text.
  *   Chaves de effect:
@@ -14,10 +16,18 @@
  *     founderRemoteTest ................... o fundador testa à distância com o próprio bônus
  *     lossMultiplier ...................... multiplica a perda em ouro (Fundo: 0,5)
  *     protectedVaultFraction .............. fração do conteúdo do cofre fora do alcance de assaltos
+ *     maxClientsBonus ..................... soma ao limite de clientes especiais (Sala de Audiências: +1)
+ *     forceClientOffer .................... o fundador exige que o Mestre ofereça um cliente especial:
+ *                                           {levelUpToBank, needsSlotAndVaultSpace, listFitsVault, smallestDie
+ *                                           (d4, d6, d8...), rerollIfOver, mayRefuse, cooldownEvenIfRefused,
+ *                                           gmApprovalFor (ids que ainda dependem do Mestre; se sair, pode rolar
+ *                                           de novo)}
+ *     investigationAdvantage .............. o fundador ou o investigador faz um teste de investigação com
+ *                                           vantagem (`by`: quem pode usar)
  */
 import { deepFreeze } from "./freeze.mjs";
 
-const ALL = ["calote", "assalto", "fiscal", "corrida", "revolta", "fraude"];
+const ALL = ["calote", "assalto", "fiscal", "corrida", "revolta", "fraude", "sabotagem", "vazamento"];
 
 export const MODULE_RULES = deepFreeze({
   independent: true,
@@ -29,6 +39,7 @@ export const MODULE_RULES = deepFreeze({
 export const MODULES = deepFreeze({
   "cobradores-de-dividas": {
     id: "cobradores-de-dividas",
+    scope: "complicacoes",
     name: "Cobradores de Dívidas",
     against: ["calote"],
     againstText: "Calote",
@@ -44,6 +55,7 @@ export const MODULES = deepFreeze({
   },
   "mural-dos-procurados": {
     id: "mural-dos-procurados",
+    scope: "complicacoes",
     name: "Mural dos Procurados",
     against: ["assalto"],
     againstText: "Assalto",
@@ -59,6 +71,7 @@ export const MODULES = deepFreeze({
   },
   "salao-dos-funcionarios": {
     id: "salao-dos-funcionarios",
+    scope: "complicacoes",
     name: "Salão dos Funcionários",
     against: ["revolta"],
     againstText: "Revolta",
@@ -74,6 +87,7 @@ export const MODULES = deepFreeze({
   },
   "corvos-mensageiros": {
     id: "corvos-mensageiros",
+    scope: "complicacoes",
     name: "Corvos Mensageiros",
     against: ALL,
     againstText: "Qualquer",
@@ -89,6 +103,7 @@ export const MODULES = deepFreeze({
   },
   "contador-juramentado": {
     id: "contador-juramentado",
+    scope: "complicacoes",
     name: "Contador Juramentado",
     against: ["fiscal"],
     againstText: "Fiscal",
@@ -104,6 +119,7 @@ export const MODULES = deepFreeze({
   },
   "arauto-da-praca": {
     id: "arauto-da-praca",
+    scope: "complicacoes",
     name: "Arauto da Praça",
     against: ["corrida"],
     againstText: "Corrida",
@@ -119,6 +135,7 @@ export const MODULES = deepFreeze({
   },
   "balanca-da-verdade": {
     id: "balanca-da-verdade",
+    scope: "complicacoes",
     name: "Balança da Verdade",
     against: ["fraude"],
     againstText: "Fraude",
@@ -134,6 +151,7 @@ export const MODULES = deepFreeze({
   },
   "fundo-da-guilda": {
     id: "fundo-da-guilda",
+    scope: "complicacoes",
     name: "Fundo da Guilda",
     against: ALL,
     againstText: "Qualquer",
@@ -149,6 +167,7 @@ export const MODULES = deepFreeze({
   },
   "selo-draconico": {
     id: "selo-draconico",
+    scope: "complicacoes",
     name: "Selo Dracônico",
     against: ["calote", "fiscal"],
     againstText: "Calote e Fiscal",
@@ -164,6 +183,7 @@ export const MODULES = deepFreeze({
   },
   "abobada-entre-planos": {
     id: "abobada-entre-planos",
+    scope: "complicacoes",
     name: "Abóbada Entre Planos",
     against: ["assalto"],
     againstText: "Assalto",
@@ -176,5 +196,64 @@ export const MODULES = deepFreeze({
     passive: true,
     effect: { protectedVaultFraction: 0.5 },
     text: "A Bag of Holding é consumida. Metade do conteúdo do cofre fica guardada fora do plano: assaltos calculam suas perdas apenas sobre o restante. Sem limite de usos."
+  },
+  "sala-de-audiencias": {
+    id: "sala-de-audiencias",
+    scope: "clientes",
+    name: "Sala de Audiências",
+    against: [],
+    againstText: "Clientes",
+    level: 2,
+    cost: 2500,
+    buildRests: 3,
+    item: null,
+    consumesItem: false,
+    rechargeRests: null,
+    passive: true,
+    effect: { maxClientsBonus: 1 },
+    text: "O limite de clientes especiais do banco aumenta em 1."
+  },
+  "corretor-de-clientes": {
+    id: "corretor-de-clientes",
+    scope: "clientes",
+    name: "Corretor de Clientes",
+    against: [],
+    againstText: "Clientes",
+    level: 2,
+    cost: 1500,
+    buildRests: 2,
+    item: null,
+    consumesItem: false,
+    rechargeRests: 7,
+    passive: false,
+    effect: {
+      forceClientOffer: {
+        levelUpToBank: true,
+        needsSlotAndVaultSpace: true,
+        listFitsVault: true,
+        smallestDie: true,
+        rerollIfOver: true,
+        mayRefuse: true,
+        cooldownEvenIfRefused: true,
+        gmApprovalFor: ["reserva-real"]
+      }
+    },
+    text: "Uma vez a cada 7 descansos longos, o fundador pode exigir que o Mestre ofereça um cliente especial. Ele escolhe o nível do cliente (igual ou inferior ao do banco) e precisa ter vaga e espaço no cofre. Liste os clientes desse nível cujo depósito caiba no cofre, role o menor dado que cubra a lista (d4, d6, d8...) e repita se o resultado passar do tamanho dela. O resultado é o cliente que o Mestre deve oferecer. O fundador pode recusá-lo, sem custo, mas o módulo só pode ser usado de novo depois de 7 descansos longos. A Reserva real ainda depende da aprovação do Mestre; se ela sair, o Mestre pode mandar rolar de novo."
+  },
+  "sala-de-interrogatorios": {
+    id: "sala-de-interrogatorios",
+    scope: "suspeitos",
+    name: "Sala de Interrogatórios",
+    against: [],
+    againstText: "Suspeitos",
+    level: 2,
+    cost: 1800,
+    buildRests: 2,
+    item: null,
+    consumesItem: false,
+    rechargeRests: 7,
+    passive: false,
+    effect: { investigationAdvantage: true, by: ["fundador", "investigador"] },
+    text: "Uma vez a cada 7 descansos longos, o fundador ou o investigador faz um teste de investigação com vantagem."
   }
 });

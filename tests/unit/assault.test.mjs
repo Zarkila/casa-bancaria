@@ -196,13 +196,13 @@ describe("resolução do assalto", () => {
     expect(r.events[0].text).toMatch(/Falha por 5 ou mais/);
   });
 
-  it("[R-ASS-10] [R-COM-20] grande assalto: 20% na falha e 50% na falha por 5+", async () => {
+  it("[R-ASS-10] [R-COM-20] grande assalto: 25% em qualquer falha (v1.1; a CD +2 entra na G04)", async () => {
     const b = mkBank({ founder: 1000, city: 2000 });
     const r1 = await resolveAssault(b, { great: true, source: "complication" }, ctxWith([d20For(b, -1)]));
-    expect(r1.losses).toMatchObject({ founder: 200, city: 400 });
+    expect(r1.losses).toMatchObject({ founder: 250, city: 500 });
     expect(r1.events[0].text).toMatch(/^Grande assalto/);
     const r2 = await resolveAssault(b, { great: true, source: "complication" }, ctxWith([d20For(b, -7)]));
-    expect(r2.losses).toMatchObject({ founder: 500, city: 1000 });
+    expect(r2.losses).toMatchObject({ founder: 250, city: 500 });
     expect(r2.events[2].reason).toBe("Grande assalto");
   });
 
@@ -354,7 +354,7 @@ describe("Mural dos Procurados (rolar de novo)", () => {
     expect(r.pending[0].context).toMatchObject({ great: true, extraBonus: 3, extraLabel: "Aviso do mendigo" });
     const rr = await applyAssaultReroll(r.bank, r.pending[0].context, ctxWith([d20For(r.bank, -1, { extraBonus: 3 })]));
     expect(rr.roll.security).toBe(sec(b) + 3);
-    expect(rr.losses).toMatchObject({ founder: 200, city: 400 });
+    expect(rr.losses).toMatchObject({ founder: 250, city: 500 }); // grande assalto: 25% (v1.1)
     expect(await acode(applyAssaultReroll(rr.bank, r.pending[0].context, ctxWith([1])))).toBe("REROLL_UNAVAILABLE");
   });
 

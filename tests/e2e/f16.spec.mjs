@@ -204,7 +204,7 @@ test.describe("F16", () => {
     expect(bankOpen.level).toBe(1);
     expect(bankOpen.staff.filter((s) => s.status === "ativo").map((s) => s.role).sort()).toEqual(["escriba", "gerente", "guarda"]);
 
-    // 5. Oferta + iniciar negócio (Penhores) pagando com a ficha (a arca está cheia de depósitos — D-289).
+    // 5. Oferta + iniciar negócio (Penhores) pagando com a ficha (não há ouro do fundador no cofre — D-289).
     const beforeStart = await sheetGold(gm, founderId);
     await tab(gm, "negocios");
     const row = bankWindow(gm).locator('.cb-business-row[data-business-id="penhores"]');
@@ -243,12 +243,13 @@ test.describe("F16", () => {
     const done = await bankData(gm);
     expect(done.businesses).toEqual([]);
     expect(done.restRun ?? null).toBeNull();
-    // Lucro: capital 300 + lucro 200 voltam ao fundador; a arca cheia manda tudo para a ficha (D-18).
-    // Com a arca cheia nada cabe no cofre: o histórico registra a conclusão como "Cofre cheio" (+500, fichas).
+    // Lucro: capital 300 + lucro 200 voltam ao fundador. v1.1: a arca guarda 3.000 po e os depósitos ocupam
+    // 2.000, então os 500 cabem no cofre (saldo do fundador); a ficha não muda.
     const concluded = done.ledger.filter((l) => /Conclusão de Penhores/.test(l.text ?? ""));
-    expect(concluded.map((l) => [l.type, l.amount, l.source])).toEqual([["overflow", 500, "external"]]);
+    expect(concluded.map((l) => [l.type, l.amount, l.source])).toEqual([["negocio-concluido", 500, "vault"]]);
+    expect(done.funds.founder).toBe(500);
     const afterProfit = await sheetGold(gm, founderId);
-    expect(afterProfit).toBe(afterStart + 500);
+    expect(afterProfit).toBe(afterStart);
     const restCard = await gm.evaluate(() => game.messages.contents.filter((m) => m.content.includes("descanso longo nº")).at(-1)?.content ?? "");
     expect(restCard).toContain("Penhores");
 
@@ -260,9 +261,8 @@ test.describe("F16", () => {
     const profitRow = bankWindow(gm).locator("tr.cb-ledger-row", { hasText: "Conclusão de Penhores" });
     await expect(profitRow).toHaveCount(1);
     await expect(profitRow).toContainText("+500");
-    await expect(profitRow).toContainText("Cofre cheio");
-    await expect(profitRow).toContainText("fichas");
-    await bankWindow(gm).locator("select.cb-history-filter").selectOption("overflow");
+    await expect(profitRow).not.toContainText("Cofre cheio");
+    await bankWindow(gm).locator("select.cb-history-filter").selectOption("negocio-concluido");
     await expect(bankWindow(gm).locator("tr.cb-ledger-row:not(.cb-hidden)", { hasText: "Conclusão de Penhores" })).toHaveCount(1);
     await expect(bankWindow(gm).locator("tr.cb-ledger-row:not(.cb-hidden)", { hasText: "Fundação" })).toHaveCount(0);
     await bankWindow(gm).locator("select.cb-history-filter").selectOption("");
@@ -301,7 +301,9 @@ test.describe("F16", () => {
     await expect(d.locator(".cb-assault-steps .cb-step")).toHaveCount(5);
     await d.locator("input[name=amount]").fill("150");
     await confirm(gm);
-    await expect.poll(async () => (await bankData(gm)).deposits.debt).toBe(150);
+    // v1.1: os 500 po do lucro ficaram no cofre; os 150 levados se dividem na proporção 500 : 2.000
+    // → fundador 30, cidade 120 (vira dívida).
+    await expect.poll(async () => (await bankData(gm)).deposits.debt).toBe(120);
     await expect(bankWindow(gm).locator(".cb-alerts")).toContainText("Dívida com os depositantes");
     await expect(bankWindow(gm).locator('button[data-action="repayDebt"]')).toBeVisible();
     await bankWindow(gm).locator('button[data-action="narratedAssault"]').click();

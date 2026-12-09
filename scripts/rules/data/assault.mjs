@@ -1,5 +1,6 @@
 /**
- * Assaltos (dados). Fonte: PDF p.4 ("Assaltos", "Assaltos narrados") + D-37 (grande assalto).
+ * Assaltos (dados). Fonte (v1.1): `A Casa Bancaria2.pdf` p.5 ("Assaltos", "Assaltos narrados") e p.7
+ * (Assalto grave: grande assalto; D-301).
  * A CD por nível e as faces do d6 aleatório ficam em LEVELS (levels.mjs).
  *
  * ASSAULT_RULES:
@@ -7,7 +8,9 @@
  *   failLossPct .......... falha: os ladrões levam 10% do conteúdo do cofre
  *   failByLossPct ........ falha por `failByMargin` ou mais: 25%
  *   failByMargin ......... 5
- *   great ................ grande assalto (D-37): mesma rolagem, 20% / 50%
+ *   great ................ grande assalto: o mesmo teste com a CD aumentada em `dcBonus` (2), e qualquer falha
+ *                          leva 25% do cofre (failLossPct = failByLossPct = 0,25). As Gárgulas não valem nele
+ *                          (D-301). Substitui a D-37 (20%/50%).
  *   randomCheckEveryRests  d6 de assalto aleatório a cada 7 descansos (da abertura — D-20)
  *   randomDie ............ "1d6"
  *   proportionalLoss ..... ouro do fundador e dos depositantes perdidos na mesma proporção
@@ -25,7 +28,7 @@ export const ASSAULT_RULES = deepFreeze({
   failLossPct: 0.1,
   failByLossPct: 0.25,
   failByMargin: 5,
-  great: { failLossPct: 0.2, failByLossPct: 0.5 },
+  great: { dcBonus: 2, failLossPct: 0.25, failByLossPct: 0.25 },
   lossBase: "conteudo-do-cofre",
   randomCheckEveryRests: 7,
   randomDie: "1d6",

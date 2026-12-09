@@ -214,12 +214,13 @@ describe("vault — troca de cofre", () => {
   });
 
   it("[R-COF-15] [R-COF-27] não troca para um cofre menor que gemas, objetos e depósitos (D-141); ouro do fundador não bloqueia", () => {
+    // arca de 3.000 (v1.1): 1.500 de depósitos + 1.700 de gema/cliente não cabem
     const b = bankWith({ material: "pedra", size: "armario", founder: 3000 });
     b.deposits.city = 1500;
-    b.funds.items = [{ id: "g", name: "Gema", value: 700 }];
+    b.funds.items = [{ id: "g", name: "Gema", value: 1700 }];
     expect(code(() => buyVault(b, { material: "ferro", size: "arca" }))).toBe("VAULT_TOO_SMALL");
     b.funds.items = [];
-    b.clients = [{ id: "c", clientId: "x", amount: 700 }];
+    b.clients = [{ id: "c", clientId: "x", amount: 1700 }];
     expect(code(() => buyVault(b, { material: "ferro", size: "arca" }))).toBe("VAULT_TOO_SMALL");
     b.clients = [];
     const r = buyVault(b, { material: "ferro", size: "arca" });
@@ -228,7 +229,7 @@ describe("vault — troca de cofre", () => {
 
   it("[R-COF-26] [R-COF-27] ao concluir um cofre menor, o ouro do fundador excedente vai para a ficha", () => {
     const b = bankWith({ material: "pedra", size: "armario", founder: 3000 });
-    b.deposits.city = 1500;
+    b.deposits.city = 2500; // arca de 3.000 (v1.1): sobram 500 para o fundador
     let x = buyVault(b, { material: "ferro", size: "arca" }).bank; // fundador fica com 2400
     const done = rests(x, 3);
     expect(done.bank.funds.founder).toBe(500);
@@ -238,7 +239,7 @@ describe("vault — troca de cofre", () => {
   it("[R-COF-26] se depósitos cresceram durante a obra e não cabem, aviso + pendência ao mestre", () => {
     const b = bankWith({ material: "pedra", size: "armario", founder: 600 });
     let x = buyVault(b, { material: "ferro", size: "arca" }).bank;
-    x.deposits.city = 2500;
+    x.deposits.city = 3500; // 500 além da arca de 3.000 (v1.1)
     const item = x.construction[0];
     const r = completeVault(x, item);
     expect(r.bank.funds.founder).toBe(0);

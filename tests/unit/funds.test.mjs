@@ -16,8 +16,8 @@ function bankWith(over = {}) {
 }
 
 describe("funds — capacidade e conteúdo", () => {
-  it("[R-COF-15] capacidade pelo tamanho: arca 2.000, armário 20.000, câmara sem limite", () => {
-    expect(vaultCapacity(bankWith())).toBe(2000);
+  it("[R-COF-15] capacidade pelo tamanho: arca 3.000, armário 20.000, câmara sem limite", () => {
+    expect(vaultCapacity(bankWith())).toBe(3000); // v1.1: arca até 3.000 po (era 2.000); a G02 tira o ouro do fundador do limite
     expect(vaultCapacity(bankWith({ vault: { material: "pedra", size: "armario", enchantments: [] } }))).toBe(20000);
     expect(vaultCapacity(bankWith({ vault: { material: "pedra", size: "camara", enchantments: [] } }))).toBe(Infinity);
     expect(code(() => vaultCapacity(bankWith({ vault: { material: "pedra", size: "baú", enchantments: [] } })))).toBe(
@@ -31,10 +31,10 @@ describe("funds — capacidade e conteúdo", () => {
       clients: [{ id: "c1", clientId: "x", amount: 200 }, { id: "c2", clientId: "reliquia" }]
     });
     expect(vaultContents(bank)).toEqual({ founder: 100, items: 50, cityDeposits: 1000, clients: 200, total: 1350 });
-    expect(freeSpace(bank)).toBe(650);
+    expect(freeSpace(bank)).toBe(1650); // 3.000 − 1.350
   });
   it("[R-COF-15] espaço livre nunca é negativo", () => {
-    expect(freeSpace(bankWith({ deposits: { city: 2500, debt: 0 } }))).toBe(0);
+    expect(freeSpace(bankWith({ deposits: { city: 3500, debt: 0 } }))).toBe(0);
   });
 });
 
@@ -86,7 +86,7 @@ describe("funds — receber", () => {
     expect(receive(bankWith(), 1).bank.ledger[0].type).toBe("receita");
   });
   it("[R-COF-26] cofre cheio: o ouro do fundador que não cabe vai para a ficha, com aviso", () => {
-    const bank = bankWith({ deposits: { city: 1800, debt: 0 } });
+    const bank = bankWith({ deposits: { city: 2800, debt: 0 } }); // arca de 3.000: sobram 200
     const r = receive(bank, 500);
     expect(r.kept).toBe(200);
     expect(r.overflow).toBe(300);
@@ -95,15 +95,16 @@ describe("funds — receber", () => {
     expect(r.bank.ledger[1]).toMatchObject({ type: "overflow", amount: 300, source: "external" });
   });
   it("[R-COF-26] depósitos da cidade/clientes têm prioridade: makeRoom tira ouro do fundador", () => {
-    const bank = bankWith({ funds: { founder: 1500, items: [{ id: "g", name: "Gema", value: 300 }] } });
+    // arca de 3.000 (v1.1): 2.500 + 300 = 2.800 → sobram 200
+    const bank = bankWith({ funds: { founder: 2500, items: [{ id: "g", name: "Gema", value: 300 }] } });
     const r = makeRoom(bank, 1000);
     expect(r.overflow).toBe(800);
     expect(r.shortfall).toBe(0);
-    expect(r.bank.funds.founder).toBe(700);
+    expect(r.bank.funds.founder).toBe(1700);
     expect(r.events[0]).toMatchObject({ type: "overflow", amount: 800 });
     expect(r.bank.ledger[0]).toMatchObject({ type: "overflow", amount: -800, source: "vault" });
-    const tight = makeRoom(bank, 2000);
-    expect(tight.overflow).toBe(1500);
+    const tight = makeRoom(bank, 3000); // faltam 2.800: sai todo o ouro (2.500), a gema fica
+    expect(tight.overflow).toBe(2500);
     expect(tight.shortfall).toBe(300);
     const roomy = makeRoom(bank, 100);
     expect(roomy).toMatchObject({ overflow: 0, shortfall: 0, events: [] });
@@ -122,8 +123,8 @@ describe("funds — transferências com a ficha", () => {
     expect(code(() => depositToVault(bankWith(), 10, { contributors: [] }))).toBe("CONTRIBUTIONS_MISMATCH");
   });
   it("[R-COF-15] depósito não pode exceder a capacidade", () => {
-    expect(code(() => depositToVault(bankWith(), 2001))).toBe("VAULT_FULL");
-    expect(depositToVault(bankWith(), 2000).bank.funds.founder).toBe(2000);
+    expect(code(() => depositToVault(bankWith(), 3001))).toBe("VAULT_FULL");
+    expect(depositToVault(bankWith(), 3000).bank.funds.founder).toBe(3000);
   });
   it("[R-REQ-10] saque do cofre para a ficha", () => {
     const bank = bankWith({ funds: { founder: 300, items: [] } });
@@ -140,14 +141,14 @@ describe("funds — gemas e objetos", () => {
     const r = addItem(bankWith(), { name: "Rubi", value: 500 });
     expect(r.item).toEqual({ id: "item", name: "Rubi", value: 500 });
     expect(vaultContents(r.bank).items).toBe(500);
-    expect(freeSpace(r.bank)).toBe(1500);
+    expect(freeSpace(r.bank)).toBe(2500);
     const r2 = addItem(r.bank, { name: "Relíquia sob custódia", value: 0 });
     expect(r2.item.id).toBe("item-2");
     expect(addItem(r.bank, { id: "coroa", name: "Coroa", value: 1 }).item.id).toBe("coroa");
     expect(r.events[0].type).toBe("item-added");
   });
   it("[R-COF-15] item que não cabe no cofre é recusado", () => {
-    expect(code(() => addItem(bankWith(), { name: "Estátua", value: 2001 }))).toBe("VAULT_FULL");
+    expect(code(() => addItem(bankWith(), { name: "Estátua", value: 3001 }))).toBe("VAULT_FULL");
     expect(code(() => addItem(bankWith(), { name: " ", value: 1 }))).toBe("INVALID_ITEM");
     expect(code(() => addItem(bankWith(), null))).toBe("INVALID_ITEM");
     expect(code(() => addItem(bankWith(), { name: "X", value: -5 }))).toBe("INVALID_AMOUNT");
@@ -167,7 +168,7 @@ describe("funds — correções da revisão F02", () => {
     const { createBank } = await import("../../scripts/rules/state.mjs");
     const { receive } = await import("../../scripts/rules/funds.mjs");
     const { bank } = createBank({ id: "b", name: "B", founderActorId: "a", settlement: "V", authorized: true });
-    const full = { ...bank, level: 1, deposits: { ...bank.deposits, city: 2000 } };
+    const full = { ...bank, level: 1, deposits: { ...bank.deposits, city: 3000 } }; // arca de 3.000 cheia
     const r = receive(full, 300, { reason: "Lucro" });
     expect(r.kept).toBe(0);
     expect(r.overflow).toBe(300);

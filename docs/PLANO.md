@@ -159,7 +159,7 @@ Fonte das regras: `A Casa Bancaria2.pdf` (texto em `docs/regras-pdf.txt`; o anti
 O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades novas) está resumido aqui.
 
 ### Parte A — regras novas
-- [ ] G01 Texto e rastreio das regras novas + tabelas de dados (lucros, arca 3.000, nomes traduzidos, extraordinários novos/alterados, investigador, módulos novos, complicações d8 com Sabotagem/Vazamento, ecos, nº de suspeitos, limite de clientes)
+- [x] G01 Texto e rastreio das regras novas + tabelas de dados (lucros, arca 3.000, nomes traduzidos, extraordinários novos/alterados, investigador, módulos novos, complicações d8 com Sabotagem/Vazamento, ecos, nº de suspeitos, limite de clientes)
 - [ ] G02 Cofre e fundos: ouro do fundador sem limite (capacidade só para depósitos e clientes), cofre de carvalho incluso por nível + crédito (D-300), ampliar mantém encantamentos, trocar material perde, encantamento do Arquimago fora do limite
 - [ ] G03 Equipe, clientes e módulos: investigador (opcional), regras dos extraordinários (renda até 8%, guardas: só o maior), extraordinários alterados e novos (efeitos fora de casos), renda dos clientes com tesoureiro, Sala de Audiências, Corretor de Clientes, sustos (Sabujo/Sentinela)
 - [ ] G04 Complicações v2: só na falha, gravidade 1–2/3–4/5+, d8, Sabotagem, Vazamento, Fraude e Assalto grave novos (grande assalto CD +2, 25%), Diabo/Vampiro/Bruxa/Esqueletos/Ogro/Gárgulas (D-301), defesa inutilizada e reparo

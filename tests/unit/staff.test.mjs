@@ -63,14 +63,15 @@ function rests(bank, n) {
 
 describe("staff — exigência e vagas", () => {
   it("[R-EQP-01] [R-EQP-02] [R-EQP-03] equipe exigida pelo nível; nível 0 não exige ninguém", () => {
-    expect(requiredStaff(mkBank({ level: 0 }))).toEqual({ gerente: 0, escriba: 0, avaliador: 0, tesoureiro: 0, guarda: 0 });
-    expect(requiredStaff(mkBank({ level: 1 }))).toEqual({ gerente: 1, escriba: 1, avaliador: 0, tesoureiro: 0, guarda: 1 });
-    expect(requiredStaff(mkBank({ level: 3 }))).toEqual({ gerente: 1, escriba: 3, avaliador: 1, tesoureiro: 1, guarda: 6 });
+    // v1.1: o investigador entra na tabela como opcional (0 em todos os níveis)
+    expect(requiredStaff(mkBank({ level: 0 }))).toEqual({ gerente: 0, escriba: 0, avaliador: 0, tesoureiro: 0, guarda: 0, investigador: 0 });
+    expect(requiredStaff(mkBank({ level: 1 }))).toEqual({ gerente: 1, escriba: 1, avaliador: 0, tesoureiro: 0, guarda: 1, investigador: 0 });
+    expect(requiredStaff(mkBank({ level: 3 }))).toEqual({ gerente: 1, escriba: 3, avaliador: 1, tesoureiro: 1, guarda: 6, investigador: 0 });
   });
 
   it("[R-VAG-01] equipe completa não tem vagas; morrer/ser preso/ir embora abre vaga", () => {
     const bank = mkBank({ level: 2 });
-    expect(vacancies(bank)).toEqual({ gerente: 0, escriba: 0, avaliador: 0, tesoureiro: 0, guarda: 0 });
+    expect(vacancies(bank)).toEqual({ gerente: 0, escriba: 0, avaliador: 0, tesoureiro: 0, guarda: 0, investigador: 0 });
     expect(vacancyEffects(bank).total).toBe(0);
     let r = removeStaff(bank, "guarda-1", "morte");
     expect(r.opensVacancy).toBe(1);
@@ -78,7 +79,7 @@ describe("staff — exigência e vagas", () => {
     expect(r.events.at(-1).text).toContain("Vaga de guarda aberta");
     r = removeStaff(r.bank, "gerente-1", "prisao");
     r = removeStaff(r.bank, "escriba-1", "saida");
-    expect(vacancies(r.bank)).toEqual({ gerente: 1, escriba: 1, avaliador: 0, tesoureiro: 0, guarda: 1 });
+    expect(vacancies(r.bank)).toEqual({ gerente: 1, escriba: 1, avaliador: 0, tesoureiro: 0, guarda: 1, investigador: 0 });
     expect(activeStaff(r.bank)).toHaveLength(3);
     expect(bank.staff).toHaveLength(6); // não muta
   });
@@ -103,7 +104,7 @@ describe("staff — exigência e vagas", () => {
   it("[R-VAG-03] [R-VAG-04] [R-VAG-05] [R-VAG-06] [R-VAG-07] [R-VAG-08] consequências estruturadas das vagas", () => {
     const bank = mkBank({ level: 3, staff: [st("escriba"), st("guarda"), st("guarda")] });
     const v = vacancyEffects(bank);
-    expect(v.vacancies).toEqual({ gerente: 1, escriba: 2, avaliador: 1, tesoureiro: 1, guarda: 4 });
+    expect(v.vacancies).toEqual({ gerente: 1, escriba: 2, avaliador: 1, tesoureiro: 1, guarda: 4, investigador: 0 });
     expect(v.total).toBe(9);
     expect(v).toMatchObject({
       managerVacant: true, founderCovers: false, noBusinessTests: true, businessTestDisadvantage: true,
@@ -169,26 +170,26 @@ describe("staff — benefícios das funções", () => {
   it("[R-EXT-01] extraordinário ocupa uma vaga e substitui o benefício da função", () => {
     const bank = mkBank({ staff: [xo("gerente", "diabo-contratual"), st("escriba"), st("guarda")] });
     expect(vacancies(bank).gerente).toBe(0);
-    expect(managerTestBonus(bank)).toBe(8);
+    expect(managerTestBonus(bank)).toBe(9); // v1.1: Diabo +9
     const b = roleBenefit(bank, "gerente");
-    expect(b).toMatchObject({ normals: 0, lowestTier: null, managerBonus: 8 });
+    expect(b).toMatchObject({ normals: 0, lowestTier: null, managerBonus: 9 });
     expect(b.extraordinary).toEqual([
       expect.objectContaining({ id: "diabo-contratual", role: "gerente", count: 1, custom: false, effects: expect.objectContaining({ favorOnGrave: true }) })
     ]);
-    // escriba extraordinário sem chave de redução e sem normais: 0
-    const modron = mkBank({ staff: [xo("escriba", "modron-contador")] });
-    expect(roleBenefit(modron, "escriba").fiscalLossReduction).toBe(0);
+    // escriba extraordinário sem chave de redução e sem normais: 0 (v1.1: o Modron agora reduz o Fiscal)
+    const fantasma = mkBank({ staff: [xo("escriba", "fantasma-do-antigo-notario")] });
+    expect(roleBenefit(fantasma, "escriba").fiscalLossReduction).toBe(0);
   });
 
   it("[R-EXT-03] extraordinário sempre aplica a vantagem; categoria mais baixa só entre os normais (D-24)", () => {
-    // Diabo (+8) + gerente Comum extra → 8
+    // Diabo (+9, v1.1) + gerente Comum extra → 9
     let bank = mkBank({ staff: [xo("gerente", "diabo-contratual"), st("gerente", "comum")] });
-    expect(managerTestBonus(bank)).toBe(8);
+    expect(managerTestBonus(bank)).toBe(9);
     // 3 escribas: Diabrete + 2 Comuns → metade (do Diabrete)
     bank = mkBank({ level: 3, staff: [xo("escriba", "diabrete-arquivista"), st("escriba"), st("escriba")] });
     expect(roleBenefit(bank, "escriba").fiscalLossReduction).toBe(0.5);
-    // Modron não define redução do Fiscal → vale a categoria mais baixa dos normais
-    bank = mkBank({ level: 3, staff: [xo("escriba", "modron-contador"), st("escriba", "experiente"), st("escriba", "mestre")] });
+    // Fantasma não define redução do Fiscal → vale a categoria mais baixa dos normais
+    bank = mkBank({ level: 3, staff: [xo("escriba", "fantasma-do-antigo-notario"), st("escriba", "experiente"), st("escriba", "mestre")] });
     expect(roleBenefit(bank, "escriba").fiscalLossReduction).toBe(0.25);
     // Dragonete: Calote à metade (vantagem) e Fraude pela categoria mais baixa dos normais
     bank = mkBank({ level: 2, staff: [xo("avaliador", "dragonete-avaliador"), st("avaliador", "experiente")] });
@@ -200,7 +201,7 @@ describe("staff — benefícios das funções", () => {
     // vários extraordinários na mesma função: o melhor valor da chave
     bank = mkBank({ staff: [xo("gerente", "diabo-contratual"), xo("gerente", "esfinge-aposentada")] });
     expect(roleBenefit(bank, "gerente").extraordinary).toHaveLength(2);
-    expect(managerTestBonus(bank)).toBe(8);
+    expect(managerTestBonus(bank)).toBe(9);
   });
 
   it("[R-FUN-07] taxa de renda: 5% sem tesoureiro nos níveis 1–2; taxa do tesoureiro quando há um", () => {
@@ -211,25 +212,26 @@ describe("staff — benefícios das funções", () => {
 
   it("[R-EXT-15] [R-EXT-32] [R-EXT-35] [R-EXT-10] tesoureiros extraordinários e Vampiro (D-27, D-111, D-116)", () => {
     const lvl3 = (staff) => mkBank({ level: 3, staff });
-    expect(incomeRate(lvl3([xo("tesoureiro", "modron-contador")]))).toBe(0.05);
-    expect(incomeRate(lvl3([xo("tesoureiro", "dao-contador-de-gemas")]))).toBe(0.07);
+    // v1.1: Modron tesoureiro 7%; Dao +3% (5% + 3% = 8%); Vampiro +2%. O teto de 8% é da G03.
+    expect(incomeRate(lvl3([xo("tesoureiro", "modron-contador")]))).toBe(0.07);
+    expect(incomeRate(lvl3([xo("tesoureiro", "dao-contador-de-gemas")]))).toBe(0.08);
     expect(incomeRate(lvl3([xo("tesoureiro", "naga-guardia")]))).toBe(0.06);
     expect(incomeRate(lvl3([xo("tesoureiro", "mimico-domesticado")]))).toBe(0.05);
     // D-138: máximo entre a categoria mais baixa dos normais e os extraordinários
-    expect(roleBenefit(lvl3([xo("tesoureiro", "dao-contador-de-gemas"), st("tesoureiro", "mestre")]), "tesoureiro").incomeRate).toBe(0.07);
+    expect(roleBenefit(lvl3([xo("tesoureiro", "dao-contador-de-gemas"), st("tesoureiro", "mestre")]), "tesoureiro").incomeRate).toBe(0.08);
     expect(incomeRate(lvl3([xo("tesoureiro", "mimico-domesticado"), st("tesoureiro", "mestre")]))).toBe(0.07);
     expect(incomeRate(lvl3([xo("tesoureiro", "naga-guardia"), st("tesoureiro", "mestre")]))).toBe(0.07);
     expect(incomeRate(lvl3([xo("tesoureiro", "naga-guardia"), st("tesoureiro", "comum")]))).toBe(0.06);
-    // Vampiro: +1% soma à taxa do tesoureiro
-    expect(incomeRate(lvl3([xo("gerente", "vampiro-banqueiro"), xo("tesoureiro", "dao-contador-de-gemas")]))).toBe(0.08);
-    expect(incomeRate(lvl3([xo("gerente", "vampiro-banqueiro"), st("tesoureiro", "experiente")]))).toBe(0.07);
-    // nível 1 sem tesoureiro: 5% + 1%
-    expect(incomeRate(mkBank({ level: 1, staff: [xo("gerente", "vampiro-banqueiro")] }))).toBe(0.06);
+    // Vampiro: +2% soma à taxa do tesoureiro (exemplos sem passar de 8%; o teto é da G03)
+    expect(incomeRate(lvl3([xo("gerente", "vampiro-banqueiro"), xo("tesoureiro", "naga-guardia")]))).toBe(0.08);
+    expect(incomeRate(lvl3([xo("gerente", "vampiro-banqueiro"), st("tesoureiro", "experiente")]))).toBe(0.08);
+    // nível 1 sem tesoureiro: 5% + 2%
+    expect(incomeRate(mkBank({ level: 1, staff: [xo("gerente", "vampiro-banqueiro")] }))).toBe(0.07);
     // vaga de tesoureiro exigido: nada rende, nem com Vampiro
     expect(incomeRate(lvl3([xo("gerente", "vampiro-banqueiro")]))).toBe(0);
   });
 
-  it("[R-EXT-10] o +1% do Vampiro só soma quando a taxa é maior que 0 (D-132)", () => {
+  it("[R-EXT-10] o +2% do Vampiro só soma quando a taxa é maior que 0 (D-132)", () => {
     const catalog = mergeCustom(defaultCatalog(), {
       extraordinary: [{ id: "avarento", name: "Avarento", roles: ["tesoureiro"], effects: { incomeRate: 0 } }]
     });

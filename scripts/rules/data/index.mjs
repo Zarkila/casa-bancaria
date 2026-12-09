@@ -1,5 +1,5 @@
 /**
- * Ponto único das tabelas do PDF + catálogo usado pelas regras (`ctx.catalog`).
+ * Ponto único das tabelas do PDF (v1.1: `A Casa Bancaria2.pdf`) + catálogo usado pelas regras (`ctx.catalog`).
  *
  * defaultCatalog() → catálogo congelado com mapas por id:
  *   levels, levelPerks, bankRules · tiers, roles, roleOrder, hiring, vacancyCauses, vacancies ·
@@ -7,6 +7,7 @@
  *   vaultGrid, vaultImmunities, vaultRules, enchantments · defenseCategories, defenses, security ·
  *   deposits · clients, clientRules · skills, businesses, businessRules · risks, severities,
  *   severityOrder, severityByResult, complications, complicationOrder, complicationRules ·
+ *   severityByFailure (v1.1), severityByResult (legado v1.0) · cases, echoRules, echoes, echoOrder ·
  *   modules, moduleRules · assault, narratedRules, narratedSteps.
  *
  * mergeCustom(catalog, custom) → novo catálogo com itens personalizados do mestre (D-31):
@@ -28,9 +29,10 @@ import { DEPOSIT_RULES } from "./deposits.mjs";
 import { CLIENTS, CLIENT_RULES } from "./clients.mjs";
 import { SKILLS, BUSINESSES, BUSINESS_RULES } from "./businesses.mjs";
 import {
-  RISKS, SEVERITIES, SEVERITY_ORDER, SEVERITY_BY_RESULT, COMPLICATIONS, COMPLICATION_ORDER,
-  COMPLICATION_RULES
+  RISKS, SEVERITIES, SEVERITY_ORDER, SEVERITY_BY_RESULT, SEVERITY_BY_FAILURE, COMPLICATIONS,
+  COMPLICATION_ORDER, COMPLICATION_RULES
 } from "./complications.mjs";
+import { CASE_RULES, ECHO_RULES, ECHOES, ECHO_ORDER } from "./cases.mjs";
 import { MODULES, MODULE_RULES } from "./modules.mjs";
 import { ASSAULT_RULES, NARRATED_RULES, NARRATED_STEPS } from "./assault.mjs";
 
@@ -44,6 +46,7 @@ export * from "./deposits.mjs";
 export * from "./clients.mjs";
 export * from "./businesses.mjs";
 export * from "./complications.mjs";
+export * from "./cases.mjs";
 export * from "./modules.mjs";
 export * from "./assault.mjs";
 
@@ -83,9 +86,14 @@ export function defaultCatalog() {
     severities: SEVERITIES,
     severityOrder: SEVERITY_ORDER,
     severityByResult: SEVERITY_BY_RESULT,
+    severityByFailure: SEVERITY_BY_FAILURE,
     complications: COMPLICATIONS,
     complicationOrder: COMPLICATION_ORDER,
     complicationRules: COMPLICATION_RULES,
+    cases: CASE_RULES,
+    echoRules: ECHO_RULES,
+    echoes: ECHOES,
+    echoOrder: ECHO_ORDER,
     modules: MODULES,
     moduleRules: MODULE_RULES,
     assault: ASSAULT_RULES,
@@ -119,7 +127,7 @@ function checkBase(kind, item, map) {
 function normalizeExtraordinary(item, catalog) {
   checkBase("funcionário", item, catalog.extraordinary);
   if (!Array.isArray(item.roles) || item.roles.length === 0 || !item.roles.every((r) => has(catalog.roles, r))) {
-    throw invalid("funcionário", item, "funções inválidas (use gerente, escriba, avaliador, tesoureiro ou guarda)");
+    throw invalid("funcionário", item, "funções inválidas (use gerente, escriba, avaliador, tesoureiro, guarda ou investigador)");
   }
   const hireCost = item.hireCost ?? null;
   if (hireCost !== null && !isNum(hireCost)) throw invalid("funcionário", item, "custo de contratação inválido");

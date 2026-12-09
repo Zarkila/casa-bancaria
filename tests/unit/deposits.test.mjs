@@ -78,9 +78,10 @@ describe("chegada dos depósitos da cidade", () => {
   });
 
   it("[R-DEP-04] [R-DEP-06] nível 1 na arca: o ouro do fundador cede lugar aos depósitos (D-18)", () => {
-    const r = syncCityDeposits(mkBank({ level: 1, size: "arca", founder: 500 }));
+    // arca de 3.000 (v1.1): 2.000 de depósitos + 1.500 do fundador → 500 do fundador saem
+    const r = syncCityDeposits(mkBank({ level: 1, size: "arca", founder: 1500 }));
     expect(r.bank.deposits.city).toBe(2000);
-    expect(r.bank.funds.founder).toBe(0);
+    expect(r.bank.funds.founder).toBe(1000);
     expect(r.events.map((e) => e.type)).toEqual(["city-deposits-arrived", "overflow"]);
   });
 
@@ -103,20 +104,20 @@ describe("chegada dos depósitos da cidade", () => {
 
   it("[R-DEP-06] não excedem a capacidade; o excedente entra quando houver cofre maior", () => {
     const b = mkBank({ level: 2, size: "arca", founder: 300, items: [{ id: "g", name: "Gema", value: 100 }] });
-    const r = syncCityDeposits(b);
-    expect(r.bank.deposits.city).toBe(1900);
+    const r = syncCityDeposits(b); // arca de 3.000 (v1.1) − gema 100 = 2.900
+    expect(r.bank.deposits.city).toBe(2900);
     expect(r.bank.funds.founder).toBe(0);
     expect(r.bank.funds.items).toHaveLength(1);
-    expect(r.waiting).toBe(8100);
+    expect(r.waiting).toBe(7100);
     expect(r.events.map((e) => e.type)).toEqual(["city-deposits-arrived", "overflow", "city-deposits-waiting"]);
-    expect(cityDepositStatus(r.bank).waiting).toBe(8100);
+    expect(cityDepositStatus(r.bank).waiting).toBe(7100);
     // cofre cheio: nada entra, só o aviso
     const again = syncCityDeposits(r.bank);
     expect(again.added).toBe(0);
     expect(again.events.map((e) => e.type)).toEqual(["city-deposits-waiting"]);
     // cofre maior: o excedente entra
     const bigger = syncCityDeposits({ ...r.bank, vault: { ...r.bank.vault, size: "armario" } });
-    expect(bigger.added).toBe(8100);
+    expect(bigger.added).toBe(7100);
     expect(bigger.bank.deposits.city).toBe(10000);
   });
 
@@ -153,15 +154,16 @@ describe("renda dos depósitos", () => {
 
   it("[R-DEP-17] [R-EXT-15] [R-EXT-32] [R-EXT-35] tesoureiros extraordinários: 5% base + bônus da criatura", () => {
     const lvl3 = (t) => mkBank({ level: 3, city: 40000, staff: [t] });
-    expect(depositIncome(lvl3(xo("tesoureiro", "modron-contador")))).toBe(2000);
-    expect(depositIncome(lvl3(xo("tesoureiro", "dao-contador-de-gemas")))).toBe(2800);
+    // v1.1: Modron tesoureiro 7%; Dao 5% + 3% = 8%
+    expect(depositIncome(lvl3(xo("tesoureiro", "modron-contador")))).toBe(2800);
+    expect(depositIncome(lvl3(xo("tesoureiro", "dao-contador-de-gemas")))).toBe(3200);
     expect(depositIncome(lvl3(xo("tesoureiro", "naga-guardia")))).toBe(2400);
     expect(depositIncome(lvl3(xo("tesoureiro", "mimico-domesticado")))).toBe(2000);
   });
 
-  it("[R-EXT-10] Vampiro banqueiro: +1% na renda dos depósitos", () => {
+  it("[R-EXT-10] Vampiro banqueiro: +2% na renda dos depósitos (v1.1)", () => {
     const b = mkBank({ level: 3, city: 40000, staff: [xo("gerente", "vampiro-banqueiro"), st("tesoureiro")] });
-    expect(depositIncome(b)).toBe(2400);
+    expect(depositIncome(b)).toBe(2800); // 40.000 × (5% + 2%)
   });
 
   it("[R-DEP-18] a renda é arredondada ao po mais próximo (0,5 para cima)", () => {
@@ -170,11 +172,13 @@ describe("renda dos depósitos", () => {
   });
 
   it("[R-DEP-08] a renda pertence ao fundador: entra no saldo dele (excedente vai para a ficha) e pode ser gasta", () => {
-    const b = mkBank({ level: 1, size: "arca", city: 2000, rest: 7 });
+    // arca de 3.000 (v1.1): 2.000 + 950 → só cabem 50 dos 100
+    const b = mkBank({ level: 1, size: "arca", city: 2000, founder: 950, rest: 7 });
     const r = collectDepositIncome(b);
     expect(r.amount).toBe(100);
-    expect(r.overflow).toBe(100);
-    expect(r.events.map((e) => e.type)).toEqual(["overflow"]);
+    expect(r.overflow).toBe(50);
+    expect(r.events.map((e) => e.type)).toEqual(["receipt", "overflow"]);
+    expect(r.bank.funds.founder).toBe(1000);
     const ok = collectDepositIncome(mkBank({ level: 1, size: "camara", city: 2000, rest: 7 }));
     expect(pay(ok.bank, 100, { reason: "Qualquer coisa" }).bank.funds.founder).toBe(0);
   });
@@ -345,13 +349,13 @@ describe("perdas e dívida com os depositantes", () => {
     const gone = returnDepositCapital(mkBank({ level: 1 }), { clients: { cx: 200 } });
     expect(gone.events.map((e) => e.type)).toEqual(["deposit-capital-returned", "client-deposit-returned-to-owner"]);
     // cidade: o que não cabe espera um cofre maior
-    const full = mkBank({ level: 1, size: "arca", city: 1000, items: [{ id: "g", name: "Gema", value: 600 }] });
+    const full = mkBank({ level: 1, size: "arca", city: 1000, items: [{ id: "g", name: "Gema", value: 1600 }] }); // arca 3.000: cabem 400
     const rc = returnDepositCapital(full, { city: 1000 });
     expect(rc.bank.deposits.city).toBe(1400);
     expect(rc.events.map((e) => e.type)).toContain("city-deposits-waiting");
     expect(cityDepositStatus(rc.bank).waiting).toBe(600);
     // cliente: entra todo, com aviso e pendência para o mestre
-    const fullC = mkBank({ level: 1, size: "arca", city: 1900, clients: [cl("c1", "fundos-do-templo", 0, { name: "Templo" })] });
+    const fullC = mkBank({ level: 1, size: "arca", city: 2900, clients: [cl("c1", "fundos-do-templo", 0, { name: "Templo" })] }); // cabem 100
     const rk = returnDepositCapital(fullC, { clients: { c1: 300 } });
     expect(rk.bank.clients[0].amount).toBe(300);
     expect(rk.pending[0]).toMatchObject({ kind: "vault-overfull", context: { clientEntryId: "c1", amount: 200 } });

@@ -167,7 +167,7 @@ test("[E2E F15] fundar pela interface, abrir todas as abas, contratar, comprar d
   await confirm(gm);
   await expect(bankWindow(gm).locator('.cb-defense-row[data-defense-id="fechadura-de-ferro"]')).toContainText("em obra");
 
-  // Trocar a arca por um armário (a arca do nível 1 fica cheia só com os depósitos da cidade — D-18)
+  // Trocar a arca por um armário (cofre maior para os depósitos da cidade)
   await bankWindow(gm).locator('button[data-action="changeVault"]').click();
   d = dialog(gm);
   await d.locator('input[name=vault][value="carvalho-reforcado|armario"]').check();
@@ -379,9 +379,9 @@ test("[E2E F15] assalto narrado, cliente, módulo, extraordinário e exclusão p
   expect(gm.moduleErrors()).toEqual([]);
 });
 
-test("[E2E F15] nível 1 com a arca cheia de depósitos: iniciar negócio pagando com a ficha (D-289)", async ({ gm }) => {
+test("[E2E F15] nível 1 sem ouro no cofre: iniciar negócio pagando com a ficha (D-289)", async ({ gm }) => {
   const { founderId } = await foundViaUI(gm);
-  // Abre o banco (5 descansos da montagem) sem trocar a arca: os 2.000 po da cidade enchem a arca (D-18).
+  // Abre o banco (5 descansos da montagem) sem trocar a arca: os 2.000 po da cidade entram na arca de 3.000 (v1.1).
   await gm.evaluate(async () => {
     const api = game.modules.get("casa-bancaria").api;
     let bank = Object.values(api.storage.getBanks())[0];
@@ -404,7 +404,7 @@ test("[E2E F15] nível 1 com a arca cheia de depósitos: iniciar negócio pagand
       sheet: api.actors.actorGold(game.actors.get(f))
     };
   }, founderId);
-  expect(before).toMatchObject({ level: 1, vault: "arca", founder: 0, city: 2000, free: 0, sheet: 5000 });
+  expect(before).toMatchObject({ level: 1, vault: "arca", founder: 0, city: 2000, free: 1000, sheet: 5000 });
   expect(before.payroll).toBeGreaterThan(0);
 
   // Penhores (nível 1, capital 300): marcar em oferta e iniciar com "completar com a ficha".

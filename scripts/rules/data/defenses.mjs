@@ -1,17 +1,30 @@
 /**
- * Defesas e Segurança. Fonte: PDF p.3–4 ("Defesas": Fechadura, Alarme, Proteção arcana, Guardião).
+ * Defesas e Segurança. Fonte (v1.1): `A Casa Bancaria2.pdf` p.4 ("Defesas", "Segurança": Fechadura, Alarme,
+ * Proteção arcana) e p.5 (Guardião).
+ * Ids mantidos da v1.0 (os nomes foram traduzidos): "selo-de-arcane-lock" = Selo da Tranca Arcana,
+ * "circulo-de-alarm" = Círculo de Alarme, "glyph-of-warding" = Glifo de Proteção.
  *
- * SECURITY_RULES: cap (máximo +10, vale para tudo — D-47).
+ * SECURITY_RULES: cap (máximo +10, vale para tudo — D-47); base 0 (sem nada, +0); sources (o que soma:
+ *   material do cofre, defesas, encantamentos, guardas e extraordinários); usedInRolledAssaults;
+ *   perOpenGuardVacancy (−1 por vaga de guarda aberta); guardiansStackWithStaffGuards (os guardiões da tabela
+ *   somam com os guardas da equipe).
  * DEFENSE_CATEGORIES[id]: name, maxInstalled (null = sem limite; fechadura = 1 por vez),
  *   narratedStep (etapa do assalto narrado em que a defesa age — ver assault.mjs).
  * DEFENSES[id]: name, category, level (nível exigido), cost (po), buildRests, security, note (texto do PDF),
  *   notStaffSlot (guardiões: não ocupam vaga e têm sustento incluído no custo), e dados da cena:
  *   lockDc (CD para arrombar), perceptionDc (CD de Percepção para notar), passivePerception,
- *   damage + saveAbility + saveDc (Glyph), count (quantos guardiões).
+ *   damage + saveAbility + saveDc (Glifo), count (quantos guardiões).
  */
 import { deepFreeze } from "./freeze.mjs";
 
-export const SECURITY_RULES = deepFreeze({ cap: 10 });
+export const SECURITY_RULES = deepFreeze({
+  cap: 10,
+  base: 0,
+  sources: ["material", "defesas", "encantamentos", "guardas", "extraordinarios"],
+  usedInRolledAssaults: true,
+  perOpenGuardVacancy: -1,
+  guardiansStackWithStaffGuards: true
+});
 
 export const DEFENSE_CATEGORIES = deepFreeze({
   fechadura: { id: "fechadura", name: "Fechadura", maxInstalled: 1, narratedStep: "porta-do-cofre" },
@@ -47,7 +60,7 @@ export const DEFENSES = deepFreeze({
   },
   "selo-de-arcane-lock": {
     id: "selo-de-arcane-lock",
-    name: "Selo de Arcane Lock",
+    name: "Selo da Tranca Arcana",
     category: "fechadura",
     level: 2,
     cost: 1000,
@@ -83,7 +96,7 @@ export const DEFENSES = deepFreeze({
   },
   "circulo-de-alarm": {
     id: "circulo-de-alarm",
-    name: "Círculo de Alarm",
+    name: "Círculo de Alarme",
     category: "alarme",
     level: 2,
     cost: 800,
@@ -94,7 +107,7 @@ export const DEFENSES = deepFreeze({
   },
   "glyph-of-warding": {
     id: "glyph-of-warding",
-    name: "Glyph of Warding",
+    name: "Glifo de Proteção",
     category: "protecao-arcana",
     level: 2,
     cost: 1200,

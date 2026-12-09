@@ -186,7 +186,7 @@ describe("security — cálculo da Segurança", () => {
     expect(partOf(s, "defesa")).toEqual([
       { source: "defesa", label: "Fechadura: Fechadura anã", value: 2 },
       { source: "defesa", label: "Alarme: Sinos e fios", value: 1 },
-      { source: "defesa", label: "Proteção arcana: Glyph of Warding", value: 2 },
+      { source: "defesa", label: "Proteção arcana: Glifo de Proteção", value: 2 },
       { source: "defesa", label: "Guardião: Mastins de guarda", value: 1 }
     ]);
     expect(s.total).toBe(6);
@@ -406,7 +406,7 @@ describe("security — exibição e etapas do assalto narrado", () => {
     const b = bankWith({ level: 2, defenses: ["selo-de-arcane-lock", "sinos-e-fios", "gansos-de-vigia", "glyph-of-warding"] });
     const [lock, bells, geese, glyph] = installedDefenses(b);
     expect(lock).toEqual({
-      id: "selo-de-arcane-lock", name: "Selo de Arcane Lock", category: "fechadura", categoryName: "Fechadura",
+      id: "selo-de-arcane-lock", name: "Selo da Tranca Arcana", category: "fechadura", categoryName: "Fechadura",
       level: 2, cost: 1000, buildRests: 2, security: 3, note: "CD 25 para arrombar", lockDc: 25,
       perceptionDc: null, passivePerception: null, damage: null, saveAbility: null, saveDc: null, count: null,
       notStaffSlot: false, upkeepIncluded: false, narratedStep: "porta-do-cofre"

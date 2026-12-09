@@ -51,7 +51,7 @@ describe("cenário — Casa de Câmbio da fundação ao primeiro lucro", () => {
     expect(bank.clock.openedAtRest).toBe(5);
     expect(bank.staff.map((s) => s.role)).toEqual(["gerente", "escriba", "guarda"]);
     expect(types(r)).toEqual(expect.arrayContaining(["level-completed", "city-deposits-arrived"]));
-    expect(bank.deposits.city).toBe(2000); // a arca (2.000 po) fica cheia só com os depósitos (D-18)
+    expect(bank.deposits.city).toBe(2000); // v1.1: a arca guarda até 3.000 po; os depósitos ocupam 2.000
 
     // Armário de carvalho (200 po, 1 descanso) e promoção do gerente a Experiente (500 po, 2 descansos).
     bank = buyVault(bank, { material: "carvalho-reforcado", size: "armario" }, undefined, EXT).bank;
@@ -96,27 +96,27 @@ describe("cenário — Casa de Câmbio da fundação ao primeiro lucro", () => {
       "rest-advanced", "cycle-closed", "receipt", "random-assault-check", "business-test", "business-completed",
       "deposit-capital-returned", "depositor-loss", "receipt", "rest-completed"
     ]);
-    // Perdas 110 de 500 (22%): cidade perde 44 (dívida), fundador 66; volta 234 + lucro 450 = 684.
-    expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ losses: 110, depositorsLost: 44, founderLoss: 66, netProfit: 450, toFounder: 684 });
+    // Perdas 110 de 500 (22%): cidade perde 44 (dívida), fundador 66; volta 234 + lucro 410 (v1.1; era 450) = 644.
+    expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ losses: 110, depositorsLost: 44, founderLoss: 66, netProfit: 410, toFounder: 644 });
     expect(bank.businesses).toEqual([]);
-    expect(bank.funds.founder).toBe(1414); // 640 + 90 + 684
+    expect(bank.funds.founder).toBe(1374); // 640 + 90 + 644
     expect(bank.deposits).toMatchObject({ city: 1956, debt: 44 });
 
     // O fundador repõe a dívida; a renda volta no próximo pagamento (19).
     bank = repayDepositDebt(bank, 44, undefined).bank;
-    expect(bank.funds.founder).toBe(1370);
+    expect(bank.funds.founder).toBe(1330); // 1374 − 44
     for (let i = 13; i <= 18; i++) bank = (await rest(bank)).bank;
 
     // 19: renda 5% de 2.000 = 100; d6 = 1: assalto! O Mestre manda rolar: 10 + Segurança 1 = 11 contra CD 13.
     r = await rest(bank, [1]);
     expect(r.done).toBe(false);
     expect(r.pending[0].kind).toBe("resolve-assault");
-    expect(r.bank.funds.founder).toBe(1470);
+    expect(r.bank.funds.founder).toBe(1430); // 1330 + 100
     r = await resume(r.bank, { [r.pending[0].id]: "roll" }, [10]);
     expect(r.done).toBe(true);
     bank = r.bank;
-    // Falha por 2: 10% de cada parte — fundador 147, cidade 200 (vira dívida).
-    expect(bank.funds.founder).toBe(1323);
+    // Falha por 2: 10% de cada parte — fundador 143, cidade 200 (vira dívida).
+    expect(bank.funds.founder).toBe(1287); // 1430 − 143
     expect(bank.deposits).toMatchObject({ city: 1800, debt: 200 });
     expect(bank.clock.rest).toBe(19);
     expect(bank.restRun).toBeNull();
@@ -127,8 +127,8 @@ describe("cenário — Casa de Câmbio da fundação ao primeiro lucro", () => {
     ]);
     const vault = bank.ledger.filter((l) => l.source === "vault").map((l) => [l.rest, l.type, l.amount]);
     expect(vault).toEqual([
-      [9, "capital-negocio", -300], [9, "folha", -60], [12, "renda-depositos", 90], [12, "negocio-concluido", 684],
-      [12, "reposicao-depositos", -44], [19, "renda-depositos", 100], [19, "assalto", -147]
+      [9, "capital-negocio", -300], [9, "folha", -60], [12, "renda-depositos", 90], [12, "negocio-concluido", 644],
+      [12, "reposicao-depositos", -44], [19, "renda-depositos", 100], [19, "assalto", -143]
     ]);
   });
 });
@@ -190,12 +190,12 @@ describe("cenário — Grande Banco com dois negócios", () => {
     expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ businessId: "hipotecas-de-terras", toFounder: 4600 });
     expect(bank.funds.founder).toBe(28306);
 
-    // 23: Frota 13 + 8 = 21 (+1, 4/4): perdas 180 (3%): cidade perde 90; fundador recebe 2.910 + 7.800.
+    // 23: Frota 13 + 8 = 21 (+1, 4/4): perdas 180 (3%): cidade perde 90; fundador recebe 2.910 + 7.000 (v1.1; era 7.800).
     r = await rest(bank, [13]);
     bank = r.bank;
-    expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ businessId: "frota-mercante", depositorsLost: 90, toFounder: 10710 });
+    expect(r.events.find((e) => e.type === "business-completed")).toMatchObject({ businessId: "frota-mercante", depositorsLost: 90, toFounder: 9910 });
     expect(bank.businesses).toEqual([]);
-    expect(bank.funds.founder).toBe(39016);
+    expect(bank.funds.founder).toBe(38216); // 28306 + 9910
     expect(bank.deposits).toMatchObject({ city: 36410, debt: 3590 });
 
     // 24–27 sem nada; 28 = fim de ciclo: a dívida bloqueia a renda; d6 5 = sem assalto.
@@ -203,10 +203,10 @@ describe("cenário — Grande Banco com dois negócios", () => {
     r = await rest(bank, [5]);
     bank = r.bank;
     expect(types(r)).toEqual(["rest-advanced", "cycle-closed", "deposit-income-blocked", "random-assault-check", "rest-completed"]);
-    expect(bank.funds.founder).toBe(39016);
+    expect(bank.funds.founder).toBe(38216);
     const after = bank.ledger.filter((l) => l.rest > 20).map((l) => [l.rest, l.type, l.amount]);
     expect(after).toEqual([
-      [21, "renda-depositos", 1750], [21, "assalto", -2634], [22, "negocio-concluido", 4600], [23, "negocio-concluido", 10710]
+      [21, "renda-depositos", 1750], [21, "assalto", -2634], [22, "negocio-concluido", 4600], [23, "negocio-concluido", 9910]
     ]);
   });
 });

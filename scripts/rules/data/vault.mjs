@@ -1,15 +1,19 @@
 /**
  * Cofres: materiais, tamanhos, grade de PV/custo, resistências e encantamentos.
- * Fonte: PDF p.3 ("Cofres", "Pontos de vida e custo por tamanho", tabela de resistências,
- * "Encantamentos de cofre").
+ * Fonte (v1.1): `A Casa Bancaria2.pdf` p.3 ("Cofres", tabela de materiais) e p.4 ("Pontos de vida e custo
+ * por tamanho", tabela de resistências, "Encantamentos de cofre").
  *
  * DAMAGE_TYPES[id]: name (pt), dnd5e (chave do tipo de dano no sistema dnd5e).
  * MATERIALS[id]: name, ac, security, buildRests (montagem do cofre), resistances, vulnerabilities,
  *   immunities (além das comuns), criticalsBecomeNormal (adamantina), text (linha da tabela).
- * SIZES[id]: name, capacity (po; null = sem limite), maxEnchantments.
- * VAULT_GRID[material][size]: hp, cost (po), included (true = vem com o nível 1, custo 0).
+ * SIZES[id]: name, capacity (po; null = sem limite — limita SÓ os depósitos da cidade e os clientes
+ *   especiais; o ouro do fundador não conta), maxEnchantments, includedAtLevel (nível que inclui o cofre de
+ *   carvalho desse tamanho: arca 1, armário 2, câmara 3).
+ * VAULT_GRID[material][size]: hp, cost (po), included (true = célula marcada "inclusa" na tabela: a arca de
+ *   carvalho, custo 0). O armário e a câmara de carvalho também vêm com os níveis 2 e 3 (LEVELS.includedVault);
+ *   o preço deles (200/600 po) é o crédito ao trocar de material ou ampliar (VAULT_RULES, D-300).
  * VAULT_COMMON_IMMUNITIES: imunidades de todos os cofres.
- * VAULT_RULES: troca de cofre, encantamentos, cofre inicial.
+ * VAULT_RULES: capacidade, cofre incluso por nível, ampliar, trocar de material, encantamentos.
  * ENCHANTMENTS[id]: name, cost, buildRests, effect (estruturado), text. Chaves de effect:
  *   acBonus (soma na CA) · hpMultiplier (1,5 = +50%) · immunity (tipo de dano) +
  *   removesVulnerability · regen (PV no início de cada rodada) + regenMinHp · trapDamage (dados) +
@@ -97,9 +101,9 @@ export const MATERIALS = deepFreeze({
 export const SIZE_ORDER = deepFreeze(["arca", "armario", "camara"]);
 
 export const SIZES = deepFreeze({
-  arca: { id: "arca", name: "Arca", capacity: 2000, maxEnchantments: 1 },
-  armario: { id: "armario", name: "Armário", capacity: 20000, maxEnchantments: 2 },
-  camara: { id: "camara", name: "Câmara", capacity: null, maxEnchantments: 3 }
+  arca: { id: "arca", name: "Arca", capacity: 3000, maxEnchantments: 1, includedAtLevel: 1 },
+  armario: { id: "armario", name: "Armário", capacity: 20000, maxEnchantments: 2, includedAtLevel: 2 },
+  camara: { id: "camara", name: "Câmara", capacity: null, maxEnchantments: 3, includedAtLevel: 3 }
 });
 
 export const VAULT_GRID = deepFreeze({
@@ -132,12 +136,34 @@ export const VAULT_GRID = deepFreeze({
 
 export const VAULT_COMMON_IMMUNITIES = deepFreeze(["venenoso", "psiquico"]);
 
+/**
+ * VAULT_RULES:
+ *   startingVault ............... cofre do nível 1 (arca de carvalho reforçado)
+ *   capacityLimits .............. o que a capacidade limita: depósitos da cidade e clientes especiais (D-310)
+ *   founderGoldUnlimited ........ o ouro do fundador fica no cofre em qualquer quantidade (exposto a assaltos)
+ *   levelIncludesOakVault ....... cada nível inclui um cofre de carvalho do seu tamanho (LEVELS.includedVault)
+ *   keepIfSameOrLarger .......... quem já tem cofre do mesmo tamanho ou maior não recebe outro e não perde o seu
+ *   includedVaultIsCredit ....... o carvalho incluso vale como crédito: do preço do cofre desejado se abate o
+ *                                 preço do cofre de carvalho do mesmo tamanho (troca de material e, pela D-300,
+ *                                 também ao ampliar mantendo o material)
+ *   upgradeSizePaysDifference ... ampliar mantendo o material custa a diferença de preço entre os tamanhos
+ *   upgradeKeepsEnchantments .... ao ampliar, os encantamentos continuam (dentro do limite do novo tamanho)
+ *   materialChangeFullPrice ..... trocar de material exige o preço integral do novo cofre (menos o crédito)
+ *   enchantmentsLostOnMaterialChange  todos os encantamentos se perdem se o MATERIAL for trocado
+ */
 export const VAULT_RULES = deepFreeze({
   startingVault: { material: "carvalho-reforcado", size: "arca" },
-  changeRequiresFullPrice: true,
+  capacityLimits: ["depositos-da-cidade", "clientes-especiais"],
+  founderGoldUnlimited: true,
+  levelIncludesOakVault: true,
+  keepIfSameOrLarger: true,
+  includedVaultIsCredit: true,
+  upgradeSizePaysDifference: true,
+  upgradeKeepsEnchantments: true,
+  materialChangeFullPrice: true,
+  enchantmentsLostOnMaterialChange: true,
   buildRestsFrom: "material",
   enchantmentOncePerVault: true,
-  enchantmentsLostOnChange: true,
   securityCountsTowardCap: true
 });
 

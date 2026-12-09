@@ -1,8 +1,12 @@
 /**
- * Clientes especiais (5 por nível). Fonte: PDF p.4 ("Clientes especiais") e p.5 (tabelas de nível 1–3).
+ * Clientes especiais (5 por nível). Fonte (v1.1): `A Casa Bancaria2.pdf` p.5 ("Clientes especiais", tabela de
+ * nível 1) e p.6 (tabelas de nível 2–3).
  *
- * CLIENT_RULES: maxByLevel (1/2/3), lowerLevelsAllowed, addsToCityDeposits, mustFitVault,
- *   incomeCycleRests, sameRulesAsDeposits, incomeProportionalToStored (D-49), treasurerDoesNotChangeIncome.
+ * CLIENT_RULES: maxByLevel (1/2/3; +1 com o módulo Sala de Audiências — MODULES[...].effect.maxClientsBonus),
+ *   lowerLevelsAllowed, addsToCityDeposits, mustFitVault, incomeCycleRests, sameRulesAsDeposits,
+ *   incomeProportionalToStored (D-193), extraIncome: os pontos percentuais que o tesoureiro e os
+ *   extraordinários somam acima de `aboveRate` (5%) valem para os clientes: cada ponto aumenta a renda do
+ *   cliente em `perPoint` (1%) do depósito dele, até `maxPoints` (+3). Substitui a D-49.
  * CLIENTS[id]: name, level, deposit (po; 0 quando é um item), depositText, income (po a cada 7 descansos),
  *   text (particularidade do PDF), effects (estruturados). Chaves de effects:
  *     corridaGraveBecomesMedia ........ Corrida ao balcão grave vira média
@@ -20,7 +24,8 @@
  *     cancelCorridaOncePer ............ anula uma Corrida ao balcão a cada N descansos
  *     crimeIfLost ..................... lembrete: perdê-la é crime contra a Coroa
  *     lossMultiplier .................. perdas deste depósito cobradas multiplicadas (dragão: 2)
- *     freeEnchantment ................. um encantamento de cofre grátis enquanto for cliente (D-51)
+ *     freeEnchantment ................. um encantamento de cofre grátis enquanto for cliente
+ *     freeEnchantmentOutsideLimit ..... esse encantamento não conta no limite do cofre (substitui D-51/D-140)
  *     assaultDcBonus .................. soma na CD dos assaltos
  *     lossesPaidInFavors .............. perdas cobradas em favores, a critério do Mestre
  */
@@ -36,7 +41,7 @@ export const CLIENT_RULES = deepFreeze({
   incomeCycleRests: 7,
   sameRulesAsDeposits: true,
   incomeProportionalToStored: true,
-  treasurerDoesNotChangeIncome: true
+  extraIncome: { aboveRate: 0.05, perPoint: 0.01, maxPoints: 3 }
 });
 
 export const CLIENTS = deepFreeze({
@@ -167,8 +172,8 @@ export const CLIENTS = deepFreeze({
     deposit: 15000,
     depositText: "15.000 po",
     income: 750,
-    text: "O arquimago concede um encantamento de cofre gratuito enquanto for cliente",
-    effects: { freeEnchantment: true }
+    text: "O arquimago concede um encantamento de cofre gratuito, que não conta no limite do cofre, enquanto for cliente",
+    effects: { freeEnchantment: true, freeEnchantmentOutsideLimit: true }
   },
   "tesouro-de-um-reino-exilado": {
     id: "tesouro-de-um-reino-exilado",

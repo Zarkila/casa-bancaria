@@ -385,10 +385,10 @@ describe("teste de negócio", () => {
     expect(founder.test).toMatchObject({ roller: "fundador", disadvantage: true, d20: 4 });
   });
 
-  it("[R-EXT-04] [R-EXT-09] Diabo contratual e Vampiro banqueiro: bônus +8 nos testes", async () => {
-    for (const id of ["diabo-contratual", "vampiro-banqueiro"]) {
+  it("[R-EXT-04] [R-EXT-09] Diabo contratual +9 (v1.1) e Vampiro banqueiro +8 nos testes", async () => {
+    for (const [id, bonus] of [["diabo-contratual", 9], ["vampiro-banqueiro", 8]]) {
       const s = await running({ staff: [xo("gerente", id), st("escriba"), st("guarda")] });
-      expect((await businessTest(s.bank, s.id, ctxR([2]))).test.bonus).toBe(8);
+      expect((await businessTest(s.bank, s.id, ctxR([2]))).test.bonus).toBe(bonus);
     }
   });
 
@@ -495,10 +495,11 @@ describe("conclusão e cancelamento", () => {
     let b = addBusinessLoss(s.bank, s.entry.id, 50).bank; // 10% de 500
     b = withProgress(b, s.entry.id, 2);
     const r = completeBusiness(b, s.entry.id);
-    expect(r.result).toMatchObject({ losses: 50, depositorsLost: 25, founderLoss: 25, founderBack: 225, profit: 450 });
+    // v1.1: lucro do Empréstimo a artesãos = 410 (era 450)
+    expect(r.result).toMatchObject({ losses: 50, depositorsLost: 25, founderLoss: 25, founderBack: 225, profit: 410 });
     expect(r.bank.deposits.city).toBe(550 + 225);
     expect(r.bank.deposits.debt).toBe(25);
-    expect(r.bank.funds.founder).toBe(1000 - 250 - 25 + 225 + 450);
+    expect(r.bank.funds.founder).toBe(1000 - 250 - 25 + 225 + 410);
     expect(r.events[0].text).toMatch(/perdas de 50 po/);
   });
 
@@ -539,15 +540,16 @@ describe("conclusão e cancelamento", () => {
     expect(r.events[0].text).toMatch(/não gerou lucro/);
   });
 
-  it("[R-EXT-24] [R-EXT-33] Dragonete guarda 5% e Dao retém 10% do lucro de cada negócio", async () => {
+  it("[R-EXT-24] [R-EXT-33] Dragonete guarda 3% e Dao retém 5% do lucro de cada negócio (v1.1)", async () => {
     const extraStaff = [xo("avaliador", "dragonete-avaliador"), xo("tesoureiro", "dao-contador-de-gemas")];
     const s = await started(mkBank({ founder: 5000, extraStaff }), "reforma-de-uma-taverna");
     const r = completeBusiness(withProgress(s.bank, s.entry.id, 3), s.entry.id);
     expect(r.result.cuts).toEqual([
-      { source: "dragonete-avaliador", name: "dragonete-avaliador", amount: 39 },
-      { source: "dao-contador-de-gemas", name: "dao-contador-de-gemas", amount: 78 }
+      // lucro da Reforma de uma taverna = 710 (v1.1): 3% = 21,3 → 21; 5% = 35,5 → 36
+      { source: "dragonete-avaliador", name: "dragonete-avaliador", amount: 21 },
+      { source: "dao-contador-de-gemas", name: "dao-contador-de-gemas", amount: 36 }
     ]);
-    expect(r.result.netProfit).toBe(780 - 117);
+    expect(r.result.netProfit).toBe(710 - 57);
     expect(r.events.filter((e) => e.type === "profit-cut")).toHaveLength(2);
   });
 
@@ -559,15 +561,16 @@ describe("conclusão e cancelamento", () => {
     // só o lucro líquido quita (D-205): o capital volta inteiro ao fundador
     const big = await started(mkBank({ founder: 1000, overdraft: 1000, extraStaff: [xo("tesoureiro", "dao-contador-de-gemas")] }), "penhores");
     const r2 = completeBusiness(withProgress(big.bank, big.entry.id, 2), big.entry.id);
-    expect(r2.result).toMatchObject({ netProfit: 180, overdraftApplied: 180, toFounder: 300 });
-    expect(r2.bank.overdraft).toBe(820);
+    // Dao retém 5% (v1.1) de 200 = 10 → líquido 190
+    expect(r2.result).toMatchObject({ netProfit: 190, overdraftApplied: 190, toFounder: 300 });
+    expect(r2.bank.overdraft).toBe(810);
   });
 
   it("[R-NEG-26] o que não cabe no cofre vai para a ficha do fundador (D-18)", async () => {
-    const s = await started(mkBank({ founder: 1900, size: "arca" }), "penhores");
+    const s = await started(mkBank({ founder: 2900, size: "arca" }), "penhores"); // arca de 3.000 (v1.1)
     const r = completeBusiness(withProgress(s.bank, s.entry.id, 2), s.entry.id);
     expect(r.result.kept + r.result.overflow).toBe(500);
-    expect(r.result.overflow).toBe(1575 + 500 - 2000);
+    expect(r.result.overflow).toBe(2575 + 500 - 3000);
   });
 
   it("[R-CLI-37] [R-CLI-33] perdas do capital de clientes passam pelas regras do cliente (D-198, D-199)", async () => {
