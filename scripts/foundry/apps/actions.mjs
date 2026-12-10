@@ -4,7 +4,14 @@
  * (common.mjs). Erros de regra aparecem em ui.notifications.warn.
  *
  *   OPS[nome](bankId, dataset, app) → Promise   (nome = data-action do botão; dataset = data-* do botão)
- *   GM_ONLY_OPS ........ ações que são SÓ do Mestre (a B3 não deve oferecê-las aos jogadores donos de banco)
+ *   GM_ONLY_OPS ........ ações que são SÓ do Mestre (os jogadores donos não veem nem podem pedir — B3, D-415)
+ *
+ * Jogadores donos de banco (B3): os diálogos abrem no navegador do jogador (com a parte pública do banco); a
+ * EXECUÇÃO vai ao Mestre ativo (remote.mjs → consulta "casa-bancaria.op"), que confere o dono e roda o mesmo
+ * executor do núcleo: EXEC[nome](bank, ctx, args, info). O Mestre recalcula preços e bônus (não confia no
+ * navegador do jogador), grava, mexe nas fichas e posta o cartão sussurrado ao Mestre.
+ *   EXEC ............... executores (args JSON) — os únicos que um jogador pode pedir
+ *   runExec(bankId, title, exec, args, {user}) → Promise<resultado|null>   (no Mestre)
  *
  * Plano do próximo descanso (D-396) — escolhas do Mestre que o motor do descanso recebe como opções:
  *   getRestPlan(bankId) → plano gravado ({ forRest, businessOpts, founderInvestigation, investigatorInterrogationCaseId });
@@ -20,6 +27,7 @@ import * as storage from "../storage.mjs";
 import { makeCtx, customItems } from "../dice.mjs";
 import { actorGold, founderSkillBonus } from "../actors.mjs";
 import { postSummaryToPlayers, postBankCard } from "../chat.mjs";
+import { requestOp, requestRest } from "../remote.mjs";
 import { runRestHandler } from "../rest-hook.mjs";
 import { abortBankRest } from "../rest-runner.mjs";
 import { clone, RuleError, roundPo } from "../../rules/util.mjs";
@@ -43,7 +51,7 @@ import {
   acceptClient, declineClient, removeClient, ownerWithdraw, setClientReturnDate, useClientPerk, clientAcceptBlockers
 } from "../../rules/clients.mjs";
 import { creditLetterStatus, issueCreditLetter, overdraftStatus, overdraftWithdraw, repayOverdraft } from "../../rules/perks.mjs";
-import { buyModule, useClientBroker, clientBrokerStatus, interrogationRoomStatus } from "../../rules/modules.mjs";
+import { buyModule, moduleQuote, useClientBroker, clientBrokerStatus, interrogationRoomStatus } from "../../rules/modules.mjs";
 import {
   setOffer, setDishonest, startQuote, startBusiness, cancelBusiness, availableBusinesses,
   upsertCustomBusiness, removeCustomBusiness, customBusinessUsage
@@ -89,11 +97,230 @@ function paid(source, cost, fn) {
   };
 }
 
+/* ------------------------------ execução: Mestre aqui ou pedido do jogador dono (B3) ------------------------------ */
+
+const str = (v) => String(v ?? "").trim();
+const int = (v, fallback = 0) => Math.round(num(v, fallback));
+const isGM = () => game.user?.isGM === true;
+
+/** O usuário (jogador) é dono da ficha? */
+function ownsActor(user, actorId) {
+  const actor = game.actors.get(actorId);
+  return Boolean(actor && user && actor.testUserPermission(user, "OWNER"));
+}
+
+/** Pedido de jogador: o personagem tem de ser dele (não mexe na ficha dos outros — D-416). */
+function assertOwnActor(info, actorId) {
+  if (info?.remote && !ownsActor(info.user, actorId)) {
+    throw new RuleError("NOT_YOUR_ACTOR", "Você só pode mexer no ouro das suas próprias fichas.");
+  }
+}
+
+/** Compra com pagamento ("cofre" ou "ficha" do fundador) com o custo calculado AQUI (no Mestre). */
+function paidRun(bank, ctx, source, cost, fn) {
+  return paid(source === "ficha" ? "ficha" : "cofre", cost, fn)(bank, ctx);
+}
+
+/** Linha "Pagar com" lida do formulário. */
+const sourceOf = (r) => (r?.source === "ficha" ? "ficha" : "cofre");
+
+/**
+ * Executores das ações que um jogador dono pode pedir (rodam no navegador do Mestre; args vêm em JSON).
+ * Cada um: (bank, ctx, args, info:{user, remote}) → resultado do núcleo { bank, events, pending, sheet? } | null.
+ */
+export const EXEC = Object.freeze({
+  toggleFounder: Object.assign((bank) => {
+    const next = clone(bank);
+    next.founderPresent = !bank.founderPresent;
+    const text = next.founderPresent ? `${bank.founderName} está presente no banco.` : `${bank.founderName} saiu do banco (em aventura).`;
+    return { bank: next, events: [{ type: "founder-present", value: next.founderPresent, text }], pending: [] };
+  }, { card: false }),
+  upgradeLevel: (b, c, a) => {
+    const next = c.catalog.levels[b.level + 1];
+    if (!next) throw new RuleError("MAX_LEVEL", "O banco já está no nível máximo.");
+    return paidRun(b, c, a.source, next.cost, (bb, cc, payOpts) => startLevelUpgrade(bb, cc, payOpts));
+  },
+  creditLetter: (b, c, a) => issueCreditLetter(b, { amount: num(a.amount), beneficiary: str(a.beneficiary) || undefined }, c),
+  overdraft: (b, c, a) => overdraftWithdraw(b, { amount: num(a.amount), actorId: b.founderActorId }, c),
+  repayOverdraft: (b, c, a) => {
+    const amount = num(a.amount);
+    return paidRun(b, c, a.source, amount, (bb, cc, payOpts) => repayOverdraft(bb, amount, cc, payOpts));
+  },
+  repayDebt: (b, c, a) => {
+    const amount = num(a.amount);
+    return paidRun(b, c, a.source, amount, (bb, cc, payOpts) => repayDepositDebt(bb, amount, cc, payOpts));
+  },
+  withdraw: (b, c, a, info) => {
+    const amount = num(a.amount);
+    const actorId = str(a.actorId) || b.founderActorId;
+    assertOwnActor(info, actorId);
+    return { ...withdrawFromVault(b, amount, { actorId }, c), sheet: [{ actorId, amount, kind: "credit" }] };
+  },
+  deposit: (b, c, a, info) => {
+    const contributors = (Array.isArray(a.contributors) ? a.contributors : [])
+      .map((x) => ({ actorId: str(x?.actorId), amount: num(x?.amount) })).filter((x) => x.actorId && x.amount > 0);
+    for (const x of contributors) assertOwnActor(info, x.actorId);
+    const total = contributors.reduce((sum, x) => sum + x.amount, 0);
+    if (total <= 0) throw new RuleError("INVALID_AMOUNT", "Informe quanto cada personagem guarda no cofre.");
+    return { ...depositToVault(b, total, { contributors }, c), sheet: contributors.map((x) => ({ ...x, kind: "debit" })) };
+  },
+  hire: async (b, c, a, info) => {
+    const s = a.spec ?? {};
+    const spec = { role: str(s.role) };
+    if (s.tier) spec.tier = str(s.tier);
+    if (s.extraordinaryId) spec.extraordinaryId = str(s.extraordinaryId);
+    if (s.count !== undefined) spec.count = int(s.count, 1);
+    if (str(s.name)) spec.name = str(s.name);
+    if (s.replacesId) spec.replacesId = str(s.replacesId);
+    const { cost, narrative, text } = hireQuote(spec, c);
+    if (info?.remote && narrative) {
+      const confirmed = await confirmDialog({
+        title: t("player.approveTitle"),
+        html: para(t("player.hirePrompt", { user: esc(info.user.name), bank: esc(b.name), condition: esc(text) })),
+        yesLabel: "Aprovar"
+      });
+      if (!confirmed) throw new RuleError("GM_REFUSED", t("player.refused", { title: "Contratação" }));
+    }
+    return paidRun(b, c, a.source, cost, (bb, cc, payOpts) => hireStaff(bb, spec, cc, payOpts));
+  },
+  cancelWork: (b, c, a) => (a.kind === "hire" ? cancelHire(b, str(a.workId), c) : cancelConstruction(b, str(a.workId))),
+  addItem: (b, c, a) => addItem(b, { name: str(a.name), value: num(a.value) }, c),
+  removeItem: (b, c, a) => removeItem(b, str(a.itemId), c),
+  buyVault: (b, c, a) => {
+    const spec = { material: str(a.material), size: str(a.size) };
+    const cost = vaultQuote(b, spec, c).cost;
+    return paidRun(b, c, a.source, cost, (bb, cc, payOpts) => buyVault(bb, spec, cc, payOpts));
+  },
+  acceptIncludedVault: (b, c) => acceptIncludedVault(b, c),
+  repairDefense: (b, c, a) => {
+    const def = c.catalog.defenses[str(a.defenseId)];
+    if (!def) throw new RuleError("NOT_FOUND", "Defesa não encontrada.");
+    const rule = c.catalog.complications.sabotagem.severities.grave.effects.disableDefense;
+    const cost = roundPo(def.cost * rule.repairCostFraction);
+    return paidRun(b, c, a.source, cost, (bb, cc, payOpts) => repairDefense(bb, def.id, cc, payOpts));
+  },
+  buyEnchantment: (b, c, a) => {
+    const def = c.catalog.enchantments[str(a.enchantmentId)];
+    if (!def) throw new RuleError("NOT_FOUND", "Encantamento não encontrado.");
+    return paidRun(b, c, a.source, def.cost, (bb, cc, payOpts) => buyEnchantment(bb, def.id, cc, payOpts));
+  },
+  freeEnchantment: (b, c, a) => grantClientEnchantment(b, str(a.enchantmentId), { clientId: str(a.clientId) }, c),
+  buyDefense: (b, c, a) => {
+    const q = defenseQuote(b, str(a.defenseId), c);
+    if (!q.ok) throw new RuleError("DEFENSE_UNAVAILABLE", q.reason);
+    return paidRun(b, c, a.source, q.defense.cost, (bb, cc, payOpts) => buyDefense(bb, q.defense.id, cc, payOpts));
+  },
+  startBusiness: async (b, c, a, info) => {
+    const businessId = str(a.businessId);
+    const def = c.catalog.businesses[businessId];
+    if (!def) throw new RuleError("NOT_FOUND", "Negócio não encontrado.");
+    const cap = a.capitalFromDeposits ?? {};
+    const capitalFromDeposits = { city: num(cap.city), clients: {} };
+    for (const [id, v] of Object.entries(cap.clients ?? {})) if (num(v) > 0) capitalFromDeposits.clients[id] = num(v);
+    let gmApproved = a.gmApproved === true;
+    if (info?.remote) {
+      // Aprovação é do Mestre (D-415): pergunta a ele aqui, nunca vem do jogador.
+      gmApproved = false;
+      const needs = availableBusinesses(b, c).find((x) => x.id === businessId)?.needsApproval;
+      if (needs) {
+        gmApproved = await confirmDialog({
+          title: t("player.approveTitle"),
+          html: para(t("player.approvePrompt", { user: esc(info.user.name), business: esc(def.name), bank: esc(b.name) })),
+          yesLabel: "Aprovar"
+        });
+        if (!gmApproved) throw new RuleError("GM_REFUSED", t("player.refused", { title: def.name }));
+      }
+    }
+    const actor = game.actors.get(b.founderActorId);
+    const sheetGold = a.topUp === true && actor ? Math.floor(actorGold(actor)) : 0;
+    const out = await startBusiness(b, { businessId, capitalFromDeposits, gmApproved, sheetGold }, c);
+    const sheet = out.fromSheet > 0 ? [{ actorId: b.founderActorId, amount: out.fromSheet, kind: "debit" }] : [];
+    return { ...out, sheet };
+  },
+  usePerk: (b, c, a) => useClientPerk(b, str(a.entryId), str(a.perk), c, { businessId: str(a.businessId) || undefined }),
+  buyModule: async (b, c, a, info) => {
+    const quote = moduleQuote(b, str(a.moduleId), c);
+    if (!quote.ok) throw new RuleError(quote.code, quote.reason);
+    const m = quote.module;
+    let itemConfirmed = a.itemConfirmed === true;
+    if (info?.remote && m.item) {
+      const item = `${m.item}${m.consumesItem ? " (será consumido)" : ""}`;
+      itemConfirmed = await confirmDialog({
+        title: t("player.approveTitle"),
+        html: para(t("player.moduleItemPrompt", { user: esc(info.user.name), module: esc(m.name), bank: esc(b.name), item: esc(item) })),
+        yesLabel: "Confirmar item"
+      });
+      if (!itemConfirmed) throw new RuleError("GM_REFUSED", t("player.refused", { title: m.name }));
+    }
+    return paidRun(b, c, a.source, m.cost, (bb, cc, payOpts) => buyModule(bb, m.id, cc, payOpts, { itemConfirmed }));
+  },
+  clientBroker: (b, c, a) => useClientBroker(b, { level: int(a.level, 1) }, c),
+  askOracle: (b, c, a) => askOracle(b, { caseId: str(a.caseId), staffId: str(a.staffId), oracleId: str(a.oracleId) }, c),
+  watchSuspect: (b, c, a) => watchSuspect(b, { caseId: str(a.caseId), staffId: a.staffId === null ? null : str(a.staffId), sentinelId: str(a.sentinelId) }, c),
+  investigate: (b, c, a, info) => {
+    const skill = a.skill === "ins" ? "ins" : "inv";
+    // Pedido do jogador: o bônus vem da ficha, lido aqui (D-416); o Mestre pode corrigir no diálogo dele.
+    const founderBonus = info?.remote || a.founderBonus === null || a.founderBonus === undefined
+      ? founderInvestigationBonus(b)?.[skill]
+      : num(a.founderBonus);
+    if (typeof founderBonus !== "number") throw new RuleError("NO_SHEET", "A ficha do fundador não foi encontrada: digite o bônus.");
+    return investigate(b, { caseId: str(a.caseId), by: "founder", skill, founderBonus, useInterrogationRoom: a.useInterrogationRoom === true }, c);
+  }
+});
+
+/** Depois de gravar (no Mestre): efeitos fora do banco. */
+const AFTER = {
+  creditLetter: async (out, bank) => {
+    const letter = out?.letter;
+    const actor = letter && game.actors.get(bank.founderActorId);
+    if (!actor) return;
+    try {
+      const to = letter.beneficiary ? `a ${letter.beneficiary}` : "ao portador";
+      await actor.createEmbeddedDocuments("Item", [{
+        name: `Carta de crédito — ${letter.amount} po (${letter.bankName})`,
+        type: "loot",
+        img: "icons/sundries/documents/document-sealed-signatures-red.webp",
+        system: { description: { value: `<p>Carta de crédito de <strong>${letter.amount} po</strong> emitida ${esc(to)} por ${esc(letter.bankName)} (${esc(letter.settlement)}), descanso nº ${letter.issuedAtRest}. Resgatável em qualquer banco aliado.</p>` } },
+        flags: { [MODULE_ID]: { letter } }
+      }]);
+    } catch (err) {
+      console.warn(`${MODULE_ID} | não foi possível criar a carta na ficha:`, err);
+    }
+  }
+};
+
+/**
+ * Executa uma ação de EXEC no navegador do Mestre (pedida aqui mesmo ou por um jogador dono — `user`).
+ * @param {string} bankId @param {string} title @param {string} exec @param {object} [args]
+ * @param {{user?:User, card?:boolean}} [opts]
+ * @returns {Promise<object|null>} resultado (com o banco gravado) ou null (cancelado)
+ */
+export async function runExec(bankId, title, exec, args = {}, { user = null, card } = {}) {
+  const fn = EXEC[exec];
+  if (typeof fn !== "function") throw new RuleError("UNKNOWN_ACTION", `Ação desconhecida: ${exec}.`);
+  const remote = Boolean(user && !user.isGM);
+  const info = { user: user ?? game.user, remote };
+  const before = storage.getBank(bankId);
+  const out = await act(bankId, title, (b, c) => fn(b, c, args ?? {}, info), {
+    card: card ?? fn.card ?? true, throwErrors: remote, quiet: remote
+  });
+  if (out && AFTER[exec]) await AFTER[exec](out, before ?? out.bank, args);
+  return out;
+}
+
+/** Ação do botão: o Mestre executa aqui; o jogador dono pede ao Mestre (B3). */
+function run(bankId, title, exec, args = {}) {
+  if (isGM()) return runExec(bankId, title, exec, args);
+  return requestOp(bankId, title, exec, args);
+}
+
 /* ---------------------------------- Resumo ---------------------------------- */
 
 async function advanceRest(bankId) {
   const bank = bankOf(bankId);
   if (!bank) return;
+  // Jogador dono: pede ao Mestre, que confirma (B3 — "o GM sempre confirma o descanso").
+  if (!isGM()) return requestRest(bankId);
   await runRestHandler(bank, { source: "manual", requestedBy: game.user.id });
 }
 
@@ -121,12 +348,7 @@ async function postSummary(bankId) {
 }
 
 async function toggleFounder(bankId) {
-  await act(bankId, "Fundador", (bank) => {
-    const next = clone(bank);
-    next.founderPresent = !bank.founderPresent;
-    const text = next.founderPresent ? `${bank.founderName} está presente no banco.` : `${bank.founderName} saiu do banco (em aventura).`;
-    return { bank: next, events: [{ type: "founder-present", value: next.founderPresent, text }], pending: [] };
-  }, { card: false });
+  await run(bankId, "Fundador", "toggleFounder");
 }
 
 async function upgradeLevel(bankId) {
@@ -140,7 +362,7 @@ async function upgradeLevel(bankId) {
     + para(esc(next.text ?? ""), "cb-muted") + paySelect(bank);
   const r = await formDialog({ title: "Ampliar nível", html, okLabel: "Ampliar", okIcon: "fa-solid fa-arrow-up" });
   if (!r) return;
-  await act(bankId, "Ampliação", paid(r.source, next.cost, (b, c, payOpts) => startLevelUpgrade(b, c, payOpts)));
+  await run(bankId, "Ampliação", "upgradeLevel", { source: sourceOf(r) });
 }
 
 async function creditLetter(bankId) {
@@ -153,24 +375,7 @@ async function creditLetter(bankId) {
     + field("Beneficiário", textInput("beneficiary", "", "vazio = ao portador"));
   const r = await formDialog({ title: "Carta de crédito", html, okLabel: "Emitir", okIcon: "fa-solid fa-file-signature" });
   if (!r) return;
-  const out = await act(bankId, "Carta de crédito", (b, c) =>
-    issueCreditLetter(b, { amount: num(r.amount), beneficiary: String(r.beneficiary ?? "").trim() || undefined }, c));
-  const letter = out?.letter;
-  const actor = letter && game.actors.get(bank.founderActorId);
-  if (actor) {
-    try {
-      const to = letter.beneficiary ? `a ${letter.beneficiary}` : "ao portador";
-      await actor.createEmbeddedDocuments("Item", [{
-        name: `Carta de crédito — ${letter.amount} po (${letter.bankName})`,
-        type: "loot",
-        img: "icons/sundries/documents/document-sealed-signatures-red.webp",
-        system: { description: { value: `<p>Carta de crédito de <strong>${letter.amount} po</strong> emitida ${esc(to)} por ${esc(letter.bankName)} (${esc(letter.settlement)}), descanso nº ${letter.issuedAtRest}. Resgatável em qualquer banco aliado.</p>` } },
-        flags: { [MODULE_ID]: { letter } }
-      }]);
-    } catch (err) {
-      console.warn(`${MODULE_ID} | não foi possível criar a carta na ficha:`, err);
-    }
-  }
+  await run(bankId, "Carta de crédito", "creditLetter", { amount: num(r.amount), beneficiary: str(r.beneficiary) });
 }
 
 async function overdraft(bankId) {
@@ -182,7 +387,7 @@ async function overdraft(bankId) {
     + field("Valor para a ficha (po)", numInput("amount", { value: st.maxNow, min: 1, max: st.maxNow }));
   const r = await formDialog({ title: "Saque além do saldo", html, okLabel: "Sacar", okIcon: "fa-solid fa-hand-holding-dollar" });
   if (!r) return;
-  await act(bankId, "Saque além do saldo", (b, c) => overdraftWithdraw(b, { amount: num(r.amount), actorId: b.founderActorId }, c));
+  await run(bankId, "Saque além do saldo", "overdraft", { amount: num(r.amount) });
 }
 
 async function repayOverdraftOp(bankId) {
@@ -192,8 +397,7 @@ async function repayOverdraftOp(bankId) {
     + field("Quitar (po)", numInput("amount", { value: bank.overdraft, min: 1, max: bank.overdraft })) + paySelect(bank);
   const r = await formDialog({ title: "Quitar saque", html, okLabel: "Quitar" });
   if (!r) return;
-  const amount = num(r.amount);
-  await act(bankId, "Quitação do saque", paid(r.source, amount, (b, c, payOpts) => repayOverdraft(b, amount, c, payOpts)));
+  await run(bankId, "Quitação do saque", "repayOverdraft", { amount: num(r.amount), source: sourceOf(r) });
 }
 
 async function repayDebt(bankId) {
@@ -205,14 +409,14 @@ async function repayDebt(bankId) {
     + field("Repor (po)", numInput("amount", { value: debt, min: 1, max: debt })) + paySelect(bank);
   const r = await formDialog({ title: "Repor depositantes", html, okLabel: "Repor" });
   if (!r) return;
-  const amount = num(r.amount);
-  await act(bankId, "Reposição aos depositantes", paid(r.source, amount, (b, c, payOpts) => repayDepositDebt(b, amount, c, payOpts)));
+  await run(bankId, "Reposição aos depositantes", "repayDebt", { amount: num(r.amount), source: sourceOf(r) });
 }
 
 async function transfer(bankId) {
   const bank = bankOf(bankId);
   if (!bank) return;
-  const actors = game.actors.filter((a) => a.type === "character")
+  // Jogador dono: só as fichas dele (D-416).
+  const actors = game.actors.filter((a) => a.type === "character" && (isGM() || a.isOwner))
     .map((a) => ({ id: a.id, name: a.name, gold: fmtPo(actorGold(a)), founder: a.id === bank.founderActorId }))
     .sort((a, b) => Number(b.founder) - Number(a.founder) || a.name.localeCompare(b.name));
   const data = { balance: fmtPo(bank.funds.founder), actors, founderId: bank.founderActorId };
@@ -231,12 +435,7 @@ async function transfer(bankId) {
   });
   if (!r) return;
   if (r.direction === "out") {
-    const amount = num(r.outAmount);
-    const actorId = r.outActor || bank.founderActorId;
-    await act(bankId, "Saque do cofre", (b, c) => ({
-      ...withdrawFromVault(b, amount, { actorId }, c),
-      sheet: [{ actorId, amount, kind: "credit" }]
-    }));
+    await run(bankId, "Saque do cofre", "withdraw", { amount: num(r.outAmount), actorId: r.outActor || bank.founderActorId });
     return;
   }
   const contributors = actors.map((a) => ({ actorId: a.id, amount: num(r[`in-${a.id}`]) })).filter((x) => x.amount > 0);
@@ -245,10 +444,7 @@ async function transfer(bankId) {
     ui.notifications.warn("Informe quanto cada personagem guarda no cofre.");
     return;
   }
-  await act(bankId, "Depósito no cofre", (b, c) => ({
-    ...depositToVault(b, total, { contributors }, c),
-    sheet: contributors.map((x) => ({ ...x, kind: "debit" }))
-  }));
+  await run(bankId, "Depósito no cofre", "deposit", { contributors });
 }
 
 async function deleteBank(bankId, _dataset, app) {
@@ -260,12 +456,16 @@ async function deleteBank(bankId, _dataset, app) {
     yesLabel: "Excluir", danger: true
   });
   if (!ok) return;
+  const release = storage.beginBankOperation(bankId);
   try {
+    if (!release) throw new RuleError("BANK_BUSY", t("ui.bankBusy"));
     await storage.deleteBank(bankId);
     ui.notifications.info(t("ui.deleted", { name: bank.name }));
     await app?.close();
   } catch (err) {
     showError(err);
+  } finally {
+    release?.();
   }
 }
 
@@ -359,9 +559,8 @@ async function hire(bankId, dataset) {
     onRender: (root) => hirePreviewHook(root, (f) => ({ role: f.elements.role.value, tier: f.elements.tier.value }))
   });
   if (!r) return;
-  const spec = { role: r.role, tier: r.tier, name: String(r.name ?? "").trim() || undefined };
-  const cost = hireQuote(spec, makeCtx()).cost;
-  await act(bankId, "Contratação", paid(r.source, cost, (b, c, payOpts) => hireStaff(b, spec, c, payOpts)));
+  const spec = { role: r.role, tier: r.tier, name: str(r.name) || undefined };
+  await run(bankId, "Contratação", "hire", { spec, source: sourceOf(r) });
 }
 
 async function hireExtra(bankId) {
@@ -407,9 +606,8 @@ async function hireExtra(bankId) {
     }
   });
   if (!r) return;
-  const spec = { role: r.role, extraordinaryId: r.extraordinaryId, count: num(r.count, 1), name: String(r.name ?? "").trim() || undefined };
-  const cost = hireQuote(spec, makeCtx()).cost;
-  await act(bankId, "Contratação", paid(r.source, cost, (b, c, payOpts) => hireStaff(b, spec, c, payOpts)));
+  const spec = { role: r.role, extraordinaryId: r.extraordinaryId, count: num(r.count, 1), name: str(r.name) || undefined };
+  await run(bankId, "Contratação", "hire", { spec, source: sourceOf(r) });
 }
 
 /** Grava um item personalizado do mestre (D-31) na setting e devolve o id. */
@@ -475,9 +673,7 @@ async function promote(bankId, dataset) {
     onRender: (root) => hirePreviewHook(root, (f) => ({ role: member.role, tier: f.elements.tier.value }))
   });
   if (!r) return;
-  const spec = { role: member.role, tier: r.tier, replacesId: member.id };
-  const cost = hireQuote(spec, makeCtx()).cost;
-  await act(bankId, "Promoção", paid(r.source, cost, (b, c, payOpts) => hireStaff(b, spec, c, payOpts)));
+  await run(bankId, "Promoção", "hire", { spec: { role: member.role, tier: r.tier, replacesId: member.id }, source: sourceOf(r) });
 }
 
 async function removeStaffOp(bankId, dataset) {
@@ -499,7 +695,7 @@ async function cancelWork(bankId, dataset) {
     title: "Cancelar obra", html: para("Cancelar esta obra? O custo pago não é devolvido."), yesLabel: "Cancelar obra", danger: true
   });
   if (!ok) return;
-  await act(bankId, "Obra cancelada", (b, c) => (dataset.kind === "hire" ? cancelHire(b, dataset.workId, c) : cancelConstruction(b, dataset.workId)));
+  await run(bankId, "Obra cancelada", "cancelWork", { kind: dataset.kind, workId: dataset.workId });
 }
 
 async function skeletons(bankId) {
@@ -513,7 +709,7 @@ async function addItemOp(bankId) {
     + field("Valor (po)", numInput("value", { value: 0 }), "Gemas e objetos do fundador ficam fora do limite de capacidade do cofre (como o ouro dele).");
   const r = await formDialog({ title: "Guardar gema ou objeto", html, okLabel: "Guardar", okIcon: "fa-solid fa-gem" });
   if (!r) return;
-  await act(bankId, "Cofre", (b, c) => addItem(b, { name: String(r.name ?? "").trim(), value: num(r.value) }, c));
+  await run(bankId, "Cofre", "addItem", { name: str(r.name), value: num(r.value) });
 }
 
 async function removeItemOp(bankId, dataset) {
@@ -521,7 +717,7 @@ async function removeItemOp(bankId, dataset) {
   const item = bank?.funds.items.find((i) => i.id === dataset.itemId);
   if (!item) return;
   const ok = await confirmDialog({ title: "Retirar do cofre", html: para(`Retirar <strong>${esc(item.name)}</strong> (${fmtPo(item.value)}) do cofre?`), yesLabel: "Retirar" });
-  if (ok) await act(bankId, "Cofre", (b, c) => removeItem(b, item.id, c));
+  if (ok) await run(bankId, "Cofre", "removeItem", { itemId: item.id });
 }
 
 async function changeVault(bankId) {
@@ -570,13 +766,7 @@ async function changeVault(bankId) {
   if (r === "acceptIncluded") return acceptIncludedOp(bankId);
   if (!r?.vault) return;
   const [material, size] = String(r.vault).split("|");
-  let cost = 0;
-  try {
-    cost = vaultQuote(bankOf(bankId), { material, size }, makeCtx()).cost;
-  } catch (err) {
-    return showError(err);
-  }
-  await act(bankId, "Troca de cofre", paid(r.source, cost, (b, c, payOpts) => buyVault(b, { material, size }, c, payOpts)));
+  await run(bankId, "Troca de cofre", "buyVault", { material, size, source: sourceOf(r) });
 }
 
 /** Aceitar o cofre de carvalho incluso no nível (D-300, D-322): grátis e na hora. */
@@ -593,7 +783,7 @@ async function acceptIncludedOp(bankId) {
       + (sameMaterial ? "" : para("O material muda: <strong>todos os encantamentos do cofre atual se perdem</strong>.", "cb-negative")),
     yesLabel: "Aceitar o carvalho"
   });
-  if (ok) await act(bankId, "Cofre incluso no nível", (b, c) => acceptIncludedVault(b, c));
+  if (ok) await run(bankId, "Cofre incluso no nível", "acceptIncludedVault");
 }
 
 /** Reparo de uma defesa inutilizada pela Sabotagem grave (metade do custo, 1 descanso — D-315). */
@@ -608,7 +798,7 @@ async function repairDefenseOp(bankId, dataset) {
     + paySelect(bank);
   const r = await formDialog({ title: "Reparar defesa", html, okLabel: "Reparar", okIcon: "fa-solid fa-screwdriver-wrench", classes: ["cb-repair-dialog"] });
   if (!r) return;
-  await act(bankId, "Reparo de defesa", paid(r.source, cost, (b, c, payOpts) => repairDefense(b, def.id, c, payOpts)));
+  await run(bankId, "Reparo de defesa", "repairDefense", { defenseId: def.id, source: sourceOf(r) });
 }
 
 async function buyEnchantmentOp(bankId, dataset) {
@@ -618,7 +808,7 @@ async function buyEnchantmentOp(bankId, dataset) {
   const html = para(`<strong>${esc(def.name)}</strong> — ${esc(def.text)}. Custo ${fmtPo(def.cost)}, obra de ${def.buildRests} descansos. Trocar de cofre perde os encantamentos.`) + paySelect(bank);
   const r = await formDialog({ title: "Encantar o cofre", html, okLabel: "Encomendar", okIcon: "fa-solid fa-wand-sparkles" });
   if (!r) return;
-  await act(bankId, "Encantamento", paid(r.source, def.cost, (b, c, payOpts) => buyEnchantment(b, def.id, c, payOpts)));
+  await run(bankId, "Encantamento", "buyEnchantment", { enchantmentId: def.id, source: sourceOf(r) });
 }
 
 async function freeEnchantment(bankId, dataset) {
@@ -626,7 +816,7 @@ async function freeEnchantment(bankId, dataset) {
   const opts = Object.values(cat.enchantments).map((e) => ({ value: e.id, label: `${e.name} — ${e.text}` }));
   const r = await formDialog({ title: "Encantamento do arquimago", html: field("Encantamento grátis", select("enchantmentId", opts)), okLabel: "Encantar" });
   if (!r) return;
-  await act(bankId, "Encantamento do arquimago", (b, c) => grantClientEnchantment(b, r.enchantmentId, { clientId: dataset.clientId }, c));
+  await run(bankId, "Encantamento do arquimago", "freeEnchantment", { enchantmentId: r.enchantmentId, clientId: dataset.clientId });
 }
 
 async function buyDefenseOp(bankId, dataset) {
@@ -639,7 +829,7 @@ async function buyDefenseOp(bankId, dataset) {
     + (q.replaces ? para(`Ao ficar pronta, substitui a fechadura atual (só uma por vez).`, "cb-callout") : "") + paySelect(bank);
   const r = await formDialog({ title: "Comprar defesa", html, okLabel: "Comprar", okIcon: "fa-solid fa-shield-halved", classes: ["cb-defense-dialog"] });
   if (!r) return;
-  await act(bankId, "Defesa", paid(r.source, d.cost, (b, c, payOpts) => buyDefense(b, d.id, c, payOpts)));
+  await run(bankId, "Defesa", "buyDefense", { defenseId: d.id, source: sourceOf(r) });
 }
 
 async function removeDefenseOp(bankId, dataset) {
@@ -711,7 +901,8 @@ async function startBusinessOp(bankId, dataset) {
   };
   const data = {
     def, risk: ctx.catalog.risks[def.risk].name, capital: fmtPo(def.capital), profit: fmtPo(def.profit),
-    needsApproval: availableBusinesses(bank, ctx).find((b) => b.id === businessId)?.needsApproval,
+    // Jogador: a aprovação é pedida ao Mestre na hora (D-415); a caixa só aparece para o Mestre.
+    needsApproval: isGM() && availableBusinesses(bank, ctx).find((b) => b.id === businessId)?.needsApproval,
     cityMax: Math.min(avail.city ?? 0, def.capital),
     clients: bank.clients.map((cl) => ({ id: cl.id, name: cl.name, max: Math.min(avail.clients?.[cl.id] ?? 0, def.capital) })).filter((c) => c.max > 0),
     blocked: (avail.blocked ?? []).map((b) => b.text ?? b).join(" "),
@@ -754,11 +945,8 @@ async function startBusinessOp(bankId, dataset) {
   if (!r) return;
   const capitalFromDeposits = { city: num(r.city), clients: {} };
   for (const c of data.clients) if (num(r[`client-${c.id}`]) > 0) capitalFromDeposits.clients[c.id] = num(r[`client-${c.id}`]);
-  await act(bankId, `Negócio: ${def.name}`, async (b, c) => {
-    const sheetGold = r.topUp === true ? sheetGoldOf() : 0;
-    const out = await startBusiness(b, { businessId, capitalFromDeposits, gmApproved: r.gmApproved === true, sheetGold }, c);
-    const sheet = out.fromSheet > 0 ? [{ actorId: b.founderActorId, amount: out.fromSheet, kind: "debit" }] : [];
-    return { ...out, sheet };
+  await run(bankId, `Negócio: ${def.name}`, "startBusiness", {
+    businessId, capitalFromDeposits, topUp: r.topUp === true, gmApproved: r.gmApproved === true
   });
 }
 
@@ -945,7 +1133,7 @@ async function usePerk(bankId, dataset) {
     if (!r) return;
     businessId = r.businessId;
   }
-  await act(bankId, "Particularidade de cliente", (b, c) => useClientPerk(b, dataset.entryId, dataset.perk, c, { businessId }));
+  await run(bankId, "Particularidade de cliente", "usePerk", { entryId: dataset.entryId, perk: dataset.perk, businessId });
 }
 
 async function customClient(bankId) {
@@ -974,11 +1162,16 @@ async function buyModuleOp(bankId, dataset) {
   if (!bank || !m) return;
   let html = para(`<strong>${esc(m.name)}</strong> (contra ${esc(m.againstText)}): ${esc(m.text)}`)
     + para(`Custo ${fmtPo(m.cost)}, obra de ${m.buildRests} descansos.`);
-  if (m.item) html += field(`O fundador tem o item exigido: ${m.item}${m.consumesItem ? " (será consumido)" : ""}`, `<input type="checkbox" name="itemConfirmed">`);
+  if (m.item) {
+    const item = `${m.item}${m.consumesItem ? " (será consumido)" : ""}`;
+    html += isGM()
+      ? field(`O fundador tem o item exigido: ${item}`, '<input type="checkbox" name="itemConfirmed">')
+      : para(`O Mestre vai confirmar o item exigido: ${esc(item)}.`, "cb-callout");
+  }
   html += paySelect(bank);
   const r = await formDialog({ title: "Comprar módulo", html, okLabel: "Comprar", okIcon: "fa-solid fa-puzzle-piece" });
   if (!r) return;
-  await act(bankId, "Módulo", paid(r.source, m.cost, (b, c, payOpts) => buyModule(b, m.id, c, payOpts, { itemConfirmed: r.itemConfirmed === true })));
+  await run(bankId, "Módulo", "buyModule", { moduleId: m.id, source: sourceOf(r), itemConfirmed: r.itemConfirmed === true });
 }
 
 /* ---------------------------------- Corretor de Clientes (G03) ---------------------------------- */
@@ -997,7 +1190,7 @@ async function clientBroker(bankId) {
     + field("Nível do cliente", select("level", opts, opts[opts.length - 1].value));
   const r = await formDialog({ title: "Corretor de Clientes", html, okLabel: "Sortear", okIcon: "fa-solid fa-dice", classes: ["cb-broker-dialog"] });
   if (!r) return;
-  await act(bankId, "Corretor de Clientes", (b, c) => useClientBroker(b, { level: num(r.level, 1) }, c));
+  await run(bankId, "Corretor de Clientes", "clientBroker", { level: num(r.level, 1) });
 }
 
 /* ---------------------------------- Casos (G05) — só do Mestre ---------------------------------- */
@@ -1033,7 +1226,7 @@ async function investigateCase(bankId, dataset) {
   ];
   const html = para(`<strong>${esc(view.name)}</strong> — o fundador dedica este descanso longo à investigação (um teste por descanso; ele ainda pode testar negócios). CD ${investigationDc(bank, ctx)}.`)
     + field("Perícia", select("skill", skillOpts, (fb.ins ?? -99) > (fb.inv ?? -99) ? "ins" : "inv"))
-    + field("Bônus (da ficha; pode corrigir)", numInput("bonus", { value: "", min: -20 }), "Vazio = o valor da ficha.")
+    + (isGM() ? field("Bônus (da ficha; pode corrigir)", numInput("bonus", { value: "", min: -20 }), "Vazio = o valor da ficha.") : "")
     + (room.installed ? field("Usar a Sala de Interrogatórios (vantagem)", `<input type="checkbox" name="room" ${room.available ? "" : "disabled"}>`, room.available ? "Gasta o uso do módulo (1× a cada 7 descansos)." : "Em recarga.") : "")
     + (view.nextAdvantage ? para("Eco “Uma pista”: este teste tem vantagem.", "cb-callout") : "")
     + (manual.length ? para(`⚑ Bônus manuais do Mestre ativos em investigação: ${esc(manual.map((b) => b.name).join(", "))}.`, "cb-manual-note") : "");
@@ -1043,9 +1236,8 @@ async function investigateCase(bankId, dataset) {
   const typed = r.bonus === "" || r.bonus === null || r.bonus === undefined ? null : num(r.bonus);
   const founderBonus = typed ?? fb[skill];
   if (typeof founderBonus !== "number") return ui.notifications.warn("A ficha do fundador não foi encontrada: digite o bônus.");
-  await act(bankId, "Investigação", (b, c) => investigate(b, {
-    caseId: dataset.caseId, by: "founder", skill, founderBonus, useInterrogationRoom: r.room === true
-  }, c));
+  // O resultado secreto (revelar um inocente) é decisão do Mestre: a pendência aparece no navegador dele.
+  await run(bankId, "Investigação", "investigate", { caseId: dataset.caseId, skill, founderBonus, useInterrogationRoom: r.room === true });
 }
 
 async function accuseSuspect(bankId, dataset) {
@@ -1070,9 +1262,9 @@ async function askOracleOp(bankId, dataset) {
     + field("Perguntar sobre", select("staffId", suspectOptions(view)));
   const r = await formDialog({ title: "Perguntar ao Oráculo", html, okLabel: "Perguntar", okIcon: "fa-solid fa-eye", classes: ["cb-oracle-dialog"] });
   if (!r?.staffId) return;
-  const out = await act(bankId, "Oráculo", (b, c) => askOracle(b, { caseId: dataset.caseId, staffId: r.staffId, oracleId: oracle.staffId }, c));
+  const out = await run(bankId, "Oráculo", "askOracle", { caseId: dataset.caseId, staffId: r.staffId, oracleId: oracle.staffId });
   const text = out?.events?.find((e) => e.type === "case-oracle")?.text;
-  if (text) ui.notifications.info(text, { permanent: true });
+  if (text) ui.notifications.info(esc(text), { permanent: true });
 }
 
 async function doppelgangerOp(bankId, dataset) {
@@ -1101,7 +1293,7 @@ async function watchSuspectOp(bankId, dataset) {
     + field("Vigiar", select("staffId", opts, view.watch?.staffId ?? ""));
   const r = await formDialog({ title: "Vigiar suspeito", html, okLabel: "Salvar", okIcon: "fa-solid fa-eye", classes: ["cb-watch-dialog"] });
   if (!r) return;
-  await act(bankId, "Sentinela", (b, c) => watchSuspect(b, { caseId: dataset.caseId, staffId: r.staffId || null, sentinelId: sentinel.staffId }, c));
+  await run(bankId, "Sentinela", "watchSuspect", { caseId: dataset.caseId, staffId: r.staffId || null, sentinelId: sentinel.staffId });
 }
 
 async function closeCaseOp(bankId, dataset) {
@@ -1218,6 +1410,7 @@ function planTarget(bank) {
  * @param {string} bankId @returns {object}
  */
 export function getRestPlan(bankId) {
+  if (!isGM()) return {};
   const all = game.settings.get(MODULE_ID, "restPlans");
   const plan = clone(all?.[bankId] ?? {});
   const bank = storage.getBank(bankId);
@@ -1380,16 +1573,19 @@ export const OPS = Object.freeze({
 });
 
 /**
- * Ações que são só do Mestre (B3: não oferecer aos jogadores donos de banco). As demais poderão ser abertas aos
- * donos com as restrições da B3 (ex.: descanso só com confirmação do Mestre).
+ * Ações que são só do Mestre (B3, D-415): os jogadores donos não veem estes botões e não podem pedi-las. As demais
+ * o jogador dono faz no próprio banco (diálogo no navegador dele, execução no Mestre — EXEC), e o descanso longo só
+ * com a confirmação do Mestre. Ficam com o Mestre: aceitar ofertas (cliente especial, negócio "em oferta"),
+ * aprovações, casos (acusar, Doppelgänger, encerrar, perda), ajustes e bônus manuais, plano do
+ * descanso, itens personalizados, assalto/dano ao cofre, demitir/cancelar/excluir.
  */
 export const GM_ONLY_OPS = Object.freeze([
   "deleteBank", "narratedAssault", "recoverStolen", "skeletons", "damageVault", "repairVault", "removeDefense",
   "toggleOffer", "toggleDishonest", "customBusiness", "editCustomBusiness", "deleteCustomBusiness", "customClient",
   "hireCustom", "removeStaff", "abortRest", "cancelBusiness", "removeClient", "ownerWithdraw", "setReturnDate",
-  // Casos: o segredo e as decisões do caso são do Mestre (D-359)
-  "accuseSuspect", "askOracle", "useDoppelganger", "watchSuspect", "closeCase", "setCaseLoss", "investigateCase",
+  "presentClient",
+  // O fundador pode investigar, consultar o Oráculo e escolher a vigilância (D-357). Decisões secretas são do Mestre.
+  "accuseSuspect", "useDoppelganger", "closeCase", "setCaseLoss",
   // B4/B5 e plano do descanso
   "adjustDeposit", "addManualBonus", "editManualBonus", "toggleManualBonus", "removeManualBonus", "restPlan"
 ]);
-

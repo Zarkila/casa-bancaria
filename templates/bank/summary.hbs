@@ -1,12 +1,17 @@
 <section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="resumo">
 {{#unless missing}}
   <div class="cb-actions cb-actions-main">
+    {{#if player.isGM}}
     {{#if summary.restRun}}
     <button type="button" class="cb-btn cb-btn-big cb-btn-primary" data-action="advanceRest">
       <i class="fa-solid fa-list-check"></i> Continuar descanso nº {{summary.restRun.rest}} ({{summary.restRun.open}} decisão(ões))</button>
     <button type="button" class="cb-btn cb-btn-big cb-btn-danger" data-action="abortRest"><i class="fa-solid fa-stop"></i> Interromper descanso</button>
     {{else}}
     <button type="button" class="cb-btn cb-btn-big cb-btn-primary" data-action="advanceRest"><i class="fa-solid fa-bed"></i> Avançar descanso longo</button>
+    {{/if}}
+    {{else}}
+    <button type="button" class="cb-btn cb-btn-big cb-btn-primary cb-request-rest" data-action="advanceRest" data-tooltip="O Mestre recebe o pedido e confirma.">
+      <i class="fa-solid fa-bed"></i> {{#if summary.restRun}}Pedir para continuar o descanso nº {{summary.restRun.rest}}{{else}}Pedir descanso longo ao Mestre{{/if}}</button>
     {{/if}}
     <button type="button" class="cb-btn cb-btn-big" data-action="startBusiness" {{#unless summary.open}}disabled data-tooltip="O banco ainda não abriu."{{/unless}}>
       <i class="fa-solid fa-handshake"></i> Iniciar negócio</button>

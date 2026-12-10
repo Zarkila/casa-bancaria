@@ -5,7 +5,12 @@
  * fecha se o banco for apagado.
  *
  *   BankApp ............ new BankApp({ bankId }) — id da janela "cb-bank-<bankId>"
- *   openBank(bankId) ... abre (ou traz para a frente) a janela do banco (só o mestre)
+ *   openBank(bankId) ... abre (ou traz para a frente) a janela do banco (Mestre: qualquer banco; jogador: só os
+ *                        bancos de que é dono — B3)
+ *
+ * Jogador dono (B3, D-415): a mesma janela, sem a aba "Mestre", com a aba Casos sem segredos e sem os botões de
+ * GM_ONLY_OPS; as ações vão ao Mestre (actions.mjs → remote.mjs). Sem Mestre conectado, os botões ficam desligados
+ * com o aviso "precisa de um Mestre conectado" (a janela se atualiza quando um Mestre entra ou sai).
  */
 import { MODULE_ID } from "../settings.mjs";
 import * as storage from "../storage.mjs";
@@ -13,7 +18,8 @@ import { makeCtx } from "../dice.mjs";
 import { actorGold } from "../actors.mjs";
 import { bankView } from "./view.mjs";
 import { TEMPLATE, showError } from "./common.mjs";
-import { OPS, getRestPlan, founderInvestigationBonus } from "./actions.mjs";
+import { OPS, GM_ONLY_OPS, getRestPlan, founderInvestigationBonus } from "./actions.mjs";
+import { gmAvailable, isBankOwner } from "../remote.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -29,6 +35,10 @@ function opHandler(name) {
   return async function (event, target) {
     event.preventDefault?.();
     if (target.disabled) return;
+    if (!game.user?.isGM && GM_ONLY_OPS.includes(name)) {
+      ui.notifications.warn(game.i18n.localize("CASA_BANCARIA.player.gmOnly"));
+      return;
+    }
     target.disabled = true;
     try {
       await OPS[name](this.bankId, { ...target.dataset }, this);
@@ -75,6 +85,7 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #customHook = null;
   #actorHook = null;
   #planHook = null;
+  #userHook = null;
   #historyFilter = "";
 
   constructor(options = {}) {
@@ -87,18 +98,35 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     return bank ? `${bank.name} — ${game.i18n.localize("CASA_BANCARIA.title")}` : game.i18n.localize("CASA_BANCARIA.title");
   }
 
+  /** B3: jogador não tem a aba "Mestre". */
+  _configureRenderParts(options) {
+    const parts = super._configureRenderParts(options);
+    if (!game.user?.isGM) delete parts.mestre;
+    return parts;
+  }
+
+  _getTabsConfig(group) {
+    const config = super._getTabsConfig(group);
+    if (!config || game.user?.isGM) return config;
+    return { ...config, tabs: config.tabs.filter((tab) => tab.id !== "mestre") };
+  }
+
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
     const bank = storage.getBank(this.bankId);
-    if (!bank) return { ...context, missing: true };
+    if (!bank || !isBankOwner(game.user, bank)) return { ...context, missing: true };
     const ctx = makeCtx();
     const actor = game.actors.get(bank.founderActorId);
-    // Só do Mestre: a aba Casos mostra o segredo (forGM), a aba Mestre traz B4/B5 e o plano do descanso (B3 deve
-    // trocar isto por uma visão sem segredos para os jogadores donos).
+    const gm = game.user?.isGM === true;
+    // Mestre: a aba Casos mostra o segredo (forGM), a aba Mestre traz B4/B5 e o plano do descanso. Jogador dono
+    // (B3): o banco aqui já é só a parte pública (storage), e a visão vem sem segredos e sem a aba Mestre.
     const view = bankView(bank, ctx, {
       founderGold: actor ? actorGold(actor) : null,
       founderBonus: founderInvestigationBonus(bank) ?? {},
-      restPlan: getRestPlan(bank.id)
+      restPlan: gm ? getRestPlan(bank.id) : null,
+      isGM: gm,
+      gmOnline: gm || gmAvailable(),
+      needGM: game.i18n.localize("CASA_BANCARIA.player.needGM")
     });
     return { ...context, ...view, historyFilter: this.#historyFilter };
   }
@@ -122,9 +150,15 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#planHook = Hooks.on("updateSetting", (setting) => {
       if (setting?.key === `${MODULE_ID}.restPlans`) this.render();
     });
+    // Jogador: Mestre entrou ou saiu → liga/desliga os botões.
+    this.#userHook = Hooks.on("userConnected", (user) => {
+      if (user?.isGM) this.render();
+    });
     // "Ouro na ficha do fundador": as fichas mudam DEPOIS de gravar o banco (ex.: cofre cheio no descanso).
     this.#actorHook = Hooks.on("updateActor", (actor, changes) => {
-      if (actor.id !== storage.getBank(this.bankId)?.founderActorId) return;
+      const bank = storage.getBank(this.bankId);
+      if (actor.id !== bank?.founderActorId) return;
+      if (!isBankOwner(game.user, bank)) return this.close();
       if (foundry.utils.hasProperty(changes, "system.currency")) this.render();
     });
   }
@@ -145,6 +179,28 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     const titleEl = this.element.querySelector(".window-title");
     if (titleEl) titleEl.textContent = this.title;
+    if (!game.user?.isGM) this.#playerControls();
+  }
+
+  /** B3: tira os botões só do Mestre; sem Mestre conectado, desliga os demais (as abas continuam). */
+  #playerControls() {
+    const online = gmAvailable();
+    for (const el of this.element.querySelectorAll("[data-action]")) {
+      const action = el.dataset.action;
+      if (action === "tab") {
+        if (el.dataset.tab === "mestre") el.removeAttribute("data-action");
+        continue;
+      }
+      if (GM_ONLY_OPS.includes(action)) {
+        el.remove();
+        continue;
+      }
+      if (!online && OPS[action] && action !== "postSummary") {
+        el.disabled = true;
+        el.dataset.tooltip = game.i18n.localize("CASA_BANCARIA.player.noGM");
+        el.classList.add("cb-need-gm");
+      }
+    }
   }
 
   _onClose(options) {
@@ -157,12 +213,22 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#actorHook = null;
     if (this.#planHook !== null) Hooks.off("updateSetting", this.#planHook);
     this.#planHook = null;
+    if (this.#userHook !== null) Hooks.off("userConnected", this.#userHook);
+    this.#userHook = null;
   }
 }
 
 /** Abre a janela do banco. @param {string} bankId @param {{tab?:string}} [opts] @returns {BankApp|null} */
 export function openBank(bankId, { tab } = {}) {
-  if (!game.user?.isGM || !bankId) return null;
+  if (!bankId) return null;
+  if (!game.user?.isGM) {
+    const bank = storage.getBank(bankId);
+    if (!bank || !isBankOwner(game.user, bank)) {
+      ui.notifications.warn(game.i18n.localize("CASA_BANCARIA.player.notOwner"));
+      return null;
+    }
+    if (tab === "mestre") tab = undefined;
+  }
   const existing = foundry.applications.instances.get(`cb-bank-${bankId}`);
   if (existing) {
     existing.render({ force: true, ...(tab ? { tab } : {}) });

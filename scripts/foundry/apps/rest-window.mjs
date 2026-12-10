@@ -22,12 +22,24 @@
  *
  * Segredos: rolagens `meta.secret`, eventos e pendências `secret: true` só aparecem para o Mestre; quem não é
  * Mestre vê "O Mestre fez uma rolagem secreta" / "O Mestre está decidindo algo em segredo".
+ *
+ * Espelho no jogador dono (B3, D-418): a janela do Mestre manda, a cada mudança, uma CÓPIA SEM SEGREDOS
+ * (`mirrorState()` — rolagens secretas só com o id, decisões sem as opções, eventos secretos fora, resumo calculado
+ * só com a parte pública dos bancos) aos jogadores donos da ficha do fundador que estão conectados, pela consulta
+ * "casa-bancaria.restMirror". No jogador, a mesma janela abre em modo espelho (`mirror: true`): ele vê o andamento e
+ * aperta "Rolar" nas rolagens que são dele (D-408) — o clique vai ao Mestre ("casa-bancaria.restRoll"), que confere
+ * o dono e rola com o modo das regras (escolher vantagem/desvantagem e o "bônus do Mestre agora" são só do Mestre).
+ * Decisões, confirmar e enviar ao chat: só o Mestre. O Dice So Nice (se houver) mostra cada rolagem não secreta a
+ * todos; a secreta só ao Mestre.
+ *   registerRestMirror() ............... registra as duas consultas (chamar no "init")
  */
 import { MODULE_ID } from "../settings.mjs";
 import { TEMPLATE } from "./common.mjs";
 import { decisionHtml, readAnswer, complete } from "./decision-dialog.mjs";
 import { rollTerms } from "../dice.mjs";
 import { fmtPo, signed } from "./view.mjs";
+import * as storage from "../storage.mjs";
+import { isBankOwner } from "../remote.mjs";
 import { vacancies } from "../../rules/staff.mjs";
 import { openCases, remainingSuspects } from "../../rules/cases.mjs";
 
@@ -147,6 +159,7 @@ export function makeInteractiveRoller(win, { ownerOf } = {}) {
   const roller = async (formula, meta) => {
     const owner = ownerOf ? ownerOf(meta ?? {}, formula) : null;
     const out = await win.requestRoll(formula, meta, { owner });
+    // O cartão final vai sussurrado ao Mestre com todas as rolagens (D-407; confiança nos jogadores — D-420).
     if (out.roll) roller.rolls.push(out.roll);
     return out;
   };
@@ -283,6 +296,35 @@ function stepTitle(info) {
 
 const instances = new Map();
 
+export const MIRROR_QUERY = `${MODULE_ID}.restMirror`;
+export const ROLL_QUERY = `${MODULE_ID}.restRoll`;
+
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, foundry.utils.deepClone(o[k])]));
+
+/** Cópia de um item da janela que pode ir ao navegador de um jogador (sem segredo nenhum). */
+function mirrorEntry(e) {
+  if (e.type === "roll") {
+    if (e.secret === true) return { id: e.id, type: "roll", secret: true, state: e.state, effects: [] };
+    const out = foundry.utils.deepClone(e);
+    out.effects = (e.effects ?? []).filter((x) => !x.secret);
+    if (out.result) delete out.result.reason;
+    return out;
+  }
+  if (e.type === "decision") {
+    if (e.secret === true) return { id: e.id, type: "decision", secret: true, state: e.state, optional: e.optional };
+    return pick(e, ["id", "type", "title", "text", "optional", "state", "answerText"]);
+  }
+  return { id: e.id, type: e.type, title: e.title, events: (e.events ?? []).filter((x) => !x.secret).map((x) => ({ text: x.text })) };
+}
+
+/** Jogadores conectados donos da ficha do fundador (quem recebe o espelho). @returns {User[]} */
+function mirrorTargets(bankId) {
+  const bank = storage.getBank(bankId);
+  const actor = bank && game.actors.get(bank.founderActorId);
+  if (!actor) return [];
+  return game.users.filter((u) => !u.isGM && u.active && actor.testUserPermission(u, "OWNER"));
+}
+
 export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     classes: ["cb-app", "cb-rest-window"],
@@ -316,6 +358,7 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   #waiters = new Map();
   #finished = false;
   #closed = false;
+  #actorHook = null;
 
   constructor(options = {}) {
     super({ id: `cb-rest-${options.bankId}`, ...options });
@@ -329,6 +372,11 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     this.sawSteps = false;
     /** Bônus dados na hora pelo Mestre (para o cartão de chat). */
     this.manualLines = [];
+    /** Modo espelho (navegador do jogador dono — B3). */
+    this.mirror = options.mirror === true;
+    /** Resumo sem segredos para o espelho do jogador. */
+    this.playerSummary = null;
+    this.ended = false;
     instances.set(this.bankId, this);
   }
 
@@ -352,6 +400,8 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
         out.waiting = e.state === "waiting";
         out.done = e.state === "done";
         out.canRoll = out.waiting && (isGM || (e.owner?.userIds ?? []).includes(user?.id));
+        // Modo de rolagem e "bônus do Mestre agora": só o Mestre escolhe (B3).
+        out.adjustable = e.adjustable === true && isGM;
         out.effects = (e.effects ?? []).filter((x) => isGM || !x.secret);
         out.modes = [
           { id: "", name: "Normal", checked: !e.defaultMode },
@@ -376,12 +426,64 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       status: this.status,
       problem: this.problem,
       summary: this.summary,
-      finished: this.#finished
+      finished: this.#finished || this.ended
     };
+  }
+
+  /* ------------------------------------------------------------------ espelho no jogador (B3) */
+
+  /** Estado sem segredos para os jogadores donos. */
+  mirrorState({ ended = false } = {}) {
+    return {
+      bankId: this.bankId,
+      bankName: this.bankName,
+      restNumber: this.restNumber,
+      status: this.status,
+      problem: "",
+      entries: this.entries.map(mirrorEntry),
+      summary: this.playerSummary ? foundry.utils.deepClone(this.playerSummary) : null,
+      finished: this.#finished,
+      ended
+    };
+  }
+
+  /** Manda o estado atual aos jogadores donos conectados (não espera a resposta). */
+  broadcastMirror(opts = {}) {
+    if (this.mirror || !game.user?.isGM) return;
+    const targets = mirrorTargets(this.bankId);
+    if (!targets.length) return;
+    const state = this.mirrorState(opts);
+    for (const u of targets) {
+      u.query(MIRROR_QUERY, state).catch((err) => console.warn(`${MODULE_ID} | espelho do descanso para ${u.name}:`, err?.message ?? err));
+    }
+  }
+
+  /** Jogador: aplica o estado recebido do Mestre. */
+  applyMirror(state) {
+    this.bankName = state.bankName ?? this.bankName;
+    this.restNumber = state.restNumber ?? this.restNumber;
+    this.entries = Array.isArray(state.entries) ? state.entries : [];
+    this.summary = state.summary ?? null;
+    this.ended = state.ended === true || state.finished === true;
+    this.status = state.ended
+      ? game.i18n.localize(`CASA_BANCARIA.player.${state.finished ? "mirrorDone" : "mirrorEnded"}`)
+      : (state.status ?? "");
+    this.problem = "";
+    return this.render({ force: !this.rendered });
+  }
+
+  _onFirstRender(context, options) {
+    super._onFirstRender?.(context, options);
+    if (!this.mirror) return;
+    this.#actorHook = Hooks.on("updateActor", (actor) => {
+      const bank = storage.getBank(this.bankId);
+      if (actor.id === bank?.founderActorId && !isBankOwner(game.user, bank)) this.close({ force: true });
+    });
   }
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    this.broadcastMirror();
     const el = this.element;
     // Painel de decisão ativo: Confirmar só libera com os grupos obrigatórios respondidos.
     const panel = el.querySelector(".cb-rest-decision.cb-waiting");
@@ -422,6 +524,9 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onClose(options) {
     super._onClose?.(options);
+    if (this.#actorHook !== null) Hooks.off("updateActor", this.#actorHook);
+    this.#actorHook = null;
+    if (!this.#closed) this.broadcastMirror({ ended: true });
     this.#closed = true;
     if (instances.get(this.bankId) === this) instances.delete(this.bankId);
     const pending = [...this.#waiters.values()];
@@ -533,10 +638,13 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /**
    * Mostra o resumo final e espera "Confirmar e enviar ao chat" ou "Fechar sem enviar".
-   * @param {object} summary saída de restSummary (+ extras) @returns {Promise<"send"|"close">}
+   * @param {object} summary saída de restSummary (+ extras)
+   * @param {{playerSummary?:object}} [opts] resumo sem segredos para o espelho dos jogadores (B3)
+   * @returns {Promise<"send"|"close">}
    */
-  async showSummary(summary) {
+  async showSummary(summary, { playerSummary = null } = {}) {
     this.summary = summary;
+    this.playerSummary = playerSummary;
     this.status = t("statusSummary");
     this.problem = "";
     const waiting = this.#wait("summary");
@@ -561,8 +669,11 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     return true;
   }
 
-  /** Rola o cartão (botão "Rolar"). */
-  async rollEntry(cardId, { mode = null, extra = 0, reason = "" } = {}) {
+  /**
+   * Rola o cartão (botão "Rolar" — do Mestre, ou do jogador dono pelo espelho: `user`).
+   * @param {string} cardId @param {{mode?:string|null, extra?:number, reason?:string, user?:User}} [opts]
+   */
+  async rollEntry(cardId, { mode = null, extra = 0, reason = "", user = null } = {}) {
     const card = this.entries.find((e) => e.id === cardId);
     if (!card || card.state !== "waiting" || !this.#waiters.has(cardId)) return;
     card.state = "rolling";
@@ -576,6 +687,12 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     } catch (err) {
       card.state = "waiting";
       throw err;
+    }
+    // Dice So Nice: rolagem comum para todos; secreta só aqui (no Mestre). Não espera a animação.
+    try {
+      game.dice3d?.showForRoll?.(roll, user ?? game.user, card.secret !== true)?.catch?.(() => {});
+    } catch {
+      /* Dice So Nice ausente ou com erro: a rolagem vale assim mesmo */
     }
     const dice = allDice(roll);
     const kept = roll.total;
@@ -619,6 +736,21 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const card = target.closest(".cb-rest-roll");
     if (!card) return;
     target.disabled = true;
+    if (this.mirror) {
+      // Jogador dono: pede ao Mestre para rolar (o Mestre confere se a rolagem é dele).
+      const gm = game.users.activeGM;
+      let r = null;
+      try {
+        r = gm ? await gm.query(ROLL_QUERY, { bankId: this.bankId, cardId: card.dataset.entry }) : { ok: false, error: game.i18n.localize("CASA_BANCARIA.player.noGM") };
+      } catch (err) {
+        r = { ok: false, error: err?.message ?? String(err) };
+      }
+      if (!r?.ok) {
+        ui.notifications.warn(r?.error ?? game.i18n.localize("CASA_BANCARIA.player.noGM"));
+        if (target.isConnected) target.disabled = false;
+      }
+      return;
+    }
     const mode = card.querySelector('input[name^="mode-"]:checked')?.value ?? "";
     const rawExtra = card.querySelector('input[name="extra"]')?.value ?? "";
     const extra = rawExtra === "" ? 0 : Math.trunc(Number(rawExtra));
@@ -667,4 +799,41 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     event.preventDefault?.();
     this.#settle("summary", "close");
   }
+}
+
+/* ------------------------------------------------------------------------------ consultas do espelho (B3) */
+
+/** Jogador: estado novo da janela do descanso, mandado pelo Mestre. */
+async function onMirror(state, { user } = {}) {
+  if (!user?.isGM || game.user?.isGM || !state?.bankId) return false;
+  if (!isBankOwner(game.user, storage.getBank(state.bankId))) return false;
+  let win = RestWindow.forBank(state.bankId);
+  if (win && !win.mirror) return false;
+  if (!win) {
+    if (state.ended) return true;
+    win = new RestWindow({ bankId: state.bankId, bankName: state.bankName, restNumber: state.restNumber, mirror: true });
+  }
+  await win.applyMirror(state);
+  return true;
+}
+
+/** Mestre: o jogador dono apertou "Rolar" no espelho. */
+async function onRemoteRoll(data, { user } = {}) {
+  if (!game.users.activeGM?.isSelf) return { ok: false, error: "Este navegador não é o do Mestre ativo." };
+  const win = RestWindow.forBank(String(data?.bankId ?? ""));
+  if (!win || win.mirror) return { ok: false, error: "A janela do descanso não está aberta no Mestre." };
+  const card = win.entries.find((e) => e.id === data?.cardId && e.type === "roll");
+  if (!card || card.state !== "waiting") return { ok: false, error: "Esta rolagem não está esperando." };
+  if (!isBankOwner(user, storage.getBank(win.bankId)) || (!user.isGM && !(card.owner?.userIds ?? []).includes(user.id))) {
+    return { ok: false, error: "Esta rolagem não é sua: quem rola é o Mestre." };
+  }
+  // Jogador rola com o modo das regras e sem bônus na hora (essas escolhas são do Mestre — B3).
+  await win.rollEntry(card.id, { mode: card.defaultMode ?? null, extra: 0, reason: "", user });
+  return { ok: true };
+}
+
+/** Registra as consultas do espelho (chamar no "init", em todos os navegadores). */
+export function registerRestMirror() {
+  CONFIG.queries[MIRROR_QUERY] = onMirror;
+  CONFIG.queries[ROLL_QUERY] = onRemoteRoll;
 }

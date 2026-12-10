@@ -552,7 +552,7 @@ describe("G05 — ecos", () => {
     expect(ctx.roller.calls[0].meta).toMatchObject({ secret: true, table: { rows: [{ range: [1, 4], label: "Ocorre um eco" }, { range: [5, 6], label: "Nada acontece" }] } });
     expect(ctx.roller.calls[2].meta.table.rows[0].range).toEqual([1, 2]);
     expect(ctx.roller.calls[1].meta.table.rows).toHaveLength(6);
-    expect(ctx.roller.calls[1].meta.secret).toBeUndefined();
+    expect(ctx.roller.calls[1].meta.secret).toBe(true);
     expect(isSecret(e.events, "case-echo-check")).toBe(true);
     expect(e.events.find((x) => x.type === "case-echo")).toMatchObject({ echoId: "nada-acontece", roll: 6 });
     expect(kase(e.bank, "caso-1").nextEchoAtRest).toBe(16);
@@ -569,7 +569,7 @@ describe("G05 — ecos", () => {
     const folha = payroll(at);
     const e1 = await caseEchoes(at, ctxR([1, 1]));
     expect(e1.bank.funds.founder).toBe(10000 - folha);
-    expect(e1.events.find((x) => x.type === "case-echo").text).toBe("Caso 1: Fraude média — eco (d6 = 1): Pequeno desvio: perde-se o valor de uma folha.");
+    expect(e1.events.find((x) => x.type === "case-echo").text).toBe("Caso 1: Fraude média — eco: Pequeno desvio: perde-se o valor de uma folha.");
     const poor = await caseEchoes({ ...at, funds: { founder: 10, items: [] } }, ctxR([1, 1]));
     expect(poor.bank.funds.founder).toBe(0);
     expect(poor.events.find((x) => x.type === "case-echo-short")).toMatchObject({ amount: folha, taken: 10 });
@@ -653,6 +653,7 @@ describe("G05 — Sentinela, Oráculo, acusar e desfecho", () => {
     expect(f.events.find((e) => e.type === "case-flee-blocked").secret).toBe(true);
     // Sentinela fora da equipe: a vigilância não vale mais
     const gone = removeStaff(w.bank, "sent", "saida", {}).bank;
+    expect(caseView(gone, "caso-1")).toMatchObject({ watch: null, suspects: [{ watched: false }, { watched: false }] });
     expect(code(() => watchSuspect(gone, { caseId: "caso-1", staffId: "escriba-1" }))).toBe("NO_SENTINEL");
     const f2 = await investigate(gone, { caseId: "caso-1", founderBonus: 0 }, ctxR([1]));
     expect(kase(f2.bank).outcome).toBe("fled");

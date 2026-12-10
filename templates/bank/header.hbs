@@ -15,5 +15,11 @@
     <span class="cb-stat"><small>Segurança</small><strong>{{summary.security.total}}</strong></span>
     <span class="cb-stat"><small>Saldo do fundador</small><strong>{{summary.founderBalance}}</strong></span>
   </div>
+  {{#unless player.isGM}}
+  <p class="cb-player-banner {{#unless player.gmOnline}}cb-negative{{/unless}}">
+    <i class="fa-solid {{#if player.gmOnline}}fa-user-shield{{else}}fa-plug-circle-xmark{{/if}}"></i>
+    {{#if player.gmOnline}}Você é dono deste banco: suas ações vão ao Mestre, que grava. Ofertas, aprovações e segredos ficam com o Mestre.{{else}}{{player.needGM}}{{/if}}
+  </p>
+  {{/unless}}
   {{/if}}
 </header>

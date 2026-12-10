@@ -1,7 +1,7 @@
 <section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="casos">
 {{#unless missing}}
   <div class="cb-actions">
-    <span class="cb-gm-only" data-tooltip="Esta aba mostra segredos do Mestre (culpado, d6 secreto)">só do Mestre</span>
+    {{#if player.isGM}}<span class="cb-gm-only" data-tooltip="Esta aba mostra segredos do Mestre (culpado, d6 secreto)">segredos: só o Mestre vê</span>{{/if}}
     {{#if cases.room}}<span class="cb-muted">{{cases.room}}</span>{{/if}}
     <button type="button" class="cb-btn cb-push-right" data-action="restPlan"><i class="fa-solid fa-clipboard-check"></i> Preparar o próximo descanso</button>
   </div>

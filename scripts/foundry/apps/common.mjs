@@ -7,10 +7,12 @@
  *   formDialog({title, template, data, html, okLabel, okIcon, width, onRender, extraButtons}) → Promise<object|string|null>
  *       devolve os campos do formulário (FormDataExtended) ou null se cancelado; botão extra → seu action.
  *   confirmDialog({title, html, yesLabel, danger}) → Promise<boolean>
- *   act(bankId, title, fn, {card}) → Promise<object|null>
+ *   act(bankId, title, fn, {card, throwErrors, quiet}) → Promise<object|null>
  *       fn(bank, ctx) → { bank, events, pending, sheet?: [{actorId, amount, kind:"debit"|"credit"}], card? } | null
  *       Resolve pendências (diálogo de decisão), mexe nas fichas, grava (storage.saveBank), posta o cartão de
  *       chat (sussurrado ao mestre) e mostra RuleError em ui.notifications.warn.
+ *       Pedido de jogador (B3): throwErrors = o erro volta a quem pediu (não aparece na tela do Mestre);
+ *       quiet = os avisos (warnEvents) não aparecem no Mestre — vão no resultado (`warnings`) para o jogador.
  *   resolvePendings(bank, pending, ctx) → Promise<{bank, events}|null>   null = o mestre cancelou uma decisão obrigatória
  *   sheetEffects(bank, events) → movimentos automáticos (cofre cheio → ficha do fundador; saque além do saldo)
  *   payOptions(bank, source, cost) → { payOpts, sheet }   "cofre" (saldo do fundador) | "ficha" (ficha do fundador)
@@ -226,14 +228,13 @@ export async function resolvePendings(bank, pending, ctx) {
  * @param {{card?:boolean}} [opts] card false = sem cartão de chat (ações simples)
  * @returns {Promise<object|null>} o resultado de fn (com bank gravado) ou null
  */
-export async function act(bankId, title, fn, { card = true } = {}) {
-  const bank = storage.getBank(bankId);
-  if (!bank) {
-    ui.notifications.warn(t("ui.bankNotFound"));
-    return null;
-  }
-  const ctx = makeCtx();
+export async function act(bankId, title, fn, { card = true, throwErrors = false, quiet = false } = {}) {
+  const release = storage.beginBankOperation(bankId);
   try {
+    if (!release) throw new RuleError("BANK_BUSY", t("ui.bankBusy"));
+    const bank = storage.getBank(bankId);
+    if (!bank) throw new RuleError("NOT_FOUND", t("ui.bankNotFound"));
+    const ctx = makeCtx();
     const out = await fn(bank, ctx);
     if (!out) return null;
     const events = [...(out.events ?? [])];
@@ -248,14 +249,18 @@ export async function act(bankId, title, fn, { card = true } = {}) {
     const sheetLines = await applySheetOps(ops);
     const saved = await storage.saveBank(next);
     const rolls = ctx.roller.take?.() ?? [];
-    warnEvents(events);
+    if (!quiet) warnEvents(events);
     if ((out.card ?? card) && (events.length > 0 || sheetLines.length > 0)) {
       await postBankCard({ title: `${saved.name} — ${title}`, lines: [...events, ...manualBonusNotes(events), ...sheetLines], rolls });
     }
-    return { ...out, bank: saved, events };
+    const warnings = events.filter((e) => WARN_EVENT_TYPES.includes(e?.type) && e.text && e.secret !== true).map((e) => e.text);
+    return { ...out, bank: saved, events, sheetLines, warnings };
   } catch (err) {
+    if (throwErrors) throw err;
     showError(err);
     return null;
+  } finally {
+    release?.();
   }
 }
 

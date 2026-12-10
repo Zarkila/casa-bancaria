@@ -777,11 +777,13 @@ async function echoFor(s, caseId, c) {
     return;
   }
   s.push({ type: "case-echo-check", caseId, check, echo: true, secret: true, text: `${k.name}: d6 de eco = ${check} — ocorre um eco.` });
-  const face = (await c.roller(rules.effectDie, { kind: "case-echo", label: `${k.name}: eco`, table: echoTable(c), context: { caseId } })).total;
+  const face = (await c.roller(rules.effectDie, {
+    kind: "case-echo", label: `${k.name}: eco`, secret: true, table: echoTable(c), context: { caseId }
+  })).total;
   const echo = c.catalog.echoes[c.catalog.echoOrder[face - 1]];
   if (!echo) throw new RuleError("INVALID_ROLL", `Resultado inválido no d6 de eco: ${face}.`);
   k.echoes.push({ rest, check, echoId: echo.id, roll: face });
-  s.push({ type: "case-echo", caseId, echoId: echo.id, roll: face, text: `${k.name} — eco (d6 = ${face}): ${echo.text}.` });
+  s.push({ type: "case-echo", caseId, echoId: echo.id, roll: face, text: `${k.name} — eco: ${echo.text}.` });
   const e = echo.effects;
   if (e.lossPayroll) {
     const amount = payroll(s.bank, c);
@@ -1124,17 +1126,18 @@ export function refreshCases(bank, ctx) {
 export function caseView(bank, caseId, opts = {}, ctx) {
   const c = withDefaults(ctx);
   const k = findCase(bank, caseId);
+  const watch = k.watch && isWatched(bank, k, k.watch.staffId) ? clone(k.watch) : null;
   const view = {
     id: k.id, name: k.name, status: k.status, outcome: k.outcome, ready: k.setupDone,
     openedAtRest: k.openedAtRest, closedAtRest: k.closedAtRest, complication: clone(k.complication),
     loss: k.loss, lossPending: k.lossPending, dc: investigationDc(bank, c),
     suspects: k.suspects.map((x) => ({
-      staffId: x.staffId, name: x.name, role: x.role, status: x.status, reason: x.reason, watched: k.watch?.staffId === x.staffId
+      staffId: x.staffId, name: x.name, role: x.role, status: x.status, reason: x.reason, watched: watch?.staffId === x.staffId
     })),
     remaining: remainingIds(k), successes: k.successes, tests: clone(k.tests),
     echoes: k.echoes.filter((e) => e.echoId !== null).map((e) => ({ rest: e.rest, echoId: e.echoId, name: c.catalog.echoes[e.echoId].name })),
     nextEchoAtRest: k.status === "open" ? k.nextEchoAtRest : null, nextAdvantage: k.nextAdvantage,
-    watch: clone(k.watch), doppelgangerUsed: k.doppelgangerUsed, oracle: clone(k.oracle), clues: clone(k.clues),
+    watch, doppelgangerUsed: k.doppelgangerUsed, oracle: clone(k.oracle), clues: clone(k.clues),
     recovery: clone(k.recovery)
   };
   if (opts.forGM === true) {

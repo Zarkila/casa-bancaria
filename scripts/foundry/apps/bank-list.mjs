@@ -2,7 +2,8 @@
  * Lista de Bancos do mundo (D-08, D-14): nome, fundador, nível, descanso atual, alertas; "Fundar banco".
  *
  *   BankListApp ............ ApplicationV2 (id "cb-bank-list")
- *   openBankList() ......... abre (ou traz para a frente) a lista
+ *   openBankList() ......... abre (ou traz para a frente) a lista. Jogador dono (B3): só os bancos dele (com um só,
+ *                            abre direto a janela do banco); sem "Fundar banco" (fundar é com o Mestre).
  *   foundBankDialog() ...... diálogo de fundação → storage.createBankFor; abre a janela do banco criado
  */
 import { MODULE_ID } from "../settings.mjs";
@@ -13,6 +14,7 @@ import { postBankCard } from "../chat.mjs";
 import { bankListRow, fmtPo } from "./view.mjs";
 import { TEMPLATE, formDialog, showError, num, t } from "./common.mjs";
 import { openBank } from "./bank-app.mjs";
+import { ownedBanks } from "../remote.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -34,8 +36,9 @@ export class BankListApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _prepareContext(options) {
     const ctx = makeCtx();
-    const rows = Object.values(storage.getBanks()).map((b) => bankListRow(b, ctx)).sort((a, b) => a.name.localeCompare(b.name));
-    return { rows, empty: rows.length === 0 };
+    const rows = ownedBanks().map((b) => bankListRow(b, ctx)).sort((a, b) => a.name.localeCompare(b.name));
+    const isGM = game.user?.isGM === true;
+    return { rows, empty: rows.length === 0, isGM, noBanksText: isGM ? "" : game.i18n.localize("CASA_BANCARIA.player.noBanks") };
   }
 
   _onFirstRender(context, options) {
@@ -54,13 +57,21 @@ export class BankListApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static async #onFoundBank() {
+    if (!game.user?.isGM) return;
     await foundBankDialog();
   }
 }
 
-/** Abre a Lista de Bancos (só o mestre). */
+/** Abre a Lista de Bancos (Mestre: todos; jogador dono: os dele — com um só, abre direto o banco). */
 export function openBankList() {
-  if (!game.user?.isGM) return null;
+  if (!game.user?.isGM) {
+    const mine = ownedBanks();
+    if (mine.length === 1) return openBank(mine[0].id);
+    if (mine.length === 0) {
+      ui.notifications.info(game.i18n.localize("CASA_BANCARIA.player.noBanks"));
+      return null;
+    }
+  }
   const existing = foundry.applications.instances.get("cb-bank-list");
   if (existing) {
     existing.render({ force: true });

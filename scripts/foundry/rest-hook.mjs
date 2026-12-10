@@ -94,6 +94,7 @@ export async function promptLongRest(actorId, { requestedBy = game.user?.id, sou
 /** Resposta à consulta de um jogador (roda no navegador do mestre ativo). */
 async function handleRestQuery({ actorId } = {}, { user } = {}) {
   if (!game.users.activeGM?.isSelf) return false;
+  if (!user || !game.actors.get(actorId)?.testUserPermission(user, "OWNER")) return false;
   const { confirmed } = await promptLongRest(actorId, { requestedBy: user?.id });
   return confirmed;
 }

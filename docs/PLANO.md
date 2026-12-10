@@ -1,7 +1,8 @@
 # PLANO — Módulo Foundry "A Casa Bancária"
 
-Status: **aguardando aprovação do usuário** (Fase 2). Fonte da verdade das regras: `A Casa Bancaria.pdf`
-(texto extraído em `docs/regras-pdf.txt`). Decisões sobre ambiguidades: `docs/DECISOES.md` (D-01…D-51 = respostas da Fase 1).
+A versão 1.0.0 foi publicada. A implementação da v1.1 foi concluída. A validação final (V11) aguarda autorização.
+As regras da v1.1 vêm de `A Casa Bancaria2.pdf` (texto em `docs/regras-pdf.txt`).
+`docs/DECISOES.md` registra as decisões sobre as regras, incluindo as respostas da Fase 1 (D-01 a D-51).
 
 ## 1. Identidade do pacote
 
@@ -92,7 +93,7 @@ em `system.currency` quando o mestre transfere ouro.
 
 Cada item: testes primeiro → código → testes passando → revisão contra o PDF → commit.
 
-- [x] F00 Infraestrutura: git, package.json, Vitest, module.json, estrutura, CLAUDE.md, script `npm test`
+- [x] F00 Infraestrutura: git, package.json, Vitest, module.json, estrutura, instruções do projeto, script `npm test`
 - [x] F01 Tabelas do PDF (dados) com teste que confere cada valor
 - [x] F02 Estado do banco, fundação (4.000 po, autorização, 5 descansos), relógio de descansos, fila de obras, ampliações de nível
 - [x] F03 Equipe: exigências, categorias, folha, contratação/promoção/reposição, vagas abertas e consequências, extraordinários, personalizados
@@ -172,5 +173,5 @@ O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades
 - [x] B4 Ajuste manual de cada depósito (cidade, cada cliente, gemas, objetos) com histórico (data, valor, quem) — só GM
 - [x] B5 Bônus manuais (Segurança, testes de negócio, investigação): valor, vantagem/desvantagem, nome, liga/desliga, remover; aparecem na interface e nas rolagens — só GM
 - [x] B6 Janela interativa do descanso: cada rolagem com botão "Rolar", bônus/vantagem na hora, tabela d8/ecos com a linha sorteada destacada, CD e resultado, resumo final + enviar ao chat; rolagens secretas só para o GM
-- [ ] B3 Jogadores donos de bancos: abrem e gerem o próprio banco; descanso só com confirmação do GM; nada do que é do Mestre; só veem o que devem saber
-- [ ] V11 Teste de verdade (bancos nos 3 níveis, descansos, jogador e GM, migração de banco v1.0), manual/README/changelog, versão 1.1.0, release e teste de instalação
+- [x] B3 Jogadores donos de bancos: gerem o próprio banco, consultam o Oráculo e escolhem a vigilância da Sentinela. O Mestre confirma o descanso e toma as decisões reservadas a ele (D-415 a D-420). Revisão independente aprovada.
+- [ ] V11 Validar no Foundry de teste os três níveis, descansos, Mestre e jogador e migração da v1.0. Finalizar manual, README e changelog. Preparar a versão 1.1.0, publicar mediante autorização e testar a instalação pelo manifesto publicado.

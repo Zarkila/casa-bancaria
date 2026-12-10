@@ -1,7 +1,7 @@
 /**
  * Foundry de TESTE para os testes E2E.
  *
- * Segurança (ver CLAUDE.md):
+ * Segurança (ver AGENTS.md):
  *  - Usa SEMPRE uma pasta de dados temporária nova e a porta 30001.
  *  - A pasta real do usuário (~/.local/share/FoundryVTT) é usada SOMENTE como origem de cópia
  *    (license.json, systems/dnd5e, modules/plutonium). Nada é escrito nela.
@@ -112,6 +112,20 @@ export async function joinAsGM(page) {
   await page.goto(`${BASE_URL}/join`);
   await page.waitForSelector("select[name=userId] option:not([value=''])", { state: "attached" });
   const value = await page.locator("select[name=userId] option", { hasText: "Gamemaster" }).first().getAttribute("value");
+  await page.selectOption("select[name=userId]", value);
+  await page.click("button[name=join]");
+  await page.waitForFunction(() => window.game?.ready === true, null, { timeout: 90_000 });
+}
+
+/**
+ * Entra no mundo como um usuário qualquer (ex.: jogador criado pelo teste — B3) e espera o jogo ficar pronto.
+ * Use uma página de OUTRO contexto do navegador (browser.newContext()): cada contexto tem a sua sessão.
+ * @param {import("@playwright/test").Page} page @param {string} name nome do usuário
+ */
+export async function joinAsUser(page, name) {
+  await page.goto(`${BASE_URL}/join`);
+  await page.waitForSelector("select[name=userId] option:not([value=''])", { state: "attached" });
+  const value = await page.locator("select[name=userId] option", { hasText: name }).first().getAttribute("value");
   await page.selectOption("select[name=userId]", value);
   await page.click("button[name=join]");
   await page.waitForFunction(() => window.game?.ready === true, null, { timeout: 90_000 });

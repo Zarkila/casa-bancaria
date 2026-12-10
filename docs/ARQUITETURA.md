@@ -1,6 +1,6 @@
 # ARQUITETURA — convenções obrigatórias para todos os agentes
 
-Leia junto com `CLAUDE.md`, `docs/PLANO.md`, `docs/DECISOES.md` e `docs/regras-pdf.txt` (texto do PDF NOVO,
+Leia junto com `AGENTS.md`, `docs/PLANO.md`, `docs/DECISOES.md` e `docs/regras-pdf.txt` (texto do PDF NOVO,
 `A Casa Bancaria2.pdf`, que é a fonte das regras desde a v1.1; o antigo ficou em `docs/regras-pdf-v1.txt`).
 
 ## Pastas
@@ -86,6 +86,17 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
 ## Camada Foundry
 
 - Armazenamento: setting de mundo `casa-bancaria.banks` = `{ schemaVersion, banks: {id: Bank} }`.
+- B3 (D-420, confiança nos jogadores): o banco fica inteiro às claras na setting; o segredo é só na interface.
+  Para quem não é Mestre, `storage.getBank(s)` devolve `playerView(bank)` (`scripts/rules/secrets.mjs`: sem culpado,
+  sem os d6 de eco, descanso parado resumido) — toda tela de jogador lê só isso. Só o Mestre grava.
+- Jogador dono (B3): ações passam por `remote.mjs` (consultas `user.query` ao Mestre ativo; o Mestre confere dono e
+  ação, roda `actions.runExec` e grava). Ação nova de jogador: entrar em `EXEC` (actions.mjs) com argumentos
+  validados no Mestre; ação só do Mestre: entrar em `GM_ONLY_OPS`. Janela do descanso espelhada no jogador:
+  `rest-window.mjs` (`mirrorState`, consultas `restMirror`/`restRoll`). O jogador escolhe o suspeito para o
+  Oráculo e para a Sentinela, e recebe a resposta pública do Oráculo (D-357). As duas rolagens de eco ficam
+  reservadas ao Mestre. O efeito do eco aparece na janela do jogador sem o número sorteado.
+- No navegador do Mestre, as ações e os descansos reservam o banco durante a execução. As gravações na
+  configuração de bancos são feitas em sequência, lendo o valor mais recente antes de cada gravação.
 - Janelas: `foundry.applications.api.ApplicationV2` + `HandlebarsApplicationMixin`, templates em `templates/`.
 - Rolagens: `new Roll(formula).evaluate()`; cartões de chat sussurrados ao GM (`ChatMessage.getWhisperRecipients("GM")`).
 - Ouro das fichas dnd5e: `actor.system.currency.{pp,gp,ep,sp,cp}` (converter para po).

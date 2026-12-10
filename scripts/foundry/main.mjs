@@ -3,10 +3,11 @@
  *
  * init  → settings + hook de descanso (dnd5e.restCompleted) + consulta jogador → mestre.
  * init  → também a interface (ui.mjs: botões na barra de controles e na aba Atores).
+ * init  → consultas jogador ↔ Mestre da B3 (remote.mjs; espelho do descanso em apps/rest-window.mjs).
  * ready → migração dos bancos antigos com cópia de segurança (Mestre ativo — D-305; storage.migrateStoredBanks)
  * ready → motor do descanso (rest-runner.mjs) +
  *         game.modules.get("casa-bancaria").api = {
- *           version, storage, dice, actors, chat, rest, settings, ui, restRunner,
+ *           version, storage, dice, actors, chat, rest, settings, ui, restRunner, remote,
  *           rules: { util, state, clock, funds, construction, staff, vault, security, deposits,
  *                    clients, perks, modules, data, business, complications, assault, engine, decisions,
  *                    cases, manual, rolls },
@@ -44,6 +45,9 @@ import * as cases from "../rules/cases.mjs";
 import * as manual from "../rules/manual.mjs";
 import * as rolls from "../rules/rolls.mjs";
 import * as actions from "./apps/actions.mjs";
+import * as remote from "./remote.mjs";
+import * as secretRules from "../rules/secrets.mjs";
+import { registerRestMirror } from "./apps/rest-window.mjs";
 
 export { MODULE_ID };
 
@@ -52,6 +56,8 @@ Hooks.once("init", () => {
   registerSettings();
   rest.registerRestHook();
   uiAccess.registerUI();
+  remote.registerRemote();
+  registerRestMirror();
 });
 
 Hooks.once("ready", () => {
@@ -68,9 +74,10 @@ Hooks.once("ready", () => {
     rest,
     ui: uiAccess,
     restRunner,
+    remote,
     rules: {
       util, state, clock, funds, construction, staff, vault, security, deposits, clients, perks, modules, data, business,
-      complications, assault, engine, decisions, cases, manual, rolls
+      complications, assault, engine, decisions, cases, manual, rolls, secrets: secretRules
     },
     apps: { actions }
   };
@@ -78,6 +85,7 @@ Hooks.once("ready", () => {
   console.log(`${MODULE_ID} | pronto`);
   migrateOnReady();
 });
+
 
 /** Mestre ativo: migra os bancos de formato antigo (com cópia de segurança) e avisa em português (D-305). */
 async function migrateOnReady() {

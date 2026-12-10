@@ -23,7 +23,8 @@
  *       → { done, events, bank } ou null (erro)
  *   abortBankRest(bankId) ....... interrompe o descanso parado (abortLongRest), fecha a janela dele e grava.
  *   setRestWindowEnabled(bool) / restWindowEnabled()  liga/desliga a janela interativa (padrão: ligada).
- *   rollOwner(bank, meta) ....... "dono" de uma rolagem (jogador do fundador) para a janela — preparado para a B3.
+ *   rollOwner(bank, meta) ....... "dono" de uma rolagem (jogador do fundador): ele aperta "Rolar" na janela espelhada
+ *                                 no navegador dele (B3 — apps/rest-window.mjs); o Mestre sempre confirma o descanso.
  *   FOUNDER_SKILLS .............. perícias lidas da ficha do fundador (as 18 do 5.5).
  */
 import { MODULE_ID } from "./settings.mjs";
@@ -43,6 +44,7 @@ import { describeForUi } from "./apps/decision-dialog.mjs";
 import { restPlanOptions } from "./apps/actions.mjs";
 import { RestWindow, RestWindowClosed, makeInteractiveRoller, restSummary } from "./apps/rest-window.mjs";
 import { clone } from "../rules/util.mjs";
+import { playerView } from "../rules/secrets.mjs";
 
 /** Perícias do fundador usadas pelos negócios (abreviações dnd5e; as 18 do 5.5 — B1). */
 export const FOUNDER_SKILLS = Object.freeze(Object.keys(SKILLS));
@@ -116,12 +118,29 @@ export async function runBankRest(bank, opts = {}) {
   return runBankRestInteractive(bank, opts);
 }
 
+async function runRestOperation(bank, opts, run) {
+  if (!game.user?.isGM) return null;
+  const release = storage.beginBankOperation(bank.id);
+  if (!release) {
+    ui.notifications.info(game.i18n.localize("CASA_BANCARIA.ui.bankBusy"));
+    return { done: false, events: [], bank: storage.getBank(bank.id) ?? bank };
+  }
+  try {
+    return await run(bank, opts);
+  } finally {
+    release();
+  }
+}
+
 /**
  * Modo clássico (v1.0): rolagens automáticas, decisões em diálogos soltos.
  * @param {object} bank @param {object} [opts] @returns {Promise<{done:boolean, events:object[], bank:object}|null>}
  */
 export async function runBankRestClassic(bank, opts = {}) {
-  if (!game.user?.isGM) return null;
+  return runRestOperation(bank, opts, runClassic);
+}
+
+async function runClassic(bank, opts) {
   const ctx = makeCtx();
   const events = [];
   const notices = [];
@@ -208,7 +227,7 @@ const sessions = new Map();
 
 /**
  * "Dono" de uma rolagem: o jogador do fundador nos testes que o próprio fundador faz (negócio ou investigação).
- * Hoje só o Mestre vê a janela; a B3 usará isto para deixar o jogador apertar "Rolar" nas rolagens dele.
+ * A janela espelhada da B3 libera o botão "Rolar" nesses testes.
  * @param {object} bank @param {object} meta @returns {{userIds:string[], name:string}|null}
  */
 export function rollOwner(bank, meta) {
@@ -273,12 +292,17 @@ async function noticesInWindow(bank, notices, ctx, win) {
  * @param {object} bank @param {object} [opts] @returns {Promise<{done:boolean, events:object[], bank:object}|null>}
  */
 export async function runBankRestInteractive(bank, opts = {}) {
+  if (!game.user?.isGM) return null;
   const open = RestWindow.forBank(bank.id);
   if (open) {
     open.bringToFront?.();
     ui.notifications.info(game.i18n.localize("CASA_BANCARIA.restWindow.busy"));
     return { done: false, events: [], bank: storage.getBank(bank.id) ?? bank };
   }
+  return runRestOperation(bank, opts, runInteractive);
+}
+
+async function runInteractive(bank, opts) {
   let current = storage.getBank(bank.id) ?? bank;
   const running = restInProgress(current);
   let session = sessions.get(current.id);
@@ -346,7 +370,11 @@ export async function runBankRestInteractive(bank, opts = {}) {
     const notes = manualBonusNotes(session.events);
     summary.extra = [...session.sheetLines, ...session.manualLines, ...notes];
     if (session.resumed) summary.note = game.i18n.localize("CASA_BANCARIA.restWindow.noteResumed");
-    const choice = await win.showSummary(summary);
+    // Espelho do jogador dono (B3): resumo calculado só com a parte pública dos bancos (sem segredos).
+    const playerSummary = restSummary(playerView(session.before), playerView(current), ctx, { isGM: false });
+    playerSummary.extra = [...session.sheetLines];
+    if (session.resumed) playerSummary.note = summary.note;
+    const choice = await win.showSummary(summary, { playerSummary });
     win.finish();
     sessions.delete(current.id);
     if (choice === "send") {
@@ -378,15 +406,20 @@ export async function runBankRestInteractive(bank, opts = {}) {
  * @param {string} bankId @returns {Promise<object|null>}
  */
 export async function abortBankRest(bankId) {
-  const bank = storage.getBank(bankId);
-  if (!bank) return null;
-  sessions.delete(bankId);
+  if (!game.user?.isGM) return null;
   const win = RestWindow.forBank(bankId);
   if (win) {
+    const finishing = storage.pendingBankOperation(bankId);
     win.aborted = true;
     await win.close({ force: true });
+    await finishing;
   }
+  const release = storage.beginBankOperation(bankId);
   try {
+    if (!release) throw new RuleError("BANK_BUSY", game.i18n.localize("CASA_BANCARIA.ui.bankBusy"));
+    const bank = storage.getBank(bankId);
+    if (!bank) return null;
+    sessions.delete(bankId);
     const r = abortLongRest(bank);
     const saved = await storage.saveBank(r.bank);
     await postBankCard({ title: saved.name, lines: r.events });
@@ -394,6 +427,8 @@ export async function abortBankRest(bankId) {
   } catch (err) {
     showError(err);
     return null;
+  } finally {
+    release?.();
   }
 }
 

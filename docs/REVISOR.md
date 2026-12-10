@@ -4,7 +4,7 @@ Você revisa uma funcionalidade que OUTRO agente implementou. Você não escreve
 Projeto: `/home/zark/Projetos/A Casa Bancaria`. Não toque em `~/.local/share/FoundryVTT`. Não faça commit.
 
 ## Leia
-1. `CLAUDE.md`, `docs/ARQUITETURA.md`, `docs/DECISOES.md`.
+1. `AGENTS.md`, `docs/ARQUITETURA.md`, `docs/DECISOES.md`.
 2. O PDF NOVO `A Casa Bancaria2.pdf` (Read com pages "2-9"; é a fonte das regras desde a v1.1) e
    `docs/regras-pdf.txt`.
 3. `docs/regras-rastreio.md` — as linhas da funcionalidade revisada.

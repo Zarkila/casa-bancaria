@@ -1,5 +1,5 @@
 /**
- * Botões de acesso (D-08, só o mestre): ícone de moedas na barra de controles da cena (ferramenta-botão no
+ * Botões de acesso (D-08; B3: também para o jogador dono de algum banco — D-415): ícone de moedas na barra de controles da cena (ferramenta-botão no
  * grupo "Tokens", formato record do v13/v14) e botão "Casa Bancária" no topo da aba Atores. Ambos abrem a
  * Lista de Bancos.
  *
@@ -10,12 +10,23 @@
 import { MODULE_ID } from "./settings.mjs";
 import { openBankList } from "./apps/bank-list.mjs";
 import { openBank } from "./apps/bank-app.mjs";
+import { ownedBanks } from "./remote.mjs";
 
 export const TOOL_NAME = "casa-bancaria";
 export { openBankList, openBank };
 
+/** Mestre, ou jogador dono de algum banco (B3). */
+function canOpen() {
+  if (game.user?.isGM) return true;
+  try {
+    return game.ready === true && ownedBanks().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function onGetSceneControlButtons(controls) {
-  if (!game.user?.isGM) return;
+  if (!canOpen()) return;
   const group = controls.tokens ?? Object.values(controls)[0];
   if (!group) return;
   group.tools ??= {};
@@ -25,14 +36,14 @@ function onGetSceneControlButtons(controls) {
     icon: "fa-solid fa-coins",
     order: Object.keys(group.tools).length + 100,
     button: true,
-    visible: game.user.isGM,
+    visible: true,
     onChange: () => openBankList()
   };
 }
 
 /** Sem cena ativa (canvas não pronto) o v14 ignora os cliques das ferramentas: abrimos direto. */
 function onRenderSceneControls(app, element) {
-  if (!game.user?.isGM) return;
+  if (!canOpen()) return;
   const root = element instanceof HTMLElement ? element : app.element;
   const button = root?.querySelector?.(`button[data-tool="${TOOL_NAME}"]`);
   if (!button || button.dataset.cbBound) return;
@@ -47,7 +58,7 @@ function onRenderSceneControls(app, element) {
 }
 
 function onRenderActorDirectory(app, element) {
-  if (!game.user?.isGM) return;
+  if (!canOpen()) return;
   const root = element instanceof HTMLElement ? element : app.element;
   const header = root?.querySelector?.(".directory-header");
   if (!header || header.querySelector(".cb-directory-button")) return;
@@ -70,5 +81,16 @@ export function registerUI() {
   Hooks.on("getSceneControlButtons", onGetSceneControlButtons);
   Hooks.on("renderSceneControls", onRenderSceneControls);
   Hooks.on("renderActorDirectory", onRenderActorDirectory);
+  // Jogador: a lista de bancos dele muda (banco fundado/apagado, ficha que passou a ser dele) → refaz os botões.
+  Hooks.once("ready", () => {
+    if (game.user?.isGM) return;
+    const refresh = foundry.utils.debounce(() => {
+      ui.controls?.render?.({ reset: true });
+      ui.actors?.render?.();
+    }, 200);
+    refresh();
+    Hooks.on(`${MODULE_ID}.bankUpdated`, refresh);
+    Hooks.on("updateActor", (actor, changes) => { if (changes?.ownership) refresh(); });
+  });
   console.log(`${MODULE_ID} | interface registrada`);
 }

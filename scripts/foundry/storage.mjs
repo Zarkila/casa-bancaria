@@ -1,7 +1,8 @@
 /**
  * Armazenamento dos bancos na setting de mundo `casa-bancaria.banks` = { schemaVersion, banks: {id: Bank} }.
  *
- *   getBanks() → {id: Bank} ............ cópia; cada banco já migrado (migrateBank)
+ *   getBanks() → {id: Bank} ............ cópia; cada banco já migrado (migrateBank). Jogador (B3): a visão sem os
+ *                                        segredos do Mestre (rules/secrets.mjs playerView — segredo só na interface, D-420)
  *   getBank(id) → Bank|null
  *   bankForActor(actorId) → Bank|null .. banco cujo fundador é o ator
  *   saveBank(bank) → Promise<Bank> ..... migra + valida e grava (só o mestre)
@@ -20,9 +21,41 @@ import { MODULE_ID, defaultBanksValue } from "./settings.mjs";
 import { actorGold, debitGold } from "./actors.mjs";
 import { makeCtx, makeCatalog } from "./dice.mjs";
 import { RuleError } from "../rules/util.mjs";
+import { playerView } from "../rules/secrets.mjs";
 import {
   SCHEMA_VERSION, migrateBank, validateBank, createBank, assertOneBankPerFounder, uniqueId
 } from "../rules/state.mjs";
+
+const bankOperations = new Map();
+let bankWrites = Promise.resolve();
+
+/** Operação em andamento neste navegador, ou undefined. A promessa termina quando o banco fica livre. */
+export function pendingBankOperation(bankId) {
+  return bankOperations.get(bankId);
+}
+
+/** Reserva o banco até o fim de uma alteração ou descanso. Devolve a função de liberação, ou null se ocupado. */
+export function beginBankOperation(bankId) {
+  if (bankOperations.has(bankId)) return null;
+  const { promise, resolve } = Promise.withResolvers();
+  bankOperations.set(bankId, promise);
+  return () => {
+    bankOperations.delete(bankId);
+    resolve();
+  };
+}
+
+/** Cada gravação relê a setting inteira depois da anterior, inclusive para bancos diferentes. */
+function writeBanks(update) {
+  const write = bankWrites.then(async () => {
+    const store = readStore();
+    if (update(store)) await game.settings.set(MODULE_ID, "banks", store);
+    else return false;
+    return true;
+  });
+  bankWrites = write.catch(() => {});
+  return write;
+}
 
 function readStore() {
   const raw = game.settings.get(MODULE_ID, "banks");
@@ -43,7 +76,8 @@ export function getBanks() {
     try {
       // Catálogo do mundo (com os personalizados) só quando o banco ainda está num formato antigo.
       const old = typeof bank?.schemaVersion !== "number" || bank.schemaVersion < SCHEMA_VERSION;
-      out[id] = migrateBank(bank, old ? { catalog: makeCatalog() } : undefined);
+      const full = migrateBank(bank, old ? { catalog: makeCatalog() } : undefined);
+      out[id] = game.user?.isGM ? full : playerView(full);
     } catch (err) {
       console.error(`${MODULE_ID} | banco "${id}" não pôde ser lido:`, err);
     }
@@ -72,10 +106,11 @@ export async function saveBank(bank) {
   const next = migrateBank(bank, bank?.schemaVersion < SCHEMA_VERSION ? { catalog: makeCatalog() } : undefined);
   const { ok, errors } = validateBank(next);
   if (!ok) throw new RuleError("INVALID_BANK", `O banco tem dados inválidos: ${errors.join("; ")}.`);
-  const store = readStore();
-  store.schemaVersion = SCHEMA_VERSION;
-  store.banks[next.id] = next;
-  await game.settings.set(MODULE_ID, "banks", store);
+  await writeBanks((store) => {
+    store.schemaVersion = SCHEMA_VERSION;
+    store.banks[next.id] = next;
+    return true;
+  });
   return foundry.utils.deepClone(next);
 }
 
@@ -85,11 +120,11 @@ export async function saveBank(bank) {
  */
 export async function deleteBank(id) {
   assertGM();
-  const store = readStore();
-  if (!Object.hasOwn(store.banks, id)) return false;
-  delete store.banks[id];
-  await game.settings.set(MODULE_ID, "banks", store);
-  return true;
+  return writeBanks((store) => {
+    if (!Object.hasOwn(store.banks, id)) return false;
+    delete store.banks[id];
+    return true;
+  });
 }
 
 /**
@@ -230,8 +265,15 @@ export async function migrateStoredBanks({ at } = {}) {
     }
   }
   if (migrated.length > 0) {
-    store.schemaVersion = SCHEMA_VERSION;
-    await game.settings.set(MODULE_ID, "banks", store);
+    await writeBanks((latest) => {
+      for (const { id } of migrated) {
+        if (Object.hasOwn(latest.banks, id) && versionOf(latest.banks[id]) < SCHEMA_VERSION) {
+          latest.banks[id] = store.banks[id];
+        }
+      }
+      latest.schemaVersion = SCHEMA_VERSION;
+      return true;
+    });
   }
   return { migrated, failed, backup };
 }

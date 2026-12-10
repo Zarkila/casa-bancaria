@@ -6,7 +6,8 @@
  *   fmtPo(n) → "1.234 po" · fmtNum(n) · signed(n) → "+2" / "−1"
  *   bankListRow(bank, ctx) → linha da Lista de Bancos
  *   bankView(bank, ctx, env) → contexto completo da Janela do Banco (todas as abas)
- *     env = { founderGold, founderBonus?: {inv, ins} (ficha do fundador), restPlan?: plano do próximo descanso }
+ *     env = { founderGold, founderBonus?: {inv, ins} (ficha do fundador), restPlan?: plano do próximo descanso,
+ *             isGM? (false = jogador dono — B3: sem aba Mestre nem segredos), gmOnline?, needGM? (texto do aviso) }
  *   restPlanView(bank, plan, ctx) → escolhas do próximo descanso por negócio/caso (Esfinge, guilda, doca, investigação)
  *   MANUAL_TARGET_NAMES / MANUAL_MODE_NAMES · manualBonusRows(bank) · adjustRows(bank, ctx)
  * v1.1 (U1): capacidade só de depósitos (`limited`), crédito do cofre incluso, investigador, taxa de renda com
@@ -741,7 +742,8 @@ function caseRow(bank, k, ctx, env) {
  * @param {object} bank @param {object} ctx @param {{founderBonus?:{inv?:number, ins?:number}}} env
  */
 export function casesTabView(bank, ctx, env = {}) {
-  const list = safe(() => casesView(bank, { forGM: true }, ctx), []);
+  // Jogador dono (B3): visão sem segredos (caseView sem forGM).
+  const list = safe(() => casesView(bank, { forGM: env.isGM !== false }, ctx), []);
   const rows = list.map((k) => caseRow(bank, k, ctx, env));
   const room = safe(() => interrogationRoomStatus(bank, ctx), { installed: false, available: false });
   return {
@@ -855,10 +857,13 @@ export function restPlanView(bank, plan, ctx) {
  * @returns {object}
  */
 export function bankView(bank, ctx, env = { founderGold: null }) {
+  const gm = env.isGM !== false;
   return {
+    // B3: o jogador dono recebe isGM=false — sem a aba Mestre, sem plano do descanso e sem segredos dos casos.
+    player: { isGM: gm, gmOnline: env.gmOnline !== false, needGM: env.needGM ?? "" },
     cases: casesTabView(bank, ctx, env),
-    master: masterView(bank),
-    restPlan: restPlanView(bank, env.restPlan ?? null, ctx),
+    master: gm ? masterView(bank) : null,
+    restPlan: restPlanView(bank, gm ? (env.restPlan ?? null) : null, ctx),
     bank: { id: bank.id, name: bank.name, founder: bank.founderName || "—", settlement: bank.settlement },
     summary: summaryView(bank, ctx, env),
     staff: staffView(bank, ctx),

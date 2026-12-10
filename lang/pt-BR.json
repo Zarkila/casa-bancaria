@@ -51,6 +51,7 @@
       "deleted": "Banco excluído: {name}.",
       "noCharacters": "Não há personagem sem banco para fundar um (cada personagem funda no máximo um banco).",
       "bankNotFound": "A Casa Bancária: banco não encontrado.",
+      "bankBusy": "Há outra ação ou descanso em andamento neste banco. Aguarde terminar e tente de novo.",
       "decisionRequired": "Esta decisão é obrigatória: a ação foi cancelada e nada foi gravado.",
       "summaryPosted": "Resumo do banco mostrado no chat.",
       "noOffers": "Nenhum negócio em oferta que possa ser iniciado. Marque negócios como “em oferta” na aba Negócios.",
@@ -92,6 +93,32 @@
     "migration": {
       "done": "A Casa Bancária: {count} banco(s) atualizado(s) para a versão 1.1 ({names}). Uma cópia de segurança dos dados antigos foi guardada antes.",
       "failed": "A Casa Bancária: não foi possível atualizar estes bancos (os dados antigos foram mantidos): {names}. Veja o console (F12)."
+    },
+    "player": {
+      "needGM": "Sem Mestre: o banco precisa de um Mestre conectado para mudar. Você pode olhar tudo, mas os botões só funcionam com o Mestre na mesa.",
+      "noGM": "A Casa Bancária: precisa de um Mestre conectado.",
+      "sent": "Pedido enviado ao Mestre: {title}.",
+      "done": "{title}: feito.",
+      "refused": "O Mestre não aprovou: {title}.",
+      "gmOnly": "Isto é só do Mestre.",
+      "notOwner": "Você não é dono deste banco.",
+      "waiting": "Aguardando o Mestre…",
+      "queryFailed": "A Casa Bancária: não foi possível falar com o Mestre ({error}).",
+      "requestRest": "Pedir descanso longo",
+      "restAsked": "Pedido de descanso longo enviado ao Mestre.",
+      "restAccepted": "O Mestre confirmou o descanso longo de {bank}. A janela do descanso vai abrir.",
+      "restDeclined": "O Mestre não confirmou o descanso longo de {bank} agora.",
+      "restBusy": "O Mestre já está com o descanso deste banco aberto.",
+      "restPromptTitle": "Pedido de descanso longo",
+      "restPrompt": "<strong>{user}</strong> pede para avançar o banco <strong>{bank}</strong> um descanso longo. Confirmar?",
+      "approvePrompt": "<strong>{user}</strong> quer iniciar <strong>{business}</strong> no banco <strong>{bank}</strong>, que precisa da aprovação do Mestre. Aprovar?",
+      "approveTitle": "Aprovação do Mestre",
+      "hirePrompt": "<strong>{user}</strong> pede uma contratação no banco <strong>{bank}</strong>. {condition} Aprovar?",
+      "moduleItemPrompt": "<strong>{user}</strong> quer instalar <strong>{module}</strong> no banco <strong>{bank}</strong>. O fundador tem o item exigido: {item}?",
+      "gmNotice": "{user} — {title} ({bank})",
+      "noBanks": "Você não é dono de nenhum banco. O Mestre funda o banco para o seu personagem.",
+      "mirrorEnded": "O Mestre fechou a janela do descanso.",
+      "mirrorDone": "O descanso terminou. Você pode fechar esta janela."
     }
   }
 }

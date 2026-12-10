@@ -6,7 +6,7 @@ paralelo em OUTROS arquivos: mexa só nos arquivos da sua funcionalidade (listad
 mudar um arquivo de outra área, não mude: descreva a necessidade na resposta final.
 
 ## Leia primeiro
-1. `CLAUDE.md`, `docs/ARQUITETURA.md` (convenções obrigatórias), `docs/DECISOES.md`.
+1. `AGENTS.md`, `docs/ARQUITETURA.md` (convenções obrigatórias), `docs/DECISOES.md`.
 2. `docs/regras-rastreio.md` — as linhas cuja coluna Funcionalidade é a sua. Elas são o escopo.
 3. O PDF NOVO `A Casa Bancaria2.pdf` (Read, pages "2-9") nas seções relevantes; `docs/regras-pdf.txt` (texto dele).
 4. `scripts/rules/data/*.mjs` (tabelas prontas; use via `ctx.catalog`/`defaultCatalog()`), `scripts/rules/util.mjs`,

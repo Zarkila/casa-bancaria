@@ -1,8 +1,10 @@
 # PROGRESSO
 
-Atualizado: 2026-12-09
+Atualizado: 2026-12-10
 
-## Fase atual: 4 concluída — v1.0.0 publicada (2026-12-09)
+## Fase atual: implementação da v1.1 concluída, validação final pendente
+
+A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirmou que a versão publicada funciona no Foundry dele.
 
 ## Feito
 - Fase 1 e 2 concluídas (perguntas → `docs/DECISOES.md`; plano → `docs/PLANO.md`).
@@ -32,9 +34,11 @@ Atualizado: 2026-12-09
   (GitHub Action `release.yml` cria o release a cada tag vX.Y.Z). O usuário escolheu publicar também o PDF.
 - F18 instalação pelo manifest publicado testada no Foundry de teste (`npm run test:install`); manual em docs/MANUAL.md = README.md.
 
+- v1.1: G01 a G06 e B1, B2, B4, B5 e B6 concluídas em commits locais. A janela interativa, as abas Casos e Mestre e a integração da cópia de segurança estão no commit d25062c.
+- B3 (v1.1) jogadores donos de banco aprovada na revisão independente. O jogador gerencia o próprio banco, consulta o Oráculo e escolhe a vigilância da Sentinela. O Mestre confirma cada descanso e trata as decisões reservadas a ele. O segredo é preservado na interface (D-420). Passaram 991 testes unitários com 100% de cobertura do núcleo e os quatro cenários em `tests/e2e/b3.spec.mjs` com dois navegadores.
+
 ## Próximo passo
-- v1.0.0 instalada pelo usuário no Foundry dele e funcionando (2026-12-09).
-- v1.1: o usuário vai listar as mudanças. Para cada uma: TDD + revisor, commit; no fim, versão 1.1.0 em module.json, tag v1.1.0, `npm test` e `npm run test:install`.
+- V11 aguarda autorização para começar. Inclui a validação dos três níveis com Mestre e jogador, descansos e migração da v1.0, além de finalizar o manual, o README e o changelog. A publicação precisa de autorização expressa. O teste de instalação pelo manifesto ocorre depois da publicação.
 
 ## Como lançar uma versão nova
 1. Atualizar `version` e o `download` (vX.Y.Z) em module.json; `npm test`.
@@ -42,13 +46,15 @@ Atualizado: 2026-12-09
 3. `npm run test:install` confere a instalação pelo manifest.
 
 ## Pendências conhecidas (pequenas, não bloqueiam)
-- Excluir banco não devolve ouro (D-287). Dados ficam numa setting de mundo legível por jogadores via console (D-101).
+- Excluir banco não devolve ouro (D-287). Dados ficam numa setting de mundo legível por jogadores via console (D-101) — mantido por decisão do usuário (D-420: confiança; segredo só na interface).
 - Dois mestres gravando ao mesmo tempo: vale o último.
 
 ## Comandos
 - `npm run test:unit` (regras) · `npx playwright test` (Foundry de teste) · `npm test` (tudo) · `npm run test:install` (instalação pelo manifest publicado)
 
-## Notas para a interface v1.1 (acumular aqui; aplicar na etapa de interface)
+## Notas históricas da integração da interface v1.1
+
+Estas anotações acompanharam a integração das regras à interface até o commit d25062c. O estado atual de cada funcionalidade está no checklist da v1.1 em `docs/PLANO.md`.
 - G02 cofre: barra/avisos de capacidade usam `vaultContents().limited` (não `total`); ouro e bens do fundador "fora do limite"; lembrete fixo enquanto `vaultCredit(bank)` ≠ null; diálogo de troca de cofre usa `vaultQuote` (custo, tipo, crédito, `fits`), opção "Aceitar o carvalho do nível" (`acceptIncludedVault`); `buyVault` pode devolver `item: null`; eventos "overflow" não existem mais.
 - G06 migração: `vault.credit: null`; bancos v1 nível 2/3 com cofre menor → `applyLevelVault(bank, bank.level)`.
 - G03: mostrar cliente que se assustou (`acceptClient` → `scared`); botão do Corretor de Clientes (`clientBrokerStatus`, escolher nível, `useClientBroker`, pendência client-offer com "reroll"); opção "vantagem da Esfinge" no teste (`useSphinxAdvantage`, G06 repassa no motor); Equipe mostra investigador (`investigatorInfo`) e taxa de renda com parcelas/teto (`incomeRateInfo`); Clientes mostram `base`/`extra`/`points` (`clientIncomeDetails`); aviso `staff-warning` ao contratar com restrição.

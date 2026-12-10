@@ -1,10 +1,14 @@
 <div class="cb-list">
   <header class="cb-list-head">
+    {{#if isGM}}
     <p class="cb-muted">Bancos deste mundo. Cada personagem pode fundar um banco.</p>
     <button type="button" class="cb-btn cb-btn-primary" data-action="foundBank"><i class="fa-solid fa-building-columns"></i> Fundar banco</button>
+    {{else}}
+    <p class="cb-muted">Seus bancos.</p>
+    {{/if}}
   </header>
   {{#if empty}}
-  <p class="cb-empty">Nenhum banco fundado ainda. Clique em <strong>Fundar banco</strong>.</p>
+  <p class="cb-empty">{{#if isGM}}Nenhum banco fundado ainda. Clique em <strong>Fundar banco</strong>.{{else}}{{noBanksText}}{{/if}}</p>
   {{else}}
   <table class="cb-table cb-bank-table">
     <thead><tr><th>Banco</th><th>Fundador</th><th>Nível</th><th>Descanso</th><th>Alertas</th><th></th></tr></thead>
