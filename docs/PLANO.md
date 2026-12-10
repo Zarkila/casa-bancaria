@@ -1,6 +1,6 @@
 # PLANO — Módulo Foundry "A Casa Bancária"
 
-A versão 1.1.0 foi publicada. A instalação pelo manifesto público foi confirmada no Foundry de teste.
+A versão 1.1.1 foi publicada. A instalação pelo manifesto público foi confirmada no Foundry de teste.
 As regras da v1.1 vêm de `A Casa Bancaria2.pdf` (texto em `docs/regras-pdf.txt`).
 `docs/DECISOES.md` registra as decisões sobre as regras, incluindo as respostas da Fase 1 (D-01 a D-51).
 
@@ -189,3 +189,4 @@ O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades
 - [x] Mostrar o total de moedas roubadas no Histórico (D-426).
 - [x] Excluir investigadores dos suspeitos e culpados, cobrar o salário individual e deixar a acusação e a prisão com o dono (D-427).
 - [x] Validar o conjunto no Foundry de teste com jogador e Mestre.
+- [x] Publicar a versão 1.1.1 com autorização do usuário e confirmar a instalação pelo manifesto público.

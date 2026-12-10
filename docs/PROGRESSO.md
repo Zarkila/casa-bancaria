@@ -2,15 +2,17 @@
 
 Atualizado: 2026-12-10
 
-## Fase atual: v1.1.0 publicada e instalação confirmada no Foundry de teste
+## Fase atual: v1.1.1 publicada e instalação confirmada no Foundry de teste
 
 A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirmou que a versão publicada funciona no Foundry dele.
 
-## Correções locais depois da v1.1.0
+## Correções da v1.1.1
 
-O teste de mesa com jogador em 2026-12-10 gerou as correções D-421 a D-427. A janela de descanso deixa o dono escolher quem testa o negócio, rolar dados públicos, usar módulos e favores e propor ajustes para o Mestre confirmar. Os favores seguem até o evento elegível, o Mestre pode elevar o teto de renda da cidade e o dono pode nomear funcionários comuns. O Histórico soma as moedas roubadas e os casos aplicam a exclusão de investigadores, o salário individual do suspeito ofendido e a escolha do dono de acusar ou prender. A publicação exige autorização do usuário.
+O teste de mesa com jogador em 2026-12-10 gerou as correções D-421 a D-427. A janela de descanso deixa o dono escolher quem testa o negócio, rolar dados públicos, usar módulos e favores e propor ajustes para o Mestre confirmar. Os favores seguem até o evento elegível, o Mestre pode elevar o teto de renda da cidade e o dono pode nomear funcionários comuns. O Histórico soma as moedas roubadas e os casos aplicam a exclusão de investigadores, o salário individual do suspeito ofendido e a escolha do dono de acusar ou prender.
 
 A revisão independente aprovou as regras e a integração. Passaram 1.012 testes unitários com 100% de cobertura das regras. Dos 35 cenários no Foundry, 34 passaram na primeira execução. O cenário de equipe, renda e histórico passou após ajustar a preparação dos navegadores automatizados. A repetição focada também confirmou a rolagem com aprovação do Mestre, a escolha de módulo pelo jogador e os favores da doca e da guilda.
+
+A v1.1.1 foi publicada com autorização do usuário em 2026-12-10. A tag aponta para `84aba61`. O manifesto e todos os arquivos do ZIP publicados conferem com o conteúdo validado localmente. A instalação pelo manifesto público carregou a v1.1.1 junto com dnd5e e Plutonium e abriu a Lista de Bancos sem erros do módulo. [Versão 1.1.1](https://github.com/Zarkila/casa-bancaria/releases/tag/v1.1.1) · [Execução do GitHub Actions](https://github.com/Zarkila/casa-bancaria/actions/runs/48663707895)
 
 ## Feito
 - Fase 1 e 2 concluídas (perguntas → `docs/DECISOES.md`; plano → `docs/PLANO.md`).
@@ -48,7 +50,7 @@ A revisão independente aprovou as regras e a integração. Passaram 1.012 teste
 - V11: `npm run test:install` confirmou a instalação da v1.1.0 pelo manifesto público no Foundry de teste. O módulo abriu a Lista de Bancos com dnd5e e Plutonium ativos, sem erros do módulo.
 
 ## Versão disponível
-- O manifesto público oferece a versão 1.1.0 para instalação e atualização. [Manifesto público](https://github.com/Zarkila/casa-bancaria/releases/latest/download/module.json)
+- O manifesto público oferece a versão 1.1.1 para instalação e atualização. [Manifesto público](https://github.com/Zarkila/casa-bancaria/releases/latest/download/module.json)
 
 ## Como lançar uma versão nova
 1. Atualizar `version` e o `download` (vX.Y.Z) em module.json; `npm test`.
