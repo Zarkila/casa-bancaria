@@ -231,6 +231,8 @@
 
 /* Controles e botões */
 .cb-rest-window .cb-rest-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.5rem; margin-top: 0.4rem; }
+.cb-rest-window .cb-rest-proposal { flex-basis: 100%; }
+.cb-rest-window .cb-rest-mode-preview { margin: 0.25rem 0; }
 .cb-rest-window fieldset { border: 1px solid var(--cb-gold); border-radius: 6px; padding: 0.2rem 0.5rem; margin: 0; }
 .cb-rest-window legend { color: var(--cb-wine); font-family: var(--cb-serif); padding: 0 0.2rem; }
 .cb-rest-window .cb-rest-mode { display: inline-flex; align-items: center; gap: 0.2rem; margin-right: 0.5rem; color: var(--cb-ink); }

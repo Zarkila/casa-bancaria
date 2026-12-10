@@ -439,7 +439,7 @@ describe("G05 — investigar", () => {
       meta: {
         kind: "check", checkType: "investigation", label: "Caso 1: Fraude média: investigação do fundador contra CD 15", secret: false, dc: 15,
         bonusParts: [{ label: "Fundador: Inteligência (Investigação)", value: 4 }], mode: null,
-        context: { caseId: "caso-1", by: "founder" }
+        modeSources: { advantage: false, disadvantage: false }, context: { caseId: "caso-1", by: "founder" }
       }
     });
     expect(t).toMatchObject({ success: false, roll: { total: 12, margin: -3 } });

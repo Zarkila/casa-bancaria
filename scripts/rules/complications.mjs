@@ -388,7 +388,7 @@ function choiceGroups(bank, req, adj, c) {
   }
   if (effects.choicePayPayrollOrLoseProgress) {
     groups.push({
-      key: "revoltaLeve", label: "Revolta leve (escolha do Mestre)", multiple: false, required: true,
+      key: "revoltaLeve", label: "Revolta leve da equipe", multiple: false, required: true,
       options: [
         { id: "payroll", label: `Pagar uma folha extra (${payroll(bank, c)} po)`, value: "payroll" },
         { id: "progress", label: "Perder 1 ponto de progresso", value: "progress" }

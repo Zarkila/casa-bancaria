@@ -169,6 +169,7 @@ export function computeSecurity(bank, ctx, opts = {}) {
   return {
     total, uncapped, cap, capped: uncapped > cap, parts,
     mode: combineMode(manual.advantage, manual.disadvantage), manual: manual.names.length > 0,
+    modeSources: { advantage: manual.advantage, disadvantage: manual.disadvantage },
     manualNames: manual.names
   };
 }

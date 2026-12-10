@@ -75,7 +75,7 @@ import { addBusinessLoss } from "./business.mjs";
 import { activeStaff, investigatorInfo, extraordinaryOf, removeStaff, payroll, payrollLines } from "./staff.mjs";
 import { interrogationRoomStatus, useModule } from "./modules.mjs";
 import { resolvePendingComplication } from "./complications.mjs";
-import { rollCheck, combineMode } from "./rolls.mjs";
+import { rollCheck } from "./rolls.mjs";
 import { manualBonusEffects } from "./manual.mjs";
 
 /** Módulo Sala de Interrogatórios (R-MOD-30). */
@@ -672,11 +672,14 @@ export async function investigate(bank, spec, ctx) {
   const clue = k.nextAdvantage;
   k.nextAdvantage = false;
   const manual = manualBonusEffects(s.bank, "investigation");
-  const mode = combineMode(room || clue || advantage === true || manual.advantage, disadvantage === true || manual.disadvantage);
+  const modeSources = {
+    advantage: room || clue || advantage === true || manual.advantage,
+    disadvantage: disadvantage === true || manual.disadvantage
+  };
   const dc = investigationDc(bank, c);
   const roll = await rollCheck(c, {
     checkType: "investigation", label: `${k.name}: investigação ${who.replace(/^o /, "do ")} contra CD ${dc}`, dc,
-    bonusParts: [...parts, ...manual.parts], extraBonusParts, mode, context: { caseId, by }
+    bonusParts: [...parts, ...manual.parts], extraBonusParts, modeSources, context: { caseId, by }
   });
   k.tests.push({ rest, by, skill: by === "founder" ? skill : null, dice: roll.dice, die: roll.die, total: roll.total, dc, margin: roll.margin, success: roll.success, mode: roll.mode });
   const how = roll.mode === "advantage" ? " com vantagem" : roll.mode === "disadvantage" ? " com desvantagem" : "";

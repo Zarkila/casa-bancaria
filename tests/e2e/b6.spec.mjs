@@ -212,14 +212,14 @@ test("[E2E B6] janela do descanso: Rolar, bônus do Mestre, tabela d8 destacada,
     }
     if (kind === "check" && checkType === "business" && !sawBusiness) {
       sawBusiness = true;
-      // Bônus mostrado antes de rolar; o Mestre soma +2 e escolhe "Normal"; o d20 faz o teste falhar por 1.
+      // Fundador ausente: o gerente testa, e o Mestre soma +2. O d20 faz o teste falhar por 1.
+      await expect(entry.locator(".cb-rest-label")).toContainText("gerente testa");
       const dc = Number((await entry.locator(".cb-rest-dc").textContent()).replace(/\D/g, ""));
       const bonusText = (await entry.locator(".cb-rest-parts-total strong").textContent().catch(() => "+0")) ?? "+0";
       const bonus = Number(bonusText.replace("−", "-").replace("+", ""));
       await expect(entry.locator('input[name="extra"]')).toBeVisible();
       await entry.locator('input[name="extra"]').fill("2");
       await entry.locator('input[name="reason"]').fill("Ajuda do bardo");
-      await entry.locator('input[type="radio"][value=""]').check();
       const die = Math.min(20, Math.max(1, dc - 1 - bonus - 2));
       await setDice(gm, [[die, 20]]);
       await entry.locator('button[data-action="cbRoll"]').click();

@@ -1,5 +1,6 @@
 <section class="cb-rest-entry cb-rest-roll {{#if waiting}}cb-waiting{{/if}} {{#if done}}cb-done{{/if}} {{#if secret}}cb-secret{{/if}}"
-  data-entry="{{id}}" {{#unless hidden}}data-kind="{{kind}}" data-check-type="{{checkType}}"{{/unless}} data-state="{{state}}">
+  data-entry="{{id}}" {{#unless hidden}}data-kind="{{kind}}" data-check-type="{{checkType}}"{{/unless}} data-state="{{state}}"
+  data-proposal="{{#if proposal}}{{proposal.seq}}{{else}}0{{/if}}">
   {{#if hidden}}
   <p class="cb-rest-hidden"><i class="fa-solid fa-user-secret"></i> O Mestre fez uma rolagem secreta.</p>
   {{else}}
@@ -28,7 +29,7 @@
     {{else}}
     <p class="cb-rest-muted">Sem bônus.</p>
     {{/if}}
-    {{#if defaultMode}}<p class="cb-rest-mode-note"><i class="fa-solid fa-scale-unbalanced"></i> Pelas regras: <strong>{{defaultModeName}}</strong></p>{{/if}}
+    {{#if defaultModeName}}<p class="cb-rest-mode-note"><i class="fa-solid fa-scale-unbalanced"></i> Modo obrigatório pelas regras: <strong>{{defaultModeName}}</strong></p>{{/if}}
   </div>
   {{/if}}
 
@@ -59,22 +60,23 @@
   {{#if waiting}}
   <div class="cb-rest-controls">
     {{#if adjustable}}
+    {{#if proposal}}<p class="cb-rest-proposal"><i class="fa-solid fa-user"></i> Ajustes enviados por <strong>{{proposal.userName}}</strong>. Aguardando a confirmação do Mestre.</p>{{/if}}
     <fieldset class="cb-rest-modes">
-      <legend>Rolagem</legend>
-      {{#each modes}}
-      <label class="cb-rest-mode"><input type="radio" name="mode-{{../id}}" value="{{id}}" {{#if checked}}checked{{/if}} {{#unless ../canRoll}}disabled{{/unless}}> {{name}}</label>
-      {{/each}}
+      <legend>Ajustes à rolagem</legend>
+      <label class="cb-rest-mode"><input type="checkbox" name="advantage" {{#if adjustments.advantage}}checked{{/if}}> Vantagem adicional</label>
+      <label class="cb-rest-mode"><input type="checkbox" name="disadvantage" {{#if adjustments.disadvantage}}checked{{/if}}> Desvantagem adicional</label>
+      <p class="cb-rest-mode-preview">Modo final: <strong>{{finalModeName}}</strong></p>
     </fieldset>
     <fieldset class="cb-rest-extra">
-      <legend>Bônus do Mestre agora</legend>
-      <input type="number" name="extra" step="1" placeholder="0" {{#unless canRoll}}disabled{{/unless}}>
-      <input type="text" name="reason" placeholder="Motivo (opcional)" {{#unless canRoll}}disabled{{/unless}}>
+      <legend>Bônus adicional</legend>
+      <input type="number" name="extra" step="1" placeholder="0" value="{{adjustments.extra}}" aria-label="Bônus adicional">
+      <input type="text" name="reason" maxlength="200" placeholder="Motivo (opcional)" value="{{adjustments.reason}}" aria-label="Motivo do bônus">
     </fieldset>
     {{/if}}
     {{#if canRoll}}
-    <button type="button" class="cb-rest-roll-btn" data-action="cbRoll"><i class="fa-solid fa-dice-d20"></i> Rolar</button>
+    <button type="button" class="cb-rest-roll-btn" data-action="cbRoll"><i class="fa-solid fa-dice-d20"></i> <span>{{#if waitingApproval}}Atualizar ajustes{{else}}{{#if proposal}}Confirmar e rolar{{else}}Rolar{{/if}}{{/if}}</span></button>
     {{else}}
-    <p class="cb-rest-muted"><i class="fa-solid fa-hourglass-half"></i> Esperando {{#if owner}}{{owner.name}}{{else}}o Mestre{{/if}} rolar.</p>
+    <p class="cb-rest-muted"><i class="fa-solid fa-hourglass-half"></i> Esperando o Mestre rolar.</p>
     {{/if}}
   </div>
   {{/if}}

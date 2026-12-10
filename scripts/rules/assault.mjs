@@ -246,7 +246,7 @@ async function rollTest(bank, c, spec) {
     label: `${what}: 1d20 + Segurança contra CD ${dc}`,
     dc,
     bonusParts,
-    mode: security.mode,
+    modeSources: security.modeSources,
     context: { great: spec.great, source: spec.source }
   });
   const total = check.total;

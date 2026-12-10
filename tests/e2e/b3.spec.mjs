@@ -143,6 +143,7 @@ async function seed(gm, { withCaseHelpers = false, levelTwo = false } = {}) {
     bank = R.cases.setupCase(opened.bank, opened.caseId, answer, ctx).bank;
     bank.cases[0].nextEchoAtRest = bank.clock.rest + 1;
     bank.founderPresent = true;
+    bank.modules.push("cobradores-de-dividas");
     await api.storage.saveBank(bank);
     return {
       bankId: bank.id, otherId: Object.values(api.storage.getBanks()).find((b) => b.name === "Banco do Outro").id,
@@ -324,11 +325,19 @@ test("[E2E B3] jogadora dona: só o próprio banco, ações pelo Mestre, nada do
       const waiting = restWindow(gm).locator(".cb-rest-entry.cb-waiting").first();
       if (await waiting.count()) {
         if ((await waiting.getAttribute("data-check-type")) === "business") break;
+        const kind = await waiting.getAttribute("data-kind");
+        if (kind === "business-roller") {
+          const choice = restWindow(pl).locator('.cb-rest-decision.cb-waiting[data-kind="business-roller"]');
+          await expect(choice).toContainText("Gerente (+4)");
+          await choice.getByText(/Fundador \(/).click();
+          await choice.locator('button[data-action="cbDecide"]').click();
+          continue;
+        }
         if (await waiting.locator(".cb-rest-badge-secret").count()) {
           sawSecret = true;
           await expect(restWindow(pl).locator(`[data-entry="${await waiting.getAttribute("data-entry")}"] .cb-rest-hidden`)).toBeVisible();
+          await expect(restWindow(pl).locator(`[data-entry="${await waiting.getAttribute("data-entry")}"] button[data-action="cbRoll"]`)).toHaveCount(0);
         }
-        const kind = await waiting.getAttribute("data-kind");
         const faces = { "random-assault": [[6, 6]], "case-echo-check": [[3, 6]], "case-echo": [[2, 6]] };
         await setDice(gm, faces[kind] ?? []);
         await closeTours(gm);
@@ -344,15 +353,33 @@ test("[E2E B3] jogadora dona: só o próprio banco, ações pelo Mestre, nada do
     await expect(restWindow(pl).locator('[data-kind="case-echo"]')).toHaveCount(0);
     await expect(restWindow(pl)).toContainText("Clima ruim");
     await expect(ownCard.locator(".cb-rest-owner")).toContainText(`${PREFIX}Fundadora`);
-    // No espelho: o cartão é dela, com "Rolar" e sem escolhas do Mestre (modo, bônus na hora).
+    // A jogadora propõe um bônus. O Clima ruim continua impondo desvantagem até o Mestre confirmar.
     const mirrorCard = restWindow(pl).locator('.cb-rest-roll.cb-waiting[data-check-type="business"]');
     await expect(mirrorCard.locator('button[data-action="cbRoll"]')).toBeEnabled();
-    await expect(mirrorCard.locator('input[name="extra"]')).toHaveCount(0);
-    await expect(mirrorCard.locator(".cb-rest-modes")).toHaveCount(0);
-    await setDice(gm, [[20, 20], [20, 20]]);
+    await expect(mirrorCard.locator(".cb-rest-mode-preview")).toContainText("Desvantagem");
+    await mirrorCard.locator('input[name="advantage"]').check();
+    await expect(mirrorCard.locator(".cb-rest-mode-preview")).toContainText("Normal");
+    await mirrorCard.locator('input[name="advantage"]').uncheck();
+    await mirrorCard.locator('input[name="extra"]').fill("2");
+    const bonus = Number((await ownCard.locator(".cb-rest-parts-total strong").textContent()).replace("−", "-"));
+    const die = 10 - 1 - bonus - 2;
+    await setDice(gm, [[20, 20], [die, 20], [1, 8]]);
     await mirrorCard.locator('button[data-action="cbRoll"]').click();
+    await expect(ownCard).toContainText("Ajustes enviados");
+    await expect(ownCard.locator('input[name="extra"]')).toHaveValue("2");
+    await expect(ownCard.locator(".cb-rest-mode-preview")).toContainText("Desvantagem");
+    await ownCard.getByRole("button", { name: "Confirmar e rolar" }).click();
     await expect(restWindow(gm).locator('.cb-rest-roll.cb-done[data-check-type="business"]')).toHaveCount(1);
-    await expect(restWindow(pl).locator('.cb-rest-roll.cb-done[data-check-type="business"] .cb-rest-total')).toHaveText(/\d+/);
+    const check = restWindow(pl).locator('.cb-rest-roll.cb-done[data-check-type="business"]');
+    await expect(check.locator(".cb-rest-total")).toHaveText("9");
+    await expect(check.locator(".cb-rest-die")).toHaveCount(2);
+
+    // A jogadora rola o d8 público e escolhe o módulo que anula o Calote leve.
+    await restWindow(pl).locator('.cb-rest-roll.cb-waiting[data-kind="complication-type"] button[data-action="cbRoll"]').click();
+    const mitigation = restWindow(pl).locator('.cb-rest-decision.cb-waiting[data-kind="complication-choice"]');
+    await mitigation.getByText(/Cobradores de Dívidas/i).click();
+    await mitigation.locator('button[data-action="cbDecide"]').click();
+    await expect(restWindow(gm)).toContainText(/Cobradores de Dívidas/i);
 
     // O resto do descanso (se houver mais rolagens) é do Mestre; depois o resumo nos dois.
     for (let i = 0; i < 10; i++) {
@@ -383,8 +410,8 @@ test("[E2E B3] jogadora dona: só o próprio banco, ações pelo Mestre, nada do
     await expect(restWindow(pl).locator(".cb-rest-status")).toContainText("O descanso terminou");
     const after = await bankData(gm, bankId);
     expect(after.clock.rest).toBe(seeded.rest + 1);
-    // d20 = 20: o negócio avançou (ou já concluiu e saiu da lista).
-    expect(after.businesses[0]?.progress ?? "concluído").not.toBe(0);
+    expect(after.businesses[0]).toMatchObject({ progress: 0, losses: { accrued: 0 } });
+    expect(after.cooldowns["module:cobradores-de-dividas"]).toBe(after.clock.rest);
     // O d6 de eco aconteceu (secreto) e ficou só com o Mestre.
     expect(after.cases[0].echoes.length).toBeGreaterThan(0);
 

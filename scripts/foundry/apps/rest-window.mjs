@@ -12,7 +12,7 @@
  *     setStatus(text), showProblem(text), finish()
  *   makeInteractiveRoller(win, {ownerOf}) → roller compatível com ctx.roller (contrato de rolagem v2)
  *       `async (formula, meta) → { total, dice, mode, extraBonus, terms, roll }`; `roller.rolls`, `roller.take()`.
- *       Checks (meta.kind "check"): o Mestre escolhe normal/vantagem/desvantagem e soma um bônus na hora;
+ *       Em testes (meta.kind "check"), o Mestre pode somar um bônus e fontes de vantagem/desvantagem;
  *       rola 1d20, 2d20kh ou 2d20kl; `total` = o d20 mantido (o motor soma os bônus — rolls.rollCheck usa `dice`,
  *       `mode` e `extraBonus`). Tabelas: `total` = o dado; a linha sorteada fica destacada.
  *       `ownerOf(meta)` → { userIds, name } | null: o "dono" da rolagem (o jogador do fundador) também pode
@@ -27,9 +27,9 @@
  * (`mirrorState()` — rolagens secretas só com o id, decisões sem as opções, eventos secretos fora, resumo calculado
  * só com a parte pública dos bancos) aos jogadores donos da ficha do fundador que estão conectados, pela consulta
  * "casa-bancaria.restMirror". No jogador, a mesma janela abre em modo espelho (`mirror: true`): ele vê o andamento e
- * aperta "Rolar" nas rolagens que são dele (D-408) — o clique vai ao Mestre ("casa-bancaria.restRoll"), que confere
- * o dono e rola com o modo das regras (escolher vantagem/desvantagem e o "bônus do Mestre agora" são só do Mestre).
- * Decisões, confirmar e enviar ao chat: só o Mestre. O Dice So Nice (se houver) mostra cada rolagem não secreta a
+ * rola os dados públicos ou sugere ajustes ("casa-bancaria.restRoll"), e faz as escolhas públicas do banco.
+ * O Mestre confirma os ajustes e mantém controle das decisões secretas, narrativas e do envio ao chat.
+ * O Dice So Nice (se houver) mostra cada rolagem não secreta a
  * todos; a secreta só ao Mestre.
  *   registerRestMirror() ............... registra as duas consultas (chamar no "init")
  */
@@ -42,6 +42,7 @@ import * as storage from "../storage.mjs";
 import { isBankOwner } from "../remote.mjs";
 import { vacancies } from "../../rules/staff.mjs";
 import { openCases, remainingSuspects } from "../../rules/cases.mjs";
+import { adjustedMode } from "../../rules/rolls.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -56,6 +57,21 @@ export class RestWindowClosed extends Error {
 }
 
 const MODE_NAMES = { advantage: "Vantagem", disadvantage: "Desvantagem" };
+const modeName = (mode) => MODE_NAMES[mode] ?? "Normal";
+function checkOutcome(result, total, dc) {
+  result.checkTotal = total;
+  if (dc === null) return;
+  const margin = total - dc;
+  result.margin = margin;
+  result.success = margin >= 0;
+  result.outcome = margin >= 0 ? t("success", { margin }) : t("failure", { margin: -margin });
+}
+const readAdjustments = (element) => ({
+  advantage: element.querySelector('input[name="advantage"]')?.checked === true,
+  disadvantage: element.querySelector('input[name="disadvantage"]')?.checked === true,
+  extra: Number(element.querySelector('input[name="extra"]')?.value ?? 0),
+  reason: element.querySelector('input[name="reason"]')?.value.trim() ?? ""
+});
 const CHECK_TYPES = { business: "Teste de negócio", investigation: "Teste de investigação", assault: "Teste de assalto" };
 const KIND_TITLES = {
   "complication-type": "Complicação",
@@ -138,8 +154,10 @@ function rollCard(id, formula, meta, owner) {
     bonus: sumParts(parts),
     bonusText: signed(sumParts(parts)),
     hasManual: parts.some((p) => p.manual),
-    defaultMode: m.mode ?? null,
-    defaultModeName: MODE_NAMES[m.mode] ?? "Normal",
+    modeSources: m.modeSources ?? { advantage: m.mode === "advantage", disadvantage: m.mode === "disadvantage" },
+    defaultModeName: m.modeSources?.advantage && m.modeSources?.disadvantage
+      ? "Vantagem e desvantagem se anulam"
+      : m.mode ? modeName(m.mode) : "",
     table,
     context: m.context ?? null,
     owner: owner ?? null,
@@ -265,7 +283,7 @@ function answerText(d, answer) {
   for (const g of d.groups ?? []) {
     const v = answer[g.key];
     if (v === undefined) continue;
-    const label = (x) => g.options?.find((o) => o.value === x)?.label ?? String(x);
+    const label = (x) => g.options?.find((o) => JSON.stringify(o.value) === JSON.stringify(x))?.label ?? String(x);
     const text = Array.isArray(v) ? (v.length ? v.map(label).join(", ") : "nenhum") : label(v);
     parts.push(`${g.label}: ${text}`);
   }
@@ -298,21 +316,25 @@ const instances = new Map();
 
 export const MIRROR_QUERY = `${MODULE_ID}.restMirror`;
 export const ROLL_QUERY = `${MODULE_ID}.restRoll`;
+const DECISION_QUERY = `${MODULE_ID}.restDecision`;
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, foundry.utils.deepClone(o[k])]));
 
 /** Cópia de um item da janela que pode ir ao navegador de um jogador (sem segredo nenhum). */
-function mirrorEntry(e) {
+function mirrorEntry(e, userId) {
   if (e.type === "roll") {
     if (e.secret === true) return { id: e.id, type: "roll", secret: true, state: e.state, effects: [] };
     const out = foundry.utils.deepClone(e);
     out.effects = (e.effects ?? []).filter((x) => !x.secret);
     if (out.result) delete out.result.reason;
+    if (out.proposal && out.proposal.userId !== userId) delete out.proposal.reason;
     return out;
   }
   if (e.type === "decision") {
     if (e.secret === true) return { id: e.id, type: "decision", secret: true, state: e.state, optional: e.optional };
-    return pick(e, ["id", "type", "title", "text", "optional", "state", "answerText"]);
+    const publicEntry = pick(e, ["id", "type", "title", "text", "optional", "state", "answerText"]);
+    if (e.playerDecision) publicEntry.playerDecision = foundry.utils.deepClone(e.playerDecision);
+    return publicEntry;
   }
   return { id: e.id, type: e.type, title: e.title, events: (e.events ?? []).filter((x) => !x.secret).map((x) => ({ text: x.text })) };
 }
@@ -399,21 +421,19 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       if (e.type === "roll") {
         out.waiting = e.state === "waiting";
         out.done = e.state === "done";
-        out.canRoll = out.waiting && (isGM || (e.owner?.userIds ?? []).includes(user?.id));
-        // Modo de rolagem e "bônus do Mestre agora": só o Mestre escolhe (B3).
-        out.adjustable = e.adjustable === true && isGM;
+        out.canRoll = out.waiting && (isGM || (this.mirror && !this.ended && !hidden));
+        out.adjustable = e.adjustable === true && out.canRoll;
+        out.waitingApproval = !isGM && Boolean(e.proposal);
+        out.adjustments = isGM || e.proposal?.userId === user?.id ? e.proposal : null;
         out.effects = (e.effects ?? []).filter((x) => isGM || !x.secret);
-        out.modes = [
-          { id: "", name: "Normal", checked: !e.defaultMode },
-          { id: "advantage", name: "Vantagem", checked: e.defaultMode === "advantage" },
-          { id: "disadvantage", name: "Desvantagem", checked: e.defaultMode === "disadvantage" }
-        ];
+        if (out.adjustable) out.finalModeName = modeName(adjustedMode(e.modeSources, out.adjustments ?? {}));
       }
       if (e.type === "events") out.events = e.events.filter((x) => isGM || !x.secret);
       if (e.type === "decision") {
         out.waiting = e.state === "waiting";
-        out.canAnswer = out.waiting && isGM;
-        out.html = out.waiting && isGM ? decisionHtml(e.described) : "";
+        out.described = isGM ? e.described : e.playerDecision;
+        out.canAnswer = out.waiting && Boolean(out.described);
+        out.html = out.canAnswer ? decisionHtml(out.described) : "";
       }
       return out;
     }).filter((e) => !(e.isEvents && e.events.length === 0));
@@ -433,14 +453,14 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   /* ------------------------------------------------------------------ espelho no jogador (B3) */
 
   /** Estado sem segredos para os jogadores donos. */
-  mirrorState({ ended = false } = {}) {
+  mirrorState({ ended = false, userId } = {}) {
     return {
       bankId: this.bankId,
       bankName: this.bankName,
       restNumber: this.restNumber,
       status: this.status,
       problem: "",
-      entries: this.entries.map(mirrorEntry),
+      entries: this.entries.map((entry) => mirrorEntry(entry, userId)),
       summary: this.playerSummary ? foundry.utils.deepClone(this.playerSummary) : null,
       finished: this.#finished,
       ended
@@ -452,9 +472,9 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     if (this.mirror || !game.user?.isGM) return;
     const targets = mirrorTargets(this.bankId);
     if (!targets.length) return;
-    const state = this.mirrorState(opts);
     for (const u of targets) {
-      u.query(MIRROR_QUERY, state).catch((err) => console.warn(`${MODULE_ID} | espelho do descanso para ${u.name}:`, err?.message ?? err));
+      u.query(MIRROR_QUERY, this.mirrorState({ ...opts, userId: u.id }))
+        .catch((err) => console.warn(`${MODULE_ID} | espelho do descanso para ${u.name}:`, err?.message ?? err));
     }
   }
 
@@ -490,9 +510,28 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     if (panel) {
       const entry = this.entries.find((e) => e.id === panel.dataset.entry);
       const ok = panel.querySelector('button[data-action="cbDecide"]');
-      const update = () => { if (ok && entry) ok.disabled = !complete(panel, entry.described); };
+      const update = () => {
+        if (ok && entry) ok.disabled = !complete(panel, this.mirror ? entry.playerDecision : entry.described);
+      };
       panel.addEventListener("change", update);
       panel.addEventListener("input", update);
+      update();
+    }
+    const rollPanel = el.querySelector(".cb-rest-roll.cb-waiting");
+    const preview = rollPanel?.querySelector(".cb-rest-mode-preview strong");
+    if (preview) {
+      const card = this.entries.find((e) => e.id === rollPanel.dataset.entry);
+      const buttonLabel = rollPanel.querySelector('button[data-action="cbRoll"] span');
+      const update = () => {
+        const adjustments = readAdjustments(rollPanel);
+        preview.textContent = modeName(adjustedMode(card.modeSources, adjustments));
+        if (this.mirror && !card.proposal) {
+          const modified = adjustments.extra !== 0 || adjustments.advantage || adjustments.disadvantage;
+          buttonLabel.textContent = modified ? "Enviar ajustes ao Mestre" : "Rolar";
+        }
+      };
+      rollPanel.addEventListener("input", update);
+      rollPanel.addEventListener("change", update);
       update();
     }
     // Leva a vista até o que está esperando (ou ao fim).
@@ -509,7 +548,7 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   async close(options = {}) {
     // Esperando um "Rolar": o motor está no meio de uma chamada (nada dela foi gravado ainda). Numa decisão
     // o motor já parou e gravou — fechar ali não perde nada.
-    const waiting = [...this.#waiters.keys()].some((id) => this.entries.some((e) => e.id === id && e.type === "roll"));
+    const waiting = this.entries.some((e) => this.#waiters.has(e.id) && (e.type === "roll" || e.uncommitted));
     if (waiting && !this.#closed && !options.force && !this.#finished) {
       const ok = await foundry.applications.api.DialogV2.confirm({
         window: { title: "Fechar o descanso?" },
@@ -564,7 +603,7 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
   /**
    * Mostra um cartão de rolagem e espera o clique em "Rolar".
    * @param {string} formula @param {object} [meta] @param {{owner?:object}} [opts]
-   * @returns {Promise<{total:number, dice:number[], mode:string|null, extraBonus:number, terms:object[], roll:Roll}>}
+   * @returns {Promise<{total:number, dice:number[], advantage:boolean, disadvantage:boolean, extraBonus:number, terms:object[], roll:Roll}>}
    */
   async requestRoll(formula, meta, { owner = null } = {}) {
     const card = rollCard(++this.#seq, formula, meta, owner);
@@ -578,13 +617,14 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
 
   /**
    * Mostra uma decisão (forma de describePending) e espera a resposta.
-   * @param {object} described @param {{optional?:boolean}} [opts] optional = pode deixar para depois (null)
+   * @param {object} described @param {{optional?:boolean, playerDecision?:object|null, uncommitted?:boolean}} [opts]
    * @returns {Promise<object|null>}
    */
-  async requestDecision(described, { optional = !described.blocking } = {}) {
+  async requestDecision(described, { optional = !described.blocking, playerDecision = null, uncommitted = false } = {}) {
     const entry = {
       id: `decision-${++this.#seq}`, type: "decision", described, title: described.title, text: described.text,
-      secret: described.secret === true, optional, state: "waiting", answerText: ""
+      secret: described.secret === true, optional, uncommitted, state: "waiting", answerText: "",
+      playerDecision: described.secret === true ? null : playerDecision
     };
     this.entries.push(entry);
     this.status = t("statusDecision");
@@ -609,6 +649,19 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#stepFrom = this.entries.length;
     if (!items.length) return;
     const rolls = since.filter((e) => e.type === "roll");
+    // O favor automático da doca só se aplica depois do dado, se mudar o progresso.
+    const businessTest = all.find((e) => e.type === "business-test");
+    if (businessTest) {
+      const card = rolls.findLast((r) => r.checkType === "business" && r.context?.entryId === businessTest.entryId);
+      if (card?.result && card.result.checkTotal !== businessTest.total) {
+        const value = businessTest.total - card.result.checkTotal;
+        const valueText = signed(value);
+        card.parts.push({ label: "Favor da doca (Caixa dos pescadores)", value, valueText });
+        card.bonus += value;
+        card.bonusText = signed(card.bonus);
+        checkOutcome(card.result, businessTest.total, card.dc);
+      }
+    }
     const last = since[since.length - 1];
     if (rolls.length === 1 && last === rolls[0] && last.state === "done") last.effects.push(...items);
     else this.entries.push({ id: `events-${++this.#seq}`, type: "events", title: stepTitle(info), events: items });
@@ -669,18 +722,31 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     return true;
   }
 
+  /** Guarda os ajustes do jogador para revisão, sem chamar o motor nem rolar dados. */
+  async proposeRoll(card, user, data) {
+    const { advantage, disadvantage, extra, reason } = data;
+    card.proposal = {
+      seq: (card.proposal?.seq ?? 0) + 1, userId: user.id, userName: user.name,
+      advantage: advantage === true, disadvantage: disadvantage === true, extra,
+      reason: typeof reason === "string" ? reason.trim().slice(0, 200) : ""
+    };
+    this.status = "Aguardando o Mestre confirmar a rolagem.";
+    await this.render();
+  }
+
   /**
-   * Rola o cartão (botão "Rolar" — do Mestre, ou do jogador dono pelo espelho: `user`).
-   * @param {string} cardId @param {{mode?:string|null, extra?:number, reason?:string, user?:User}} [opts]
+   * O Mestre confirma os ajustes e rola o cartão.
+   * @param {string} cardId @param {{advantage?:boolean, disadvantage?:boolean, extra?:number, reason?:string, user?:User}} [opts]
    */
-  async rollEntry(cardId, { mode = null, extra = 0, reason = "", user = null } = {}) {
+  async rollEntry(cardId, { advantage = false, disadvantage = false, extra = 0, reason = "", user = null } = {}) {
     const card = this.entries.find((e) => e.id === cardId);
     if (!card || card.state !== "waiting" || !this.#waiters.has(cardId)) return;
     card.state = "rolling";
-    const chosen = card.adjustable ? (mode || null) : card.defaultMode;
+    const adjustments = { advantage: card.adjustable && advantage, disadvantage: card.adjustable && disadvantage };
+    const chosen = adjustedMode(card.modeSources, adjustments);
     let formula = card.formula;
     if (card.adjustable && /^1d20$/i.test(formula.trim()) && chosen) formula = chosen === "advantage" ? "2d20kh" : "2d20kl";
-    const extraBonus = card.adjustable && Number.isFinite(extra) ? extra : 0;
+    const extraBonus = card.adjustable ? extra : 0;
     let roll;
     try {
       roll = await new Roll(formula).evaluate();
@@ -690,23 +756,17 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     }
     // Dice So Nice: rolagem comum para todos; secreta só aqui (no Mestre). Não espera a animação.
     try {
-      game.dice3d?.showForRoll?.(roll, user ?? game.user, card.secret !== true)?.catch?.(() => {});
+      const proposer = card.proposal ? game.users.get(card.proposal.userId) : null;
+      game.dice3d?.showForRoll?.(roll, user ?? proposer ?? game.user, card.secret !== true)?.catch?.(() => {});
     } catch {
       /* Dice So Nice ausente ou com erro: a rolagem vale assim mesmo */
     }
     const dice = allDice(roll);
     const kept = roll.total;
-    const result = { formula, total: kept, dice, mode: chosen, modeName: MODE_NAMES[chosen] ?? "Normal", extraBonus, reason };
+    const result = { formula, total: kept, dice, mode: chosen, modeName: modeName(chosen), extraBonus, reason };
     if (card.isCheck) {
-      const checkTotal = kept + card.bonus + extraBonus;
-      result.checkTotal = checkTotal;
+      checkOutcome(result, kept + card.bonus + extraBonus, card.dc);
       result.extraText = extraBonus ? signed(extraBonus) : "";
-      if (card.dc !== null) {
-        const margin = checkTotal - card.dc;
-        result.margin = margin;
-        result.success = margin >= 0;
-        result.outcome = margin >= 0 ? t("success", { margin }) : t("failure", { margin: -margin });
-      }
       if (extraBonus) {
         this.manualLines.push(t("manualLine", { label: card.label, value: signed(extraBonus), reason: reason || t("noReason") }));
       }
@@ -724,7 +784,7 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#settle(cardId, {
       total: kept,
       dice: dice.filter((d) => d.value !== undefined).map((d) => d.value),
-      mode: chosen,
+      ...adjustments,
       extraBonus,
       terms: rollTerms(roll),
       roll
@@ -735,13 +795,18 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     event.preventDefault?.();
     const card = target.closest(".cb-rest-roll");
     if (!card) return;
+    const data = readAdjustments(card);
+    if (!Number.isSafeInteger(data.extra)) {
+      ui.notifications.warn("Informe um bônus inteiro.");
+      return;
+    }
     target.disabled = true;
     if (this.mirror) {
-      // Jogador dono: pede ao Mestre para rolar (o Mestre confere se a rolagem é dele).
       const gm = game.users.activeGM;
       let r = null;
       try {
-        r = gm ? await gm.query(ROLL_QUERY, { bankId: this.bankId, cardId: card.dataset.entry }) : { ok: false, error: game.i18n.localize("CASA_BANCARIA.player.noGM") };
+        r = gm ? await gm.query(ROLL_QUERY, { bankId: this.bankId, cardId: card.dataset.entry, ...data })
+          : { ok: false, error: game.i18n.localize("CASA_BANCARIA.player.noGM") };
       } catch (err) {
         r = { ok: false, error: err?.message ?? String(err) };
       }
@@ -751,12 +816,14 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       return;
     }
-    const mode = card.querySelector('input[name^="mode-"]:checked')?.value ?? "";
-    const rawExtra = card.querySelector('input[name="extra"]')?.value ?? "";
-    const extra = rawExtra === "" ? 0 : Math.trunc(Number(rawExtra));
-    const reason = card.querySelector('input[name="reason"]')?.value?.trim() ?? "";
+    const current = this.entries.find((entry) => entry.id === card.dataset.entry);
+    if (Number(card.dataset.proposal) !== (current?.proposal?.seq ?? 0)) {
+      ui.notifications.info("Confira os novos ajustes antes de rolar.");
+      if (target.isConnected) target.disabled = false;
+      return;
+    }
     try {
-      await this.rollEntry(card.dataset.entry, { mode: mode || null, extra: Number.isFinite(extra) ? extra : 0, reason });
+      await this.rollEntry(card.dataset.entry, data);
     } catch (err) {
       console.error(`${MODULE_ID} |`, err);
       ui.notifications.error(err.message);
@@ -769,13 +836,9 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const panel = target.closest(".cb-rest-decision");
     const entry = this.entries.find((e) => e.id === panel?.dataset.entry);
     if (!entry || entry.state !== "waiting") return;
-    if (!complete(panel, entry.described)) return;
-    const answer = readAnswer(panel, entry.described);
-    entry.state = "answered";
-    entry.answerText = answerText(entry.described, answer);
-    this.status = t("statusRunning");
-    await this.render();
-    this.#settle(entry.id, answer);
+    const described = this.mirror ? entry.playerDecision : entry.described;
+    if (!described || !complete(panel, described)) return;
+    await this.#submitDecision(entry, readAnswer(panel, described), target);
   }
 
   static async #onLater(event, target) {
@@ -783,10 +846,29 @@ export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
     const panel = target.closest(".cb-rest-decision");
     const entry = this.entries.find((e) => e.id === panel?.dataset.entry);
     if (!entry || entry.state !== "waiting" || !entry.optional) return;
+    await this.#submitDecision(entry, null, target);
+  }
+
+  async #submitDecision(entry, answer, target) {
+    if (!this.mirror) return this.answerDecision(entry, answer);
+    target.disabled = true;
+    try {
+      const result = await game.users.activeGM?.query(DECISION_QUERY, { bankId: this.bankId, entryId: entry.id, answer });
+      if (result?.ok) return;
+      ui.notifications.warn(result?.error ?? game.i18n.localize("CASA_BANCARIA.player.noGM"));
+    } catch (err) {
+      ui.notifications.warn(err?.message ?? String(err));
+    }
+    if (target.isConnected) target.disabled = false;
+  }
+
+  /** Entrega a resposta validada ao motor do descanso. */
+  async answerDecision(entry, answer) {
     entry.state = "answered";
-    entry.answerText = answerText(entry.described, null);
+    entry.answerText = answerText(entry.described, answer);
+    this.status = t("statusRunning");
     await this.render();
-    this.#settle(entry.id, null);
+    this.#settle(entry.id, answer);
   }
 
   static async #onSend(event, target) {
@@ -817,18 +899,55 @@ async function onMirror(state, { user } = {}) {
   return true;
 }
 
-/** Mestre: o jogador dono apertou "Rolar" no espelho. */
+/** Mestre: executa uma rolagem pública ou recebe uma proposta de ajustes. */
 async function onRemoteRoll(data, { user } = {}) {
   if (!game.users.activeGM?.isSelf) return { ok: false, error: "Este navegador não é o do Mestre ativo." };
   const win = RestWindow.forBank(String(data?.bankId ?? ""));
   if (!win || win.mirror) return { ok: false, error: "A janela do descanso não está aberta no Mestre." };
   const card = win.entries.find((e) => e.id === data?.cardId && e.type === "roll");
   if (!card || card.state !== "waiting") return { ok: false, error: "Esta rolagem não está esperando." };
-  if (!isBankOwner(user, storage.getBank(win.bankId)) || (!user.isGM && !(card.owner?.userIds ?? []).includes(user.id))) {
-    return { ok: false, error: "Esta rolagem não é sua: quem rola é o Mestre." };
+  if (!isBankOwner(user, storage.getBank(win.bankId)) || card.secret) {
+    return { ok: false, error: "Esta rolagem está reservada ao Mestre." };
   }
-  // Jogador rola com o modo das regras e sem bônus na hora (essas escolhas são do Mestre — B3).
-  await win.rollEntry(card.id, { mode: card.defaultMode ?? null, extra: 0, reason: "", user });
+  const extra = data.extra ?? 0;
+  if (!Number.isSafeInteger(extra)) return { ok: false, error: "Informe um bônus inteiro." };
+  if (card.adjustable && (card.proposal || extra !== 0 || data.advantage === true || data.disadvantage === true)) {
+    await win.proposeRoll(card, user, { ...data, extra });
+  } else {
+    await win.rollEntry(card.id, { user });
+  }
+  return { ok: true };
+}
+
+/** Confere as escolhas do jogador contra as opções públicas geradas pelo Mestre. */
+function validPlayerAnswer(answer, { groups }) {
+  if (!answer || typeof answer !== "object" || Array.isArray(answer)) return false;
+  if (Object.keys(answer).some((key) => !groups.some((g) => g.key === key))) return false;
+  return groups.every((g) => {
+    const value = answer[g.key];
+    if (value === undefined) return !g.required;
+    if (g.input === "number") return Number.isSafeInteger(value);
+    const options = (g.options ?? []).map((o) => JSON.stringify(o.value));
+    if (!g.multiple) return options.includes(JSON.stringify(value));
+    if (!Array.isArray(value)) return false;
+    const selected = value.map((v) => JSON.stringify(v));
+    if (g.required && selected.length === 0) return false;
+    if (typeof g.count === "number" && selected.length !== Math.min(g.count, options.length)) return false;
+    return new Set(selected).size === selected.length && selected.every((v) => options.includes(v));
+  });
+}
+
+async function onRemoteDecision(data, { user } = {}) {
+  if (!game.users.activeGM?.isSelf) return { ok: false, error: "Este navegador não é o do Mestre ativo." };
+  const win = RestWindow.forBank(String(data?.bankId ?? ""));
+  const entry = win?.entries.find((e) => e.id === data.entryId && e.type === "decision");
+  if (!entry || entry.state !== "waiting" || !entry.playerDecision || entry.secret
+      || !isBankOwner(user, storage.getBank(win.bankId))) {
+    return { ok: false, error: "Esta decisão não está disponível para o jogador." };
+  }
+  const valid = data.answer === null ? entry.optional : validPlayerAnswer(data.answer, entry.playerDecision);
+  if (!valid) return { ok: false, error: "Escolha uma das opções disponíveis." };
+  await win.answerDecision(entry, data.answer);
   return { ok: true };
 }
 
@@ -836,4 +955,5 @@ async function onRemoteRoll(data, { user } = {}) {
 export function registerRestMirror() {
   CONFIG.queries[MIRROR_QUERY] = onMirror;
   CONFIG.queries[ROLL_QUERY] = onRemoteRoll;
+  CONFIG.queries[DECISION_QUERY] = onRemoteDecision;
 }

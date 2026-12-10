@@ -40,7 +40,7 @@ describe("rolls — contrato de rolagem v2 (G05/G06)", () => {
     });
     expect(roller.calls).toEqual([{
       formula: "1d20",
-      meta: { kind: "check", checkType: "investigation", label: "Investigar", secret: true, dc: 15, bonusParts: [{ label: "Fundador", value: 4 }], mode: null, context: { caseId: "c" } }
+      meta: { kind: "check", checkType: "investigation", label: "Investigar", secret: true, dc: 15, bonusParts: [{ label: "Fundador", value: 4 }], mode: null, modeSources: { advantage: false, disadvantage: false }, context: { caseId: "c" } }
     }]);
   });
 
@@ -64,10 +64,24 @@ describe("rolls — contrato de rolagem v2 (G05/G06)", () => {
     const two = await rollCheck({ roller: metaRoller([{ total: 8, dice: [8, 2] }]) }, { label: "w", bonusParts: [{ value: 1, manual: true }] });
     expect(two).toMatchObject({ die: 8, dc: null, margin: null, success: null, extraBonus: 0 });
     expect(two.parts).toEqual([{ label: "Bônus", value: 1, manual: true }]);
-    const off = await rollCheck({ roller: metaRoller([{ total: 6, mode: null }]) }, { label: "v", dc: 6, mode: "advantage" });
-    expect(off).toMatchObject({ dice: [6], mode: null, success: true });
+    const off = await rollCheck({ roller: metaRoller([{ total: 6, mode: null }, { total: 9 }]) }, { label: "v", dc: 9, mode: "advantage" });
+    expect(off).toMatchObject({ dice: [6, 9], mode: "advantage", success: true });
     const nul = await rollCheck({ roller: metaRoller([{ total: 6 }]) }, { label: "u", dc: 6, bonusParts: null, extraBonusParts: undefined });
     expect(nul.bonus).toBe(0);
+  });
+
+  it("[R-SUS-10] ajustes somam às fontes obrigatórias, inclusive quando elas já se anulavam", async () => {
+    const roller = metaRoller([{ total: 6, advantage: true, extraBonus: 2 }]);
+    const result = await rollCheck({ roller }, { label: "a", dc: 8, mode: "disadvantage" });
+    expect(result).toMatchObject({ dice: [6], mode: null, total: 8 });
+    expect(roller.calls[0].meta.modeSources).toEqual({ advantage: false, disadvantage: true });
+    const both = metaRoller([{ total: 7, advantage: true }]);
+    expect(await rollCheck({ roller: both }, {
+      label: "b", modeSources: { advantage: true, disadvantage: true }
+    })).toMatchObject({ dice: [7], mode: null });
+    expect(both.calls[0].meta.modeSources).toEqual({ advantage: true, disadvantage: true });
+    const added = metaRoller([{ total: 9, disadvantage: true }, { total: 4 }]);
+    expect(await rollCheck({ roller: added }, { label: "c" })).toMatchObject({ dice: [9, 4], die: 4, mode: "disadvantage" });
   });
 
   it("[R-SUS-10] erros: modo, bônus e d20 inválidos", async () => {

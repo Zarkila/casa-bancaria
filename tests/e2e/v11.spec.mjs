@@ -220,6 +220,9 @@ test("[E2E V11] [R-NIV-09] [R-NIV-10] [R-NIV-11] campanha nos três níveis com 
       await beginRest(gm, player, true);
       const rolls = restWindow(player).locator('.cb-rest-roll.cb-waiting[data-check-type="business"] button[data-action="cbRoll"]');
       for (const [index] of active.entries()) {
+        const decision = restWindow(player).locator('.cb-rest-decision.cb-waiting[data-kind="business-roller"]');
+        await decision.getByText(index === 0 ? /Gerente \(/ : /Fundador \(/).click();
+        await decision.locator('button[data-action="cbDecide"]').click();
         await expect(rolls).toBeEnabled();
         await rolls.click();
         await expect(restWindow(gm).locator('.cb-rest-roll.cb-done[data-check-type="business"]')).toHaveCount(index + 1);

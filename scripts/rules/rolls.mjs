@@ -8,7 +8,7 @@
  * Teste d20 (negócio, investigação, assalto) — `rollCheck(c, spec)`:
  *   - chama o roller UMA vez com "1d20" e `meta.kind = "check"`; o tipo do teste vai em `meta.checkType`
  *     ("investigation" | "business" | "assault"; null se não informado);
- *   - a resposta pode trazer `mode` (a interface mudou vantagem/desvantagem na hora; vale a dela),
+ *   - a resposta pode trazer fontes adicionais de `advantage` e `disadvantage`,
  *     `dice` (os d20 já rolados pela interface, ex.: os dois da vantagem) e `extraBonus` (bônus dado na hora
  *     pelo Mestre, soma ao total);
  *   - sem `dice`, o d20 é `total`; com vantagem/desvantagem e só um dado, pede um segundo "1d20"
@@ -38,6 +38,14 @@ export function combineMode(advantage, disadvantage) {
   if (advantage && !disadvantage) return "advantage";
   if (disadvantage && !advantage) return "disadvantage";
   return null;
+}
+
+/** Soma os ajustes às fontes das regras, preservando as que já se anulam. */
+export function adjustedMode(rules, adjustments) {
+  return combineMode(
+    rules.advantage || adjustments.advantage === true,
+    rules.disadvantage || adjustments.disadvantage === true
+  );
 }
 
 function checkMode(mode) {
@@ -72,13 +80,18 @@ function checkDie(value) {
  * Teste d20 com descrição (contrato v2): rola, aplica vantagem/desvantagem, soma bônus e compara com a CD.
  * @param {{roller:Function}} c contexto com o roller
  * @param {{checkType?:string, label:string, dc?:number|null, bonusParts?:object[], extraBonusParts?:object[],
- *   mode?:"advantage"|"disadvantage"|null, secret?:boolean, context?:object}} spec
+ *   mode?:"advantage"|"disadvantage"|null, modeSources?:object, secret?:boolean, context?:object}} spec
  * @returns {Promise<{dice:number[], die:number, bonus:number, extraBonus:number, total:number, dc:number|null,
  *   margin:number|null, success:boolean|null, mode:"advantage"|"disadvantage"|null, parts:object[]}>}
  */
 export async function rollCheck(c, spec) {
   const parts = [...checkParts(spec.bonusParts, false), ...checkParts(spec.extraBonusParts, true)];
   const dc = typeof spec.dc === "number" ? spec.dc : null;
+  const base = checkMode(spec.mode);
+  const modeSources = {
+    advantage: base === "advantage" || spec.modeSources?.advantage === true,
+    disadvantage: base === "disadvantage" || spec.modeSources?.disadvantage === true
+  };
   const meta = {
     kind: "check",
     checkType: spec.checkType ?? null,
@@ -86,11 +99,17 @@ export async function rollCheck(c, spec) {
     secret: spec.secret === true,
     dc,
     bonusParts: parts.map((p) => ({ ...p })),
-    mode: checkMode(spec.mode),
+    modeSources,
+    mode: combineMode(modeSources.advantage, modeSources.disadvantage),
     context: spec.context ?? null
   };
   const r = await c.roller("1d20", meta);
-  const mode = r.mode === undefined ? meta.mode : checkMode(r.mode);
+  // A forma antiga "mode" ainda pode acrescentar uma fonte, e nunca apaga uma que já se aplica.
+  const extraMode = checkMode(r.mode);
+  const mode = adjustedMode(modeSources, {
+    advantage: r.advantage === true || extraMode === "advantage",
+    disadvantage: r.disadvantage === true || extraMode === "disadvantage"
+  });
   const dice = Array.isArray(r.dice) && r.dice.length > 0 ? r.dice.map(checkDie) : [checkDie(r.total)];
   if (mode !== null && dice.length < 2) {
     const second = await c.roller("1d20", { ...meta, mode, second: true, label: `${meta.label} (segundo d20)` });

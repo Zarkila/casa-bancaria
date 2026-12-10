@@ -72,7 +72,7 @@ import { canRemoteTest } from "./modules.mjs";
 import { PERKS, clientPerks, useClientPerk, recordClientLoss } from "./clients.mjs";
 import { checkAbility, checkLabel, checkKey, BUSINESSES } from "./data/businesses.mjs";
 import { defaultCatalog, mergeCustom } from "./data/index.mjs";
-import { rollCheck, combineMode } from "./rolls.mjs";
+import { rollCheck } from "./rolls.mjs";
 import { manualBonusEffects } from "./manual.mjs";
 
 const sum = (values) => values.reduce((a, b) => a + b, 0);
@@ -451,7 +451,8 @@ async function chooseTestPerks(c, entry, opts, { dock, guild, sphinx }) {
  * Teste de um negócio no fim do descanso longo (R-NEG-22..25). Quem testa: o fundador, se `founderSkillBonus`
  * (número ou mapa {perícia: bônus}, D-32) for informado e ele estiver presente (`founderPresent`, padrão
  * bank.founderPresent) ou testar à distância com Corvos Mensageiros (`remote`); senão o gerente com o próprio
- * bônus (R-FUN-02). Gerente vago e fundador ausente → sem teste (R-VAG-04). Automato +1 em qualquer teste
+ * bônus (R-FUN-02). Com ambos disponíveis, ctx.chooseBusinessRoller pode escolher quem testa.
+ * Gerente vago e fundador ausente → sem teste (R-VAG-04). Automato +1 em qualquer teste
  * (R-EXT-27). Desvantagem: vaga de escriba (R-VAG-05), 1º teste após o Diabrete (R-EXT-18), próximo teste
  * após Corrida média; a Esfinge a ignora quando é ela (gerente) quem testa (R-EXT-07, D-202). Revolta:
  * `flags.skipTestsUntilRest`. Caixa dos pescadores (+2, R-CLI-26) e Tesouro da guilda (vantagem, R-CLI-28):
@@ -462,7 +463,8 @@ async function chooseTestPerks(c, entry, opts, { dock, guild, sphinx }) {
  * vantagem/desvantagem (a Esfinge não ignora a desvantagem manual); vantagem e desvantagem se anulam.
  * Progresso: margem = total − CD (D-113); ≥ 0 → 1; ≥ 5 → 2. Não decide complicações (G04 usa
  * `test.margin`) e não conclui o negócio (`test.complete` — D-206).
- * @param {object} bank @param {string} entryId @param {{catalog?:object, roller:Function}} ctx
+ * @param {object} bank @param {string} entryId
+ * @param {{catalog?:object, roller:Function, chooseBusinessRoller?:Function, chooseBusinessPerks?:Function}} ctx
  * @param {{founderPresent?:boolean, founderSkillBonus?:number|Record<string,number>, remote?:boolean,
  *   useDockFavor?:boolean|"auto", useGuildAdvantage?:boolean, useSphinxAdvantage?:boolean,
  *   echoDisadvantage?:boolean}} [opts]
@@ -493,7 +495,11 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   const vac = vacancyEffects(bank, c);
   let roller;
   let base;
-  if (founderBonus !== null && (present || remote)) {
+  const founderCanRoll = founderBonus !== null && (present || remote);
+  const choice = founderCanRoll && managerBonus !== null
+    ? await c.chooseBusinessRoller?.({ entry, managerBonus, founderBonus, remote: !present })
+    : undefined;
+  if (founderCanRoll && choice !== "gerente") {
     roller = "fundador";
     base = founderBonus;
   } else if (managerBonus !== null) {
@@ -573,16 +579,17 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   if (forceDock) useDock(dock.value);
   // B5 (D-391): bônus manuais ligados do Mestre; a Esfinge não ignora a desvantagem manual.
   const manual = manualBonusEffects(next, "business");
-  const mode = combineMode(
-    ruleAdvantage || manual.advantage, (disadvantageSources.length > 0 && !ignores) || manual.disadvantage
-  );
+  const modeSources = {
+    advantage: ruleAdvantage || manual.advantage,
+    disadvantage: (disadvantageSources.length > 0 && !ignores) || manual.disadvantage
+  };
   const roll = await rollCheck(c, {
     checkType: "business",
     label: `${entry.name}: ${whoName.toLowerCase()} testa ${label} contra CD ${entry.dc}`,
     dc: entry.dc,
     bonusParts: bonuses.map((b) => ({ label: b.label, value: b.value })),
     extraBonusParts: manual.parts.map((p) => ({ label: p.label, value: p.value })),
-    mode,
+    modeSources,
     context: { entryId: entry.id, businessId: entry.businessId, roller }
   });
   for (const p of manual.parts) bonuses.push({ source: "manual", value: p.value, label: p.label, bonusId: p.bonusId });

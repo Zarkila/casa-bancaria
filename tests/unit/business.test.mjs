@@ -373,6 +373,29 @@ describe("teste de negócio", () => {
     expect(await acode(businessTest(noRaven.bank, noRaven.id, ctxR([3]), { remote: true, founderSkillBonus: 5 }))).toBe("REMOTE_TEST_UNAVAILABLE");
   });
 
+  it("[R-NEG-22] [R-NEG-23] pergunta quem testa apenas quando gerente e fundador podem testar", async () => {
+    const { bank, id } = await running();
+    const offers = [];
+    const ctx = {
+      ...ctxR([12, 12, 12, 12]),
+      chooseBusinessRoller: async (offer) => {
+        offers.push(offer);
+        return offers.length === 2 ? "fundador" : "gerente";
+      }
+    };
+    const opts = { founderSkillBonus: 7 };
+    const present = { ...bank, founderPresent: true };
+    expect((await businessTest(present, id, ctx, opts)).test).toMatchObject({ roller: "gerente", bonus: 4 });
+    expect((await businessTest(present, id, ctx, opts)).test).toMatchObject({ roller: "fundador", bonus: 7 });
+    expect((await businessTest(bank, id, ctx, opts)).test.roller).toBe("gerente");
+    expect((await businessTest({ ...bank, modules: ["corvos-mensageiros"] }, id, ctx, { ...opts, remote: true })).test.roller).toBe("gerente");
+    expect(offers.map(({ entry, managerBonus, founderBonus, remote }) => ({ id: entry.id, managerBonus, founderBonus, remote }))).toEqual([
+      { id, managerBonus: 4, founderBonus: 7, remote: false },
+      { id, managerBonus: 4, founderBonus: 7, remote: false },
+      { id, managerBonus: 4, founderBonus: 7, remote: true }
+    ]);
+  });
+
   it("[R-VAG-04] gerente vago: sem teste, a menos que o fundador esteja presente", async () => {
     const { bank, id } = await running({ staff: [st("escriba"), st("guarda")] });
     const none = await businessTest(bank, id, ctxR([]));
@@ -896,7 +919,8 @@ describe("G06/B5 — teste de negócio pelo contrato de rolagem v2 e bônus manu
       formula: "1d20",
       meta: {
         kind: "check", checkType: "business", label: "Penhores: gerente testa Inteligência (Investigação) contra CD 10", secret: false,
-        dc: 10, mode: null, context: { entryId: id, businessId: "penhores", roller: "gerente" },
+        dc: 10, mode: null, modeSources: { advantage: false, disadvantage: false },
+        context: { entryId: id, businessId: "penhores", roller: "gerente" },
         bonusParts: [
           { label: "Gerente: Inteligência (Investigação)", value: 4 }, { label: "automato-das-lentes", value: 1 },
           { label: "Favor da doca (Caixa dos pescadores)", value: 2 }

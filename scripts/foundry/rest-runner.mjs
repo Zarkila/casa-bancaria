@@ -33,7 +33,7 @@ import { makeCtx } from "./dice.mjs";
 import { founderSkillBonus } from "./actors.mjs";
 import { postBankCard } from "./chat.mjs";
 import { registerRestHandler } from "./rest-hook.mjs";
-import { RuleError } from "../rules/util.mjs";
+import { RuleError, clone } from "../rules/util.mjs";
 import { SKILLS, checkKey } from "../rules/data/businesses.mjs";
 import { runLongRest, resumeLongRest, abortLongRest, restInProgress } from "../rules/engine.mjs";
 import { isBlockingPending, applyDecision, dismissPending } from "../rules/decisions.mjs";
@@ -43,7 +43,7 @@ import { resolvePendings, sheetEffects, applySheetOps, showError, manualBonusNot
 import { describeForUi } from "./apps/decision-dialog.mjs";
 import { restPlanOptions } from "./apps/actions.mjs";
 import { RestWindow, RestWindowClosed, makeInteractiveRoller, restSummary } from "./apps/rest-window.mjs";
-import { clone } from "../rules/util.mjs";
+import { signed } from "./apps/view.mjs";
 import { playerView } from "../rules/secrets.mjs";
 
 /** Perícias do fundador usadas pelos negócios (abreviações dnd5e; as 18 do 5.5 — B1). */
@@ -243,11 +243,42 @@ export function rollOwner(bank, meta) {
   return { userIds: owners, name: actor.name };
 }
 
+/** Escolhas públicas que cabem ao dono, mantendo opções narrativas no Mestre. */
+async function askDecisionInWindow(win, described, { uncommitted = false } = {}) {
+  if (described.secret) return win.requestDecision(described);
+  const { kind, groups } = described;
+  const publicKinds = [
+    "business-roller", "business-perks", "interrogation-room",
+    "complication-choice", "resolve-assault", "assault-reroll",
+    "client-offer", "choose-free-enchantment", "client-return-due", "case-fee"
+  ];
+  if (!publicKinds.includes(kind)) return win.requestDecision(described);
+  const ownerGroups = groups.filter((g) => kind !== "complication-choice" || g.key !== "disableDefense");
+  if (ownerGroups.length === 0) return win.requestDecision(described);
+  const playerGroups = ownerGroups.map((g) => ({
+    ...g,
+    options: g.options.filter(({ id, value }) => {
+      if (kind === "client-offer") return id !== "reroll";
+      if (kind === "resolve-assault" || (kind === "complication-choice" && g.key === "assault")) return value !== "narrate";
+      return true;
+    })
+  }));
+  const ownerPanel = { ...described, groups: ownerGroups };
+  const answer = await win.requestDecision(ownerPanel, { playerDecision: { ...ownerPanel, groups: playerGroups }, uncommitted });
+  if (ownerGroups.length === groups.length || answer === null) return answer;
+  const gmAnswer = await win.requestDecision({
+    ...described,
+    title: "Defesa inutilizada",
+    groups: groups.filter((g) => !ownerGroups.includes(g))
+  });
+  return { ...answer, ...gmAnswer };
+}
+
 /** Pergunta, dentro da janela, as decisões que bloqueiam o descanso. */
 async function askOpenInWindow(bank, ctx, win) {
   const answers = {};
   for (const p of restInProgress(bank)?.open ?? []) {
-    answers[p.id] = await win.requestDecision(describeForUi(p, ctx, { bank }), { optional: false });
+    answers[p.id] = await askDecisionInWindow(win, describeForUi(p, ctx, { bank }));
   }
   return answers;
 }
@@ -267,7 +298,7 @@ async function noticesInWindow(bank, notices, ctx, win) {
       const p = queue.shift();
       const described = describeForUi(p, ctx, { bank: current });
       for (;;) {
-        const answer = await win.requestDecision(described, { optional: true });
+        const answer = await askDecisionInWindow(win, { ...described, blocking: false });
         try {
           const r = answer === null ? dismissPending(current, p) : await applyDecision(current, p, answer, ctx);
           current = r.bank;
@@ -314,6 +345,50 @@ async function runInteractive(bank, opts) {
   const roller = makeInteractiveRoller(win, { ownerOf: (meta) => rollOwner(current, meta) });
   const ctx = makeCtx({ roller });
   ctx.onStep = (info) => win.addStep(info);
+  const businessChoices = new Map();
+  ctx.chooseBusinessRoller = ({ entry, managerBonus, founderBonus, remote }) => {
+    // Uma opção indisponível pode levar o motor a repetir a preparação do mesmo teste.
+    if (!businessChoices.has(entry.id)) {
+      const prompt = askDecisionInWindow(win, {
+        kind: "business-roller",
+        title: "Quem testa o negócio?",
+        text: entry.name,
+        blocking: true,
+        groups: [{
+          key: "choice", label: "Responsável pelo teste", required: true,
+          options: [
+            { value: "gerente", label: `Gerente (${signed(managerBonus)})` },
+            { value: "fundador", label: `Fundador${remote ? " à distância (Corvos Mensageiros)" : ""} (${signed(founderBonus)})` }
+          ]
+        }]
+      }, { uncommitted: true }).then((answer) => answer.choice);
+      businessChoices.set(entry.id, prompt);
+    }
+    return businessChoices.get(entry.id);
+  };
+  const businessPerks = new Map();
+  ctx.chooseBusinessPerks = ({ entry, options }) => {
+    if (!businessPerks.has(entry.id)) {
+      businessPerks.set(entry.id, askDecisionInWindow(win, {
+        kind: "business-perks", title: "Favores e vantagens do negócio", text: entry.name, blocking: true,
+        groups: options.map(({ key, label, options, defaultValue }) => ({
+          key, label, required: true,
+          options: options.map((option) => ({ ...option, checked: option.value === defaultValue }))
+        }))
+      }, { uncommitted: true }));
+    }
+    return businessPerks.get(entry.id);
+  };
+  ctx.chooseInterrogationRoom = async ({ name }) => {
+    const answer = await askDecisionInWindow(win, {
+      kind: "interrogation-room", title: "Sala de Interrogatórios", text: name, blocking: true,
+      groups: [{
+        key: "choice", label: "Usar a recarga para ter vantagem neste teste?", required: true,
+        options: [{ value: false, label: "Guardar para outro teste", checked: true }, { value: true, label: "Usar a Sala" }]
+      }]
+    }, { uncommitted: true });
+    return answer.choice === true;
+  };
   const restOpts = engineOpts(current, ctx, opts.restOptions);
   const keep = () => {
     session.rolls.push(...roller.take());
