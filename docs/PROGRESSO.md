@@ -6,6 +6,12 @@ Atualizado: 2026-12-10
 
 A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirmou que a versão publicada funciona no Foundry dele.
 
+## Correções locais depois da v1.1.0
+
+O teste de mesa com jogador em 2026-12-10 gerou as correções D-421 a D-427. A janela de descanso deixa o dono escolher quem testa o negócio, rolar dados públicos, usar módulos e favores e propor ajustes para o Mestre confirmar. Os favores seguem até o evento elegível, o Mestre pode elevar o teto de renda da cidade e o dono pode nomear funcionários comuns. O Histórico soma as moedas roubadas e os casos aplicam a exclusão de investigadores, o salário individual do suspeito ofendido e a escolha do dono de acusar ou prender. A publicação exige autorização do usuário.
+
+A revisão independente aprovou as regras e a integração. Passaram 1.012 testes unitários com 100% de cobertura das regras. Dos 35 cenários no Foundry, 34 passaram na primeira execução. O cenário de equipe, renda e histórico passou após ajustar a preparação dos navegadores automatizados. A repetição focada também confirmou a rolagem com aprovação do Mestre, a escolha de módulo pelo jogador e os favores da doca e da guilda.
+
 ## Feito
 - Fase 1 e 2 concluídas (perguntas → `docs/DECISOES.md`; plano → `docs/PLANO.md`).
 - F00 Infraestrutura: git, package.json, Vitest (cobertura 100% em scripts/rules), Playwright,

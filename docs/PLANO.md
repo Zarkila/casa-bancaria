@@ -179,3 +179,13 @@ O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades
   - [x] Finalizar manual, README e changelog e preparar os metadados da versão 1.1.0.
   - [x] Gerar o pacote e conferir a instalação da versão 1.1.0 no Foundry de teste pelo manifesto local.
   - [x] Publicar a versão com autorização do usuário e confirmar que o manifesto público instala a v1.1.0 no Foundry de teste.
+
+## Correções do teste com jogador de 10/12/2026
+
+- [x] Oferecer a escolha entre gerente e fundador elegível para cada negócio (D-421).
+- [x] Aplicar os favores no próximo evento elegível e conferir as particularidades dos clientes especiais (D-422).
+- [x] Permitir ao dono rolar os dados públicos e escolher os módulos e favores no descanso. O Mestre confirma os ajustes enviados pelo jogador (D-423).
+- [x] Permitir ao Mestre ajustar o teto de renda da cidade e ao dono nomear funcionários comuns (D-424 e D-425).
+- [x] Mostrar o total de moedas roubadas no Histórico (D-426).
+- [x] Excluir investigadores dos suspeitos e culpados, cobrar o salário individual e deixar a acusação e a prisão com o dono (D-427).
+- [x] Validar o conjunto no Foundry de teste com jogador e Mestre.

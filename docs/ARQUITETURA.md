@@ -92,7 +92,9 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
 - Jogador dono (B3): ações passam por `remote.mjs` (consultas `user.query` ao Mestre ativo; o Mestre confere dono e
   ação, roda `actions.runExec` e grava). Ação nova de jogador: entrar em `EXEC` (actions.mjs) com argumentos
   validados no Mestre; ação só do Mestre: entrar em `GM_ONLY_OPS`. Janela do descanso espelhada no jogador:
-  `rest-window.mjs` (`mirrorState`, consultas `restMirror`/`restRoll`). O jogador escolhe o suspeito para o
+  `rest-window.mjs` (`mirrorState`, consultas `restMirror`/`restRoll`/`restDecision`). O dono aciona os dados
+  públicos e responde às escolhas públicas. O Mestre confirma os ajustes propostos pelo jogador (D-423).
+  O jogador escolhe o suspeito para o
   Oráculo e para a Sentinela, e recebe a resposta pública do Oráculo (D-357). As duas rolagens de eco ficam
   reservadas ao Mestre. O efeito do eco aparece na janela do jogador sem o número sorteado.
 - No navegador do Mestre, as ações e os descansos reservam o banco durante a execução. As gravações na
@@ -106,15 +108,16 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
 ## Versão 1.1 — acréscimos obrigatórios
 
 ### Contrato de rolagem v2 (para a janela interativa do descanso, B6)
-- `ctx.roller(formula, meta?)` → `Promise<{ total, terms?, dice?, mode?, extraBonus? }>`. O `meta` descreve o que
+- `ctx.roller(formula, meta?)` → `Promise<{ total, terms?, dice?, advantage?, disadvantage?, extraBonus? }>`. O `meta` descreve o que
   está sendo rolado, para a interface mostrar ANTES de rolar:
-  `{ kind, label, secret?, dc?, bonusParts?: [{label, value, manual?}], mode?: "advantage"|"disadvantage"|null,
+  `{ kind, label, secret?, dc?, bonusParts?: [{label, value, manual?}], mode?, modeSources?,
      table?: { title, rows: [{ range:[min,max], label, detail? }] }, context? }`.
 - Testes d20 (negócio, investigação, assalto) passam pelo ajudante único `rollCheck(c, spec)` de
   `scripts/rules/rolls.mjs` (G06). Ele chama o roller uma vez com `meta.kind = "check"`; se a resposta trouxer
   `dice` (a interface já resolveu vantagem/desvantagem) usa esses dados; senão, com vantagem/desvantagem, pede
-  um segundo `1d20` (é o que `scriptedRoller` faz nos testes). `extraBonus` (bônus dado na hora pelo Mestre)
-  soma ao total. Devolve `{ dice, die, bonus, extraBonus, total, dc, margin, success, mode, parts }`.
+  um segundo `1d20` (é o que `scriptedRoller` faz nos testes). As fontes adicionais de vantagem e desvantagem
+  se somam às fontes das regras (`modeSources`). `extraBonus` soma ao total. Devolve
+  `{ dice, die, bonus, extraBonus, total, dc, margin, success, mode, parts }`.
 - `meta.kind` dos testes d20 é sempre `"check"`; o tipo do teste vai em `meta.checkType`
   (`"investigation"` | `"business"` | `"assault"`), passado a `rollCheck` como `spec.checkType` (G05, D-359).
 - Rolagens de tabela (d8 de complicação, d6 de ecos, d6 de assalto aleatório, d6 secreto do culpado) mandam
