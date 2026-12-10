@@ -317,10 +317,21 @@ test("[E2E U1] aba Casos: caso aberto pela API, investigar pela interface, segre
   await expect.poll(() => gm.evaluate(() => game.messages.contents.map((m) => m.content).join("\n")))
     .toContain("Bônus manuais do Mestre aplicados: Informante");
 
-  // O Mestre (que sabe o segredo) encerra: culpado preso → recuperação de metade da perda.
+  // O próximo sucesso revela o culpado. A prisão só acontece depois da escolha explícita.
+  await expect(kase.locator('button[data-action="arrestSuspect"]')).toHaveCount(0);
+  await gm.evaluate(async (id) => {
+    const { storage } = game.modules.get("casa-bancaria").api;
+    const bank = storage.getBank(id);
+    bank.clock.rest++;
+    await storage.saveBank(bank);
+  }, bankId);
+  await setDice(gm, [[20, 20]]);
+  await kase.locator('button[data-action="investigateCase"]').click();
+  await confirm(gm);
+  await expect.poll(async () => (await bankData(gm, bankId)).cases[0].revealedCulpritId).toBe("escriba");
   const before = (await bankData(gm, bankId)).funds.founder;
   await closeTours(gm);
-  await kase.locator('button[data-action="closeCase"][data-outcome="caught"]').click();
+  await kase.locator('button[data-action="arrestSuspect"]').click();
   await confirm(gm);
   await expect.poll(async () => (await bankData(gm, bankId)).cases[0].status).toBe("closed");
   const after = await bankData(gm, bankId);

@@ -256,6 +256,24 @@ export const EXEC = Object.freeze({
     return paidRun(b, c, a.source, m.cost, (bb, cc, payOpts) => buyModule(bb, m.id, cc, payOpts, { itemConfirmed }));
   },
   clientBroker: (b, c, a) => useClientBroker(b, { level: int(a.level, 1) }, c),
+  accuse: (b, c, a) => accuse(b, { caseId: str(a.caseId), staffId: str(a.staffId) }, c),
+  arrest: async (b, c, a, info) => {
+    const caseId = str(a.caseId);
+    const view = caseView(b, caseId, {}, c);
+    const recapture = view.outcome === "fled";
+    if (!recapture && (view.status !== "open" || !view.ready || !view.revealedCulpritId)) {
+      throw new RuleError("CANNOT_CLOSE", "O fundador pode prender um culpado revelado pela investigação.");
+    }
+    if (recapture && info.remote) {
+      const confirmed = await confirmDialog({
+        title: "Confirmar recaptura",
+        html: para(`${esc(info.user.name)} informou que o fugitivo de <strong>${esc(view.name)}</strong> foi recapturado em aventura.`),
+        yesLabel: "Confirmar recaptura"
+      });
+      if (!confirmed) throw new RuleError("GM_REFUSED", "O Mestre não confirmou a recaptura.");
+    }
+    return closeCase(b, caseId, { outcome: "caught" }, c);
+  },
   askOracle: (b, c, a) => askOracle(b, { caseId: str(a.caseId), staffId: str(a.staffId), oracleId: str(a.oracleId) }, c),
   watchSuspect: (b, c, a) => watchSuspect(b, { caseId: str(a.caseId), staffId: a.staffId === null ? null : str(a.staffId), sentinelId: str(a.sentinelId) }, c),
   investigate: (b, c, a, info) => {
@@ -1262,7 +1280,7 @@ async function accuseSuspect(bankId, dataset) {
     + field("Acusado", select("staffId", suspectOptions(view)));
   const r = await formDialog({ title: `Acusar — ${view.name}`, html, okLabel: "Acusar", okIcon: "fa-solid fa-gavel", classes: ["cb-accuse-dialog"] });
   if (!r?.staffId) return;
-  await act(bankId, "Acusação", (b, c) => accuse(b, { caseId: dataset.caseId, staffId: r.staffId }, c));
+  await run(bankId, "Acusação", "accuse", { caseId: dataset.caseId, staffId: r.staffId });
 }
 
 async function askOracleOp(bankId, dataset) {
@@ -1314,15 +1332,27 @@ async function closeCaseOp(bankId, dataset) {
   const bank = bankOf(bankId);
   if (!bank) return;
   const view = caseView(bank, dataset.caseId, {}, makeCtx());
-  const caught = dataset.outcome === "caught";
   const ok = await confirmDialog({
-    title: caught ? "Culpado preso" : "Encerrar caso",
-    html: para(caught
-      ? `<strong>${esc(view.name)}</strong>: o culpado foi preso (ou recapturado em aventura). Ele sai da equipe e o fundador recupera metade da perda.`
-      : `Encerrar <strong>${esc(view.name)}</strong> sem recuperação? Os suspeitos deixam de ser suspeitos.`),
-    yesLabel: caught ? "Culpado preso" : "Encerrar", danger: !caught
+    title: "Encerrar caso",
+    html: para(`Encerrar <strong>${esc(view.name)}</strong> sem recuperação? Os suspeitos deixam de ser suspeitos.`),
+    yesLabel: "Encerrar", danger: true
   });
-  if (ok) await act(bankId, "Caso encerrado", (b, c) => closeCase(b, dataset.caseId, { outcome: caught ? "caught" : "dropped" }, c));
+  if (ok) await act(bankId, "Caso encerrado", (b, c) => closeCase(b, dataset.caseId, { outcome: "dropped" }, c));
+}
+
+async function arrestSuspect(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const view = caseView(bank, dataset.caseId, {}, makeCtx());
+  const recapture = view.outcome === "fled";
+  const confirmText = recapture
+    ? `Confirmar que o fugitivo de <strong>${esc(view.name)}</strong> foi recapturado em aventura?`
+    : `Prender o culpado de <strong>${esc(view.name)}</strong>? Ele sai da equipe e o fundador recupera metade da perda.`;
+  const ok = await confirmDialog({
+    title: recapture ? "Culpado recapturado" : "Prender culpado",
+    html: para(confirmText), yesLabel: recapture ? "Registrar recaptura" : "Prender"
+  });
+  if (ok) await run(bankId, recapture ? "Recaptura do culpado" : "Prisão do culpado", "arrest", { caseId: dataset.caseId });
 }
 
 async function setCaseLossOp(bankId, dataset) {
@@ -1594,7 +1624,7 @@ export const OPS = Object.freeze({
   buyModule: buyModuleOp,
   // v1.1 (U1)
   acceptIncludedVault: acceptIncludedOp, repairDefense: repairDefenseOp, clientBroker,
-  investigateCase, accuseSuspect, askOracle: askOracleOp, useDoppelganger: doppelgangerOp, watchSuspect: watchSuspectOp,
+  investigateCase, accuseSuspect, arrestSuspect, askOracle: askOracleOp, useDoppelganger: doppelgangerOp, watchSuspect: watchSuspectOp,
   closeCase: closeCaseOp, setCaseLoss: setCaseLossOp,
   adjustDeposit: adjustDepositOp, addManualBonus: addManualBonusOp, editManualBonus: editManualBonusOp,
   toggleManualBonus: toggleManualBonusOp, removeManualBonus: removeManualBonusOp, editDepositIncomeCap,
@@ -1605,7 +1635,7 @@ export const OPS = Object.freeze({
  * Ações que são só do Mestre (B3, D-415): os jogadores donos não veem estes botões e não podem pedi-las. As demais
  * o jogador dono faz no próprio banco (diálogo no navegador dele, execução no Mestre — EXEC), e o descanso longo só
  * com a confirmação do Mestre. Ficam com o Mestre: aceitar ofertas (cliente especial, negócio "em oferta"),
- * aprovações, casos (acusar, Doppelgänger, encerrar, perda), ajustes e bônus manuais, plano do
+ * aprovações, casos (Doppelgänger, encerrar, perda), ajustes e bônus manuais, plano do
  * descanso, itens personalizados, assalto/dano ao cofre, demitir/cancelar/excluir.
  */
 export const GM_ONLY_OPS = Object.freeze([
@@ -1613,8 +1643,8 @@ export const GM_ONLY_OPS = Object.freeze([
   "toggleOffer", "toggleDishonest", "customBusiness", "editCustomBusiness", "deleteCustomBusiness", "customClient",
   "hireCustom", "removeStaff", "abortRest", "cancelBusiness", "removeClient", "ownerWithdraw", "setReturnDate",
   "presentClient",
-  // O fundador pode investigar, consultar o Oráculo e escolher a vigilância (D-357). Decisões secretas são do Mestre.
-  "accuseSuspect", "useDoppelganger", "closeCase", "setCaseLoss",
+  // O fundador decide acusar ou prender. Decisões secretas continuam com o Mestre.
+  "useDoppelganger", "closeCase", "setCaseLoss",
   // B4/B5 e plano do descanso
   "adjustDeposit", "addManualBonus", "editManualBonus", "toggleManualBonus", "removeManualBonus", "editDepositIncomeCap", "restPlan"
 ]);

@@ -10,6 +10,7 @@ import { hireStaff } from "../../scripts/rules/staff.mjs";
 import { depositToVault } from "../../scripts/rules/funds.mjs";
 import { repayDepositDebt } from "../../scripts/rules/deposits.mjs";
 import { setOffer, startBusiness } from "../../scripts/rules/business.mjs";
+import { closeCase } from "../../scripts/rules/cases.mjs";
 import { scriptedRoller } from "./helpers.mjs";
 
 const EXT = { source: "external" };
@@ -272,16 +273,19 @@ describe("cenário v1.1 — Fraude na falha, caso, eco, investigação até a ve
     expect(r.bank.funds.founder).toBe(2300);
     expect(r.pending.map((p) => [p.kind, p.secret])).toEqual([["case-reveal", true]]);
     // Lia é inocente. Resta só Bram: o investigador testa 12 + 3 = 15 contra CD 13 → sucesso com um suspeito →
-    // a verdade: Bram é o culpado e é preso (vaga de guarda aberta). Recuperação: metade da perda (50 → 25 po); o
+    // a verdade: Bram é o culpado. O fundador o prende e a vaga de guarda abre. Recuperação: metade da perda (50 → 25 po); o
     // negócio já terminou, então os 25 po entram no saldo do fundador → 2.325 po.
     r = await resume(r.bank, { [r.pending[0].id]: "escriba-1" }, [12]);
     expect(r.done).toBe(true);
+    expect(types(r)).toEqual(expect.arrayContaining(["case-suspect-cleared", "case-truth"]));
+    expect(r.bank.cases[0]).toMatchObject({ status: "open", revealedCulpritId: "guarda-1" });
+    expect(texts(r)).toContain("Caso 1: Fraude média: a investigação revela a verdade — Bram é o culpado. O fundador decide se vai prendê-lo.");
+    r = closeCase(r.bank, "caso-1", { outcome: "caught" });
     bank = r.bank;
-    expect(types(r)).toEqual(expect.arrayContaining(["case-suspect-cleared", "case-truth", "case-closed", "case-recovery"]));
+    expect(types(r)).toEqual(expect.arrayContaining(["case-closed", "case-recovery"]));
     expect(bank.cases[0]).toMatchObject({ status: "closed", outcome: "caught", recovery: { loss: 50, amount: 25, toBusiness: 0, toFounder: 25 } });
     expect(bank.funds.founder).toBe(2325);
     expect(bank.staff.map((s) => [s.id, s.suspect])).toEqual([["gerente-1", false], ["escriba-1", false], ["investigador", false]]);
-    expect(texts(r)).toContain("Caso 1: Fraude média: a investigação revela a verdade — Bram é o culpado e é preso.");
     expect(bank.ledger.filter((l) => l.type === "recuperacao").map((l) => l.amount)).toEqual([25]);
   });
 });

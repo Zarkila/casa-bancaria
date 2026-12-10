@@ -22,7 +22,7 @@
         <div>
           <h4>Suspeitos restantes</h4>
           <ul class="cb-list-plain cb-suspects">
-            {{#each remaining}}<li class="cb-suspect-row{{#if culprit}} cb-culprit{{/if}}" data-staff-id="{{staffId}}">{{name}} <span class="cb-muted">({{role}})</span>{{#if watched}} <span class="cb-badge" data-tooltip="Vigiado pela Sentinela">vigiado</span>{{/if}}{{#if culprit}} <span class="cb-badge cb-badge-danger" data-tooltip="Só você vê">culpado</span>{{/if}}</li>{{/each}}
+            {{#each remaining}}<li class="cb-suspect-row{{#if culprit}} cb-culprit{{/if}}" data-staff-id="{{staffId}}">{{name}} <span class="cb-muted">({{role}})</span>{{#if watched}} <span class="cb-badge" data-tooltip="Vigiado pela Sentinela">vigiado</span>{{/if}}{{#if culprit}} <span class="cb-badge cb-badge-danger" {{#unless revealed}}data-tooltip="Só você vê"{{/unless}}>culpado</span>{{/if}}</li>{{/each}}
           </ul>
           {{#if hasGone}}
           <h4>Descartados / saíram</h4>
@@ -47,8 +47,8 @@
         {{#if hasDoppel}}<button type="button" class="cb-btn cb-btn-small" data-action="useDoppelganger" data-case-id="{{id}}" {{#unless doppelAvailable}}disabled data-tooltip="Já agiu neste caso ou restam só 2 suspeitos"{{/unless}}><i class="fa-solid fa-masks-theater"></i> Doppelgänger</button>{{/if}}
         {{#if canWatch}}<button type="button" class="cb-btn cb-btn-small" data-action="watchSuspect" data-case-id="{{id}}"><i class="fa-solid fa-binoculars"></i> Vigiar (Sentinela)</button>{{/if}}
         {{#if lossPending}}<button type="button" class="cb-btn cb-btn-small" data-action="setCaseLoss" data-case-id="{{id}}"><i class="fa-solid fa-coins"></i> Informar perda</button>{{/if}}
-        {{#if canCatch}}<button type="button" class="cb-btn cb-btn-small" data-action="closeCase" data-outcome="caught" data-case-id="{{id}}"><i class="fa-solid fa-handcuffs"></i> Culpado preso</button>{{/if}}
-        <button type="button" class="cb-btn cb-btn-small cb-btn-danger cb-push-right" data-action="closeCase" data-outcome="dropped" data-case-id="{{id}}"><i class="fa-solid fa-folder-closed"></i> Encerrar caso</button>
+        {{#if canCatch}}<button type="button" class="cb-btn cb-btn-small" data-action="arrestSuspect" data-case-id="{{id}}"><i class="fa-solid fa-handcuffs"></i> Prender culpado</button>{{/if}}
+        <button type="button" class="cb-btn cb-btn-small cb-btn-danger cb-push-right" data-action="closeCase" data-case-id="{{id}}"><i class="fa-solid fa-folder-closed"></i> Encerrar caso</button>
       </div>
     </div>
     {{/each}}
@@ -60,7 +60,7 @@
     {{#each cases.closed}}
     <div class="cb-case cb-case-closed" data-case-id="{{id}}">
       <div class="cb-running-head"><strong>{{name}}</strong> <span class="cb-muted">{{status}} · descanso nº {{closedAtRest}}</span>
-        {{#if canCatch}}<button type="button" class="cb-btn cb-btn-small cb-push-right" data-action="closeCase" data-outcome="caught" data-case-id="{{id}}"><i class="fa-solid fa-handcuffs"></i> Culpado recapturado</button>{{/if}}</div>
+        {{#if canCatch}}<button type="button" class="cb-btn cb-btn-small cb-push-right" data-action="arrestSuspect" data-case-id="{{id}}"><i class="fa-solid fa-handcuffs"></i> Registrar recaptura</button>{{/if}}</div>
       {{#if secretText}}<p class="cb-secret-box"><i class="fa-solid fa-eye-slash"></i> <strong>Só você vê:</strong> {{secretText}}</p>{{/if}}
       {{#if recovery}}<p class="cb-muted">{{recovery}}</p>{{/if}}
     </div>

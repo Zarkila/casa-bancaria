@@ -72,7 +72,7 @@ import { withDefaults, uniqueId } from "./state.mjs";
 import { canUse, markUsed, addEffect, removeEffect, activeEffects } from "./clock.mjs";
 import { pay, receive } from "./funds.mjs";
 import { addBusinessLoss } from "./business.mjs";
-import { activeStaff, investigatorInfo, extraordinaryOf, removeStaff, payroll } from "./staff.mjs";
+import { activeStaff, investigatorInfo, extraordinaryOf, removeStaff, payroll, payrollLines } from "./staff.mjs";
 import { interrogationRoomStatus, useModule } from "./modules.mjs";
 import { resolvePendingComplication } from "./complications.mjs";
 import { rollCheck, combineMode } from "./rolls.mjs";
@@ -252,16 +252,19 @@ function echoTable(c) {
  */
 export function openCaseGroups(context, ctx) {
   const c = withDefaults(ctx);
+  const candidates = (context.candidates ?? []).filter((x) => x.role !== "investigador");
+  const count = Math.min(context.count, candidates.length);
+  if (count === 0) return [];
   const roles = [context.mustInclude].flat().filter(Boolean);
   const names = roles.map((r) => c.catalog.roles[r].name.toLowerCase());
   const extra = names.length > 0 ? ` (um deles ${names.join(" ou ")})` : "";
   return [{
     key: "suspects",
-    label: `Suspeitos: escolha ${context.count}${extra}`,
+    label: `Suspeitos: escolha ${count}${extra}`,
     multiple: true,
     required: true,
-    count: context.count,
-    options: (context.candidates ?? []).map((x) => optionOf(c, { ...x, name: staffLabel(c, x) }))
+    count,
+    options: candidates.map((x) => optionOf(c, { ...x, name: staffLabel(c, x) }))
   }];
 }
 
@@ -320,7 +323,8 @@ export async function openCase(bank, args, ctx) {
     throw new RuleError("INVALID_PENDING", "Pendência de caso sem candidatos.");
   }
   const s = session(bank);
-  const candidates = context.candidates.filter((x) => isActive(bank, x.staffId));
+  const activeIds = new Set(activeStaff(bank).filter((x) => x.role !== "investigador").map((x) => x.id));
+  const candidates = context.candidates.filter((x) => x.role !== "investigador" && activeIds.has(x.staffId));
   if (candidates.length === 0) {
     s.push({ type: "suspects-none", text: "Não há mais funcionários para ficarem sob suspeita: nenhum caso é aberto." });
     return s.out({ caseId: null });
@@ -536,8 +540,8 @@ function revealTruth(s, caseId, c) {
   const k = s.kase(caseId);
   const last = remaining(k)[0];
   if (last.staffId === k.culprit.staffId) {
-    s.push({ type: "case-truth", caseId, staffId: last.staffId, culprit: true, text: `${k.name}: a investigação revela a verdade — ${last.name} é o culpado e é preso.` });
-    finish(s, caseId, "caught", c);
+    k.revealedCulpritId = last.staffId;
+    s.push({ type: "case-truth", caseId, staffId: last.staffId, culprit: true, text: `${k.name}: a investigação revela a verdade — ${last.name} é o culpado. O fundador decide se vai prendê-lo.` });
   } else {
     setStatus(k, last.staffId, "cleared", "investigation");
     s.push({ type: "case-truth", caseId, staffId: last.staffId, culprit: false, text: `${k.name}: a investigação revela a verdade — ${last.name} é inocente, e nunca houve culpado.` });
@@ -563,20 +567,28 @@ function requestReveal(s, caseId) {
   });
 }
 
-function requestOffended(s, caseId, c) {
-  const k = s.kase(caseId);
-  const amount = payroll(s.bank, c);
-  s.push({ type: "case-offended", caseId, text: `${k.name}: a investigação falha feio — um suspeito se ofende e exige uma folha extra (${amount} po) para ficar.` });
-  s.pending.push({
-    id: `case-offended-${caseId}-${s.bank.clock.rest}-${k.tests.length}`, kind: "case-offended",
-    prompt: `${k.name}: um suspeito se ofende e exige uma folha extra (${amount} po) para ficar; se não receber, vai embora.`,
+function suspectPay(bank, staffId, lines) {
+  const member = bank.staff.find((x) => x.id === staffId);
+  return lines.find((x) => x.staffId === staffId).amount / (member.count ?? 1);
+}
+
+function offendedPending(bank, k, c) {
+  const lines = payrollLines(bank, c);
+  const options = remaining(k).filter((x) => lines.some((line) => line.staffId === x.staffId))
+    .map((x) => {
+      const option = optionOf(c, x);
+      return { ...option, label: `${option.label} — ${suspectPay(bank, x.staffId, lines)} po` };
+    });
+  return {
+    id: `case-offended-${k.id}-${bank.clock.rest}-${k.tests.length}`, kind: "case-offended",
+    prompt: `${k.name}: um suspeito se ofende e exige um pagamento extra igual ao próprio salário. Se não receber, vai embora.`,
     options: [],
     context: {
-      caseId, amount,
+      caseId: k.id,
       groups: [
-        { key: "suspect", label: "Suspeito que se ofende (escolha do Mestre)", multiple: false, required: true, options: remaining(k).map((x) => optionOf(c, x)) },
+        { key: "suspect", label: "Suspeito que se ofende e quanto ele cobra (escolha do Mestre)", multiple: false, required: true, options },
         {
-          key: "choice", label: "O fundador paga a folha extra?", multiple: false, required: true,
+          key: "choice", label: "O fundador paga o salário extra?", multiple: false, required: true,
           options: [
             { id: "pay-vault", label: "Pagar do saldo no cofre", value: "pay-vault" },
             { id: "pay-external", label: "Pagar das fichas", value: "pay-external" },
@@ -585,7 +597,13 @@ function requestOffended(s, caseId, c) {
         }
       ]
     }
-  });
+  };
+}
+
+function requestOffended(s, caseId, c) {
+  const k = s.kase(caseId);
+  s.push({ type: "case-offended", caseId, text: `${k.name}: a investigação falha por 5 ou mais. Um suspeito se ofende e exige um pagamento extra igual ao próprio salário.` });
+  s.pending.push(offendedPending(s.bank, k, c));
 }
 
 // --------------------------------------------------------------------------------------------- investigar
@@ -595,7 +613,8 @@ function requestOffended(s, caseId, c) {
  * (Int (Investigação) ou Sab (Intuição) + `founderBonus`; um teste por descanso, além de testar negócios — D-302)
  * ou o investigador (bônus da função, sem os suspeitos do caso) contra a CD do nível, via rollCheck
  * (meta.kind "check", checkType "investigation"). Vantagem: Sala de Interrogatórios (`useInterrogationRoom`, gasta
- * a recarga) ou o eco "Uma pista". Bônus manuais LIGADOS do Mestre com alvo "investigation" (B5, manual.mjs) valem
+ * a recarga, podendo ser escolhida na hora via `ctx.chooseInterrogationRoom`) ou o eco "Uma pista". Bônus
+ * manuais LIGADOS do Mestre com alvo "investigation" (B5, manual.mjs) valem
  * em todo teste, do fundador ou do investigador (D-391): parcelas `manual: true` e vantagem/desvantagem;
  * `advantage`/`disadvantage`/`extraBonusParts` acrescentam bônus de uma rolagem só.
  * Sucesso: o Mestre revela um inocente (pendência secreta "case-reveal"; automática com um só inocente); com um
@@ -611,6 +630,7 @@ export async function investigate(bank, spec, ctx) {
     advantage = false, disadvantage = false
   } = spec ?? {};
   const k0 = readyCase(bank, caseId);
+  if (k0.revealedCulpritId) throw new RuleError("CULPRIT_REVEALED", `${k0.name}: a investigação já revelou o culpado.`);
   const rest = bank.clock.rest;
   let parts;
   let who;
@@ -642,17 +662,17 @@ export async function investigate(bank, spec, ctx) {
   } else {
     throw new RuleError("INVALID_BY", `Quem investiga: founder ou investigator (recebido: ${by}).`);
   }
+  const room = useInterrogationRoom || (typeof c.chooseInterrogationRoom === "function" &&
+    interrogationRoomStatus(bank, c).available && (await c.chooseInterrogationRoom({ caseId, name: k0.name, by })) === true);
   const s = session(bank);
   if (by === "founder") s.bank = markUsed(s.bank, FOUNDER_KEY);
   else s.kase(caseId).investigatorTestedAtRest = rest;
-  if (useInterrogationRoom) s.merge(useModule(s.bank, { moduleId: INTERROGATION_ROOM_ID, action: "advantage" }, c));
+  if (room) s.merge(useModule(s.bank, { moduleId: INTERROGATION_ROOM_ID, action: "advantage" }, c));
   const k = s.kase(caseId);
   const clue = k.nextAdvantage;
   k.nextAdvantage = false;
   const manual = manualBonusEffects(s.bank, "investigation");
-  const mode = combineMode(
-    useInterrogationRoom || clue || advantage === true || manual.advantage, disadvantage === true || manual.disadvantage
-  );
+  const mode = combineMode(room || clue || advantage === true || manual.advantage, disadvantage === true || manual.disadvantage);
   const dc = investigationDc(bank, c);
   const roll = await rollCheck(c, {
     checkType: "investigation", label: `${k.name}: investigação ${who.replace(/^o /, "do ")} contra CD ${dc}`, dc,
@@ -698,7 +718,7 @@ export async function investigatorRestTests(bank, ctx, opts = {}) {
   const results = [];
   for (const id of openCases(s.bank).map((k) => k.id)) {
     const k = s.kase(id);
-    if (k.status !== "open" || !k.setupDone || k.investigatorTestedAtRest === s.bank.clock.rest) continue;
+    if (k.status !== "open" || !k.setupDone || k.revealedCulpritId || k.investigatorTestedAtRest === s.bank.clock.rest) continue;
     const info = investigatorInfo(s.bank, c, { excludeStaffIds: remainingIds(k) });
     if (!info.present) {
       s.push({ type: "case-founder-only", caseId: id, text: `${k.name}: não há investigador que possa investigá-lo (vaga ou suspeito) — o caso só avança pelas investigações do fundador.` });
@@ -732,8 +752,8 @@ export function revealInnocent(bank, caseId, staffId, ctx) {
 }
 
 /**
- * Resposta da pendência "case-offended" (R-SUS-13, D-353): o suspeito escolhido pelo Mestre recebe a folha extra
- * (folha inteira do banco, do cofre ou das fichas) ou vai embora (vaga aberta).
+ * Resposta da pendência "case-offended" (R-SUS-13): o suspeito escolhido pelo Mestre recebe um salário extra
+ * (do cofre ou das fichas) ou vai embora (vaga aberta).
  * @param {object} bank @param {string} caseId @param {{staffId:string, choice:string}} answer @param {object} [ctx]
  * @returns {{bank:object, events:object[], pending:object[]}}
  */
@@ -742,7 +762,7 @@ export function resolveOffended(bank, caseId, answer, ctx) {
   const k = findCase(bank, caseId);
   const { staffId, choice } = answer ?? {};
   need(staffId, remainingIds(k).includes(staffId) && isActive(bank, staffId), "o suspeito que se ofende");
-  need(choice, ["pay-vault", "pay-external", "leave"].includes(choice), "pagar a folha extra ou deixá-lo ir");
+  need(choice, ["pay-vault", "pay-external", "leave"].includes(choice), "pagar o salário extra ou deixá-lo ir");
   const s = session(bank);
   const x = s.kase(caseId).suspects.find((y) => y.staffId === staffId);
   if (choice === "leave") {
@@ -751,9 +771,9 @@ export function resolveOffended(bank, caseId, answer, ctx) {
     leaveBank(s, staffId, "saida", c);
     checkEmpty(s, caseId, c);
   } else {
-    const amount = payroll(s.bank, c);
-    s.merge(pay(s.bank, amount, { source: choice === "pay-vault" ? "vault" : "external", reason: `Folha extra para ${x.name} ficar`, type: "folha" }, c));
-    s.push({ type: "case-suspect-stays", caseId, staffId, amount, text: `${x.name} recebe a folha extra (${amount} po) e fica.` });
+    const amount = suspectPay(s.bank, staffId, payrollLines(s.bank, c));
+    s.merge(pay(s.bank, amount, { source: choice === "pay-vault" ? "vault" : "external", reason: `Salário extra para ${x.name} ficar`, type: "folha" }, c));
+    s.push({ type: "case-suspect-stays", caseId, staffId, amount, text: `${x.name} recebe o salário extra (${amount} po) e fica.` });
   }
   return s.out();
 }
@@ -906,10 +926,10 @@ export async function accuse(bank, args, ctx) {
   const c = withDefaults(ctx);
   const { caseId, staffId } = args ?? {};
   const k0 = readyCase(bank, caseId);
-  if (!remainingIds(k0).includes(staffId)) throw new RuleError("NOT_SUSPECT", `Não é suspeito em ${k0.name}: ${staffId}.`);
+  const x = remaining(k0).find((suspect) => suspect.staffId === staffId && suspect.role !== "investigador");
+  if (!x) throw new RuleError("NOT_SUSPECT", `Não é suspeito em ${k0.name}: ${staffId}.`);
   const s = session(bank);
   const culprit = k0.culprit.staffId === staffId;
-  const x = k0.suspects.find((y) => y.staffId === staffId);
   setStatus(s.kase(caseId), staffId, "left", "accused");
   s.push({ type: "case-accused", caseId, staffId, text: `O fundador acusa ${x.name}: ele deixa o banco, e a vaga fica aberta.` });
   leaveBank(s, staffId, culprit ? "prisao" : "saida", c);
@@ -1115,6 +1135,56 @@ export function refreshCases(bank, ctx) {
   return s.out();
 }
 
+/** Retira investigadores de casos ainda por resolver gravados antes da mudança de elegibilidade. */
+export function repairLegacyCases(bank, ctx) {
+  const affected = (bank.cases ?? []).filter((k) => k.suspects?.some((x) => x.role === "investigador" &&
+    (k.status === "open" || (k.outcome === "fled" && x.staffId === k.culprit.staffId))));
+  const pending = bank.restRun?.open ?? [];
+  const oldOffended = (p) => p.kind === "case-offended" && p.context.amount !== undefined;
+  if (affected.length === 0 && !pending.some(oldOffended)) return bank;
+  const c = withDefaults(ctx);
+  const s = session(bank);
+  const ids = new Set(affected.map((k) => k.id));
+  for (const id of ids) {
+    const k = s.kase(id);
+    k.suspects = k.suspects.filter((x) => x.role !== "investigador");
+    const allowed = (staffId) => k.suspects.some((x) => x.staffId === staffId);
+    if (k.watch && !allowed(k.watch.staffId)) k.watch = null;
+    if (k.oracle && !allowed(k.oracle.staffId)) k.oracle = null;
+    if (k.culprit.staffId !== null && !allowed(k.culprit.staffId)) {
+      k.culprit = { ...k.culprit, staffId: null, exists: false, ineligible: true };
+    }
+    if (k.culprit.exists && k.culprit.staffId === null) {
+      const eligible = remaining(k).filter((x) => !neverCulprit(c, x.extraordinaryId));
+      if (eligible.length === 0) k.culprit = { ...k.culprit, exists: false, ineligible: true };
+      if (eligible.length === 1) k.culprit.staffId = eligible[0].staffId;
+    }
+    if (k.outcome === "fled" || remaining(k).length === 0) {
+      k.status = "closed";
+      k.outcome = "no-culprit";
+      k.closedAtRest ??= bank.clock.rest;
+    }
+  }
+  if (s.bank.restRun) {
+    s.bank.restRun.open = pending.flatMap((p) => {
+      const id = p.context?.caseId;
+      if (!ids.has(id) && !oldOffended(p)) return [p];
+      const k = s.kase(id);
+      if (k.status !== "open") return [];
+      if (p.kind === "case-setup") return [{ ...p, context: { ...p.context, groups: buildSetup(s.bank, k, c).groups } }];
+      if (p.kind === "case-offended") return [{ ...offendedPending(s.bank, k, c), id: p.id }];
+      const mark = s.pending.length;
+      if (p.kind === "case-resign") requestResign(s, id);
+      if (p.kind === "case-reveal") requestReveal(s, id);
+      const rebuilt = s.pending[mark];
+      if (!rebuilt) return [p];
+      if (rebuilt.options.length === 0) rebuilt.options = [{ id: "confirmar", label: "Confirmar resultado da investigação" }];
+      return [{ ...rebuilt, id: p.id }];
+    });
+  }
+  return s.out().bank;
+}
+
 // ----------------------------------------------------------------------------------------- visões
 
 /**
@@ -1130,7 +1200,7 @@ export function caseView(bank, caseId, opts = {}, ctx) {
   const view = {
     id: k.id, name: k.name, status: k.status, outcome: k.outcome, ready: k.setupDone,
     openedAtRest: k.openedAtRest, closedAtRest: k.closedAtRest, complication: clone(k.complication),
-    loss: k.loss, lossPending: k.lossPending, dc: investigationDc(bank, c),
+    loss: k.loss, lossPending: k.lossPending, dc: investigationDc(bank, c), revealedCulpritId: k.revealedCulpritId ?? null,
     suspects: k.suspects.map((x) => ({
       staffId: x.staffId, name: x.name, role: x.role, status: x.status, reason: x.reason, watched: watch?.staffId === x.staffId
     })),
@@ -1168,7 +1238,7 @@ export function caseOptions(bank, caseId, ctx) {
   const info = investigatorInfo(bank, c, { excludeStaffIds: remainingIds(k) });
   return {
     ready: k.setupDone,
-    founderCanInvestigate: k.setupDone && bank.cooldowns[FOUNDER_KEY] !== bank.clock.rest,
+    founderCanInvestigate: k.setupDone && !k.revealedCulpritId && bank.cooldowns[FOUNDER_KEY] !== bank.clock.rest,
     investigator: {
       present: info.present, bonus: info.bonus, category: info.category, testedThisRest: k.investigatorTestedAtRest === bank.clock.rest
     },

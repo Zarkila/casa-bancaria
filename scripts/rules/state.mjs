@@ -44,6 +44,7 @@ import { pay } from "./funds.mjs";
 import { startConstruction } from "./construction.mjs";
 import { applyLevelVault } from "./vault.mjs";
 import { syncCityDeposits } from "./deposits.mjs";
+import { repairLegacyCases } from "./cases.mjs";
 
 export const SCHEMA_VERSION = 2;
 
@@ -234,7 +235,7 @@ export function migrateBank(bank, ctx) {
     version++;
   }
   next.schemaVersion = SCHEMA_VERSION;
-  return next;
+  return repairLegacyCases(next, ctx);
 }
 
 const ARRAY_FIELDS = [

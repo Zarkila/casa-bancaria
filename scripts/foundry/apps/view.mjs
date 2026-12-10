@@ -685,7 +685,8 @@ function caseRow(bank, k, ctx, env) {
   }
   const remaining = k.suspects.filter((x) => x.status === "suspect").map((x) => ({
     staffId: x.staffId, name: x.name, role: roleName(x.role), watched: x.watched,
-    culprit: secret?.culpritStaffId === x.staffId
+    culprit: k.revealedCulpritId === x.staffId || secret?.culpritStaffId === x.staffId,
+    revealed: k.revealedCulpritId === x.staffId
   }));
   const gone = k.suspects.filter((x) => x.status !== "suspect").map((x) => ({
     name: x.name, role: roleName(x.role), status: x.status === "cleared" ? "descartado" : "saiu",
@@ -720,8 +721,8 @@ function caseRow(bank, k, ctx, env) {
     recovery: k.recovery ? `Recuperado: ${fmtPo(k.recovery.amount ?? 0)} (metade da perda de ${fmtPo(k.recovery.loss ?? 0)}).` : null,
     secretText,
     canInvestigate: !!opts?.founderCanInvestigate,
-    investigateReason: !open ? "" : !k.ready ? "Confirme antes a abertura do caso." : opts?.founderCanInvestigate ? "" : "O fundador já investigou neste descanso longo (um teste por descanso).",
-    investigator: opts ? (opts.investigator.present
+    investigateReason: k.revealedCulpritId ? "A investigação já revelou o culpado." : !open ? "" : !k.ready ? "Confirme antes a abertura do caso." : opts?.founderCanInvestigate ? "" : "O fundador já investigou neste descanso longo (um teste por descanso).",
+    investigator: opts && !k.revealedCulpritId ? (opts.investigator.present
       ? `Investigador (${opts.investigator.category === "extraordinario" ? "extraordinário" : cat.tiers[opts.investigator.category]?.name ?? "—"}, ${signed(opts.investigator.bonus ?? 0)}) testa sozinho no fim de cada descanso${opts.investigator.testedThisRest ? " — já testou neste" : ""}.`
       : "Sem investigador que possa investigar este caso: só o fundador.") : null,
     founderBonus: `Investigação ${fb.inv === undefined ? "—" : signed(fb.inv)} · Intuição ${fb.ins === undefined ? "—" : signed(fb.ins)}`,
@@ -732,7 +733,7 @@ function caseRow(bank, k, ctx, env) {
     doppelAvailable: dopp.length > 0,
     hasDoppel: (opts?.doppelganger ?? []).length > 0,
     canWatch: !!opts && opts.ready && opts.sentinels.length > 0,
-    canCatch: open ? !!secret?.culpritStaffId && k.ready : k.outcome === "fled" && !!secret?.culpritStaffId,
+    canCatch: open ? !!k.revealedCulpritId && k.ready : k.outcome === "fled",
     canDrop: open
   };
 }
@@ -835,7 +836,7 @@ export function restPlanView(bank, plan, ctx) {
       both: o.useSphinxAdvantage === true && o.useGuildAdvantage === true
     };
   }).filter((b) => b.sphinx || b.guild || b.dock);
-  const open = safe(() => openCases(bank), []);
+  const open = safe(() => openCases(bank).filter((k) => !k.revealedCulpritId), []);
   const fi = p.founderInvestigation ?? null;
   const validFi = fi && open.some((k) => k.id === fi.caseId) ? fi : null;
   const room = safe(() => interrogationRoomStatus(bank, ctx), { installed: false });

@@ -68,15 +68,20 @@ function assertGM() {
   if (!game.user?.isGM) throw new RuleError("GM_ONLY", "Só o mestre pode alterar os bancos.");
 }
 
+/** Usa o catálogo do mundo só se os dados a converter precisarem dele. */
+function migrationContext() {
+  let catalog;
+  return { get catalog() { return catalog ??= makeCatalog(); } };
+}
+
 /** Todos os bancos do mundo (cópias migradas). @returns {Record<string, object>} */
 export function getBanks() {
   const { banks } = readStore();
   const out = {};
+  const ctx = migrationContext();
   for (const [id, bank] of Object.entries(banks)) {
     try {
-      // Catálogo do mundo (com os personalizados) só quando o banco ainda está num formato antigo.
-      const old = typeof bank?.schemaVersion !== "number" || bank.schemaVersion < SCHEMA_VERSION;
-      const full = migrateBank(bank, old ? { catalog: makeCatalog() } : undefined);
+      const full = migrateBank(bank, ctx);
       out[id] = game.user?.isGM ? full : playerView(full);
     } catch (err) {
       console.error(`${MODULE_ID} | banco "${id}" não pôde ser lido:`, err);
@@ -103,7 +108,7 @@ export function bankForActor(actorId) {
  */
 export async function saveBank(bank) {
   assertGM();
-  const next = migrateBank(bank, bank?.schemaVersion < SCHEMA_VERSION ? { catalog: makeCatalog() } : undefined);
+  const next = migrateBank(bank, migrationContext());
   const { ok, errors } = validateBank(next);
   if (!ok) throw new RuleError("INVALID_BANK", `O banco tem dados inválidos: ${errors.join("; ")}.`);
   await writeBanks((store) => {

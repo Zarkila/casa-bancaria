@@ -210,7 +210,7 @@ test("[E2E B3] jogadora dona: só o próprio banco, ações pelo Mestre, nada do
     await expect(bankWindow(pl).locator(".cb-player-banner")).toContainText("dono deste banco");
     // Sem aba Mestre e sem botões do Mestre.
     await expect(bankWindow(pl).locator('nav.tabs a[data-tab="mestre"]')).toHaveCount(0);
-    for (const action of ["deleteBank", "narratedAssault", "abortRest", "toggleOffer", "removeStaff", "presentClient", "accuseSuspect", "closeCase", "adjustDeposit", "restPlan"]) {
+    for (const action of ["deleteBank", "narratedAssault", "abortRest", "toggleOffer", "removeStaff", "presentClient", "closeCase", "adjustDeposit", "restPlan"]) {
       await expect(bankWindow(pl).locator(`[data-action="${action}"]`)).toHaveCount(0);
     }
     // Aba Casos sem segredo (o Mestre vê "Só você vê").
@@ -514,6 +514,52 @@ test("[E2E B3] sem Mestre conectado: botões da jogadora desligados com aviso", 
     await expect(pl.locator("#notifications")).toContainText("precisa de um Mestre conectado");
     expect(pl.moduleErrors()).toEqual([]);
   } finally {
+    await context.close();
+  }
+});
+
+test("[E2E B3] dona escolhe quem acusar e decide quando prender o culpado revelado", async ({ gm, browser }) => {
+  const seeded = await seed(gm);
+  const { bankId, culpritId, innocentId } = seeded;
+  await pauseCanvas(gm);
+  const { page: pl, context } = await playerPage(browser);
+  try {
+    await pl.evaluate((id) => game.modules.get("casa-bancaria").api.ui.openBank(id), bankId);
+    await tab(pl, "casos");
+    const kase = bankWindow(pl).locator(".cb-case").first();
+    await expect(kase.getByRole("button", { name: "Prender culpado" })).toHaveCount(0);
+    const premature = await pl.evaluate((id) => game.modules.get("casa-bancaria").api.remote.requestOp(id, "Prisão", "arrest", { caseId: "caso-1" }), bankId);
+    expect(premature).toBeNull();
+    await expectNoSecrets(pl, seeded);
+
+    await kase.getByRole("button", { name: "Acusar", exact: true }).click();
+    await dialog(pl).locator('select[name="staffId"]').selectOption(innocentId);
+    await confirm(pl);
+    const revolt = gm.locator("dialog.cb-decision-dialog[open]").last();
+    await revolt.getByText("Perder 1 ponto de progresso").click();
+    await revolt.locator('button[data-action="ok"]').click();
+    await expect(kase.locator(".cb-cleared")).toContainText("acusado, deixou o banco");
+    await expect(kase.getByRole("button", { name: "Prender culpado" })).toHaveCount(0);
+
+    await setDice(gm, [[20, 20]]);
+    await kase.getByRole("button", { name: "Investigar", exact: true }).click();
+    await confirm(pl);
+    await expect(kase.locator(`[data-staff-id="${culpritId}"]`)).toContainText("culpado");
+    const before = await bankData(gm, bankId);
+    expect(before.cases[0]).toMatchObject({ status: "open", revealedCulpritId: culpritId });
+    expect(before.staff.some((s) => s.id === culpritId)).toBe(true);
+
+    await kase.getByRole("button", { name: "Prender culpado" }).click();
+    await confirm(pl);
+    await expect(kase).toContainText("Culpado preso");
+    const after = await bankData(gm, bankId);
+    expect(after.staff.some((s) => s.id === culpritId)).toBe(false);
+    expect(after.funds.founder).toBe(before.funds.founder + 20);
+    expect(pl.moduleErrors()).toEqual([]);
+    expect(gm.moduleErrors()).toEqual([]);
+  } finally {
+    await restoreDice(gm);
+    await resumeCanvas(gm);
     await context.close();
   }
 });

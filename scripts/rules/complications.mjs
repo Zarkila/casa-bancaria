@@ -568,11 +568,12 @@ function applyChoicesBefore(bank, req, severity, choices, c) {
 
 /**
  * Quantos suspeitos e quem pode ser (R-SUS-01..03; D-343): o número da linha (2 nas médias, Fraude grave e
- * Assalto grave; 3 nas demais graves), 2 no nível 1, e todos se a equipe ativa for menor.
+ * Assalto grave; 3 nas demais graves), 2 no nível 1, limitado aos funcionários ativos fora da investigação.
  */
 function suspectsSpec(bank, effects, c) {
   const rules = c.catalog.complicationRules.suspects;
-  const candidates = activeStaff(bank).map((s) => ({ staffId: s.id, name: s.name, role: s.role, extraordinaryId: s.extraordinaryId }));
+  const candidates = activeStaff(bank).filter((s) => s.role !== "investigador")
+    .map((s) => ({ staffId: s.id, name: s.name, role: s.role, extraordinaryId: s.extraordinaryId }));
   const wanted = bank.level <= 1 ? rules.level1Always : effects.suspects;
   const include = effects.suspectsInclude ?? null;
   const mustInclude = include === null ? null : include.length === 1 ? include[0] : [...include];

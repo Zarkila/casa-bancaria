@@ -9,9 +9,10 @@ import {
 import { applyComplication } from "../../scripts/rules/complications.mjs";
 import { describePending, applyDecision } from "../../scripts/rules/decisions.mjs";
 import { businessTest } from "../../scripts/rules/business.mjs";
-import { removeStaff, payroll, vacancies } from "../../scripts/rules/staff.mjs";
+import { removeStaff, payroll, payrollLines, vacancies } from "../../scripts/rules/staff.mjs";
 import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
-import { blankBank } from "../../scripts/rules/state.mjs";
+import { blankBank, migrateBank } from "../../scripts/rules/state.mjs";
+import { playerView } from "../../scripts/rules/secrets.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
 import { scriptedRoller } from "./helpers.mjs";
 import { addManualBonus } from "../../scripts/rules/manual.mjs";
@@ -145,8 +146,8 @@ describe("G05 — abrir o caso (suspeitos)", () => {
     expect(remainingSuspects(kase(ok.bank)).map((x) => x.staffId)).toEqual(["gerente-1", "escriba-1"]);
     // Assalto grave: um guarda ou escriba
     const g = openCaseGroups({ count: 2, mustInclude: ["guarda", "escriba"], candidates: [] });
-    expect(g[0]).toMatchObject({ label: "Suspeitos: escolha 2 (um deles guarda ou escriba)", options: [] });
-    expect(openCaseGroups({ count: 3, mustInclude: null })[0].options).toEqual([]);
+    expect(g).toEqual([]);
+    expect(openCaseGroups({ count: 3, mustInclude: null })).toEqual([]);
     const ctx = contextOf(b, { mustInclude: ["guarda", "escriba"] });
     expect(await acode(openCase(b, { context: ctx, suspects: ["gerente-1", "avaliador-1"] }, ctxR([1])))).toBe("INVALID_SUSPECTS");
     const gs = await openCase(b, { context: ctx, suspects: ["gerente-1", "guarda-2"] }, ctxR([1]));
@@ -271,11 +272,98 @@ describe("G05 — abertura: investigador, Doppelgänger e Sabujo", () => {
     expect(nc.pending[0].context.groups.map((g) => g.key)).toEqual(["discard"]);
     const two = await opened(b, ["gerente-1", "escriba-1"], { roll: 1 });
     expect(two.pending).toEqual([]);
-    // investigador comum não descarta; investigador suspeito não descarta (R-INV-06)
+    // investigador comum não descarta; investigadores estão fora da lista de suspeitos.
     const comum = mkBank({ extraStaff: [st("investigador", "comum", { id: "inv" })] });
     expect((await opened(comum, ["gerente-1", "escriba-1", "guarda-1"], { roll: 1 })).pending).toEqual([]);
-    const sus = await opened(b, ["inv", "escriba-1", "guarda-1"], { roll: 1 });
-    expect(sus.pending).toEqual([]);
+    expect(await acode(opened(b, ["inv", "escriba-1", "guarda-1"], { roll: 1 }))).toBe("INVALID_SUSPECTS");
+  });
+
+  it("[R-SUS-01] [R-INV-06] investigadores comuns e extraordinários ficam fora dos candidatos, inclusive em pendência antiga", async () => {
+    const b = mkBank({ extraStaff: [st("investigador", "comum", { id: "inv" }), xo("investigador", "oraculo-cego", { id: "or" })] });
+    b.staff = b.staff.filter((s) => ["inv", "or", "gerente-1"].includes(s.id));
+    const r = await applyComplication(b, { type: "fraude", severity: "media", choices: {} }, ctxR());
+    const p = r.pending.find((x) => x.kind === "open-case");
+    expect(p.context).toMatchObject({ count: 1, candidates: [{ staffId: "gerente-1" }] });
+    const old = contextOf(b);
+    expect(openCaseGroups(old)[0]).toMatchObject({ count: 1, options: [{ id: "gerente-1" }] });
+    expect(await acode(openCase(b, { context: old, suspects: ["inv"] }, ctxR([5])))).toBe("INVALID_SUSPECTS");
+    const openedCase = await openCase(b, { context: old, suspects: ["gerente-1"] }, ctxR([5]));
+    expect(kase(openedCase.bank).culprit.staffId).toBe("gerente-1");
+    b.staff = b.staff.filter((s) => s.role === "investigador");
+    const none = await applyComplication(b, { type: "fraude", severity: "media", choices: {} }, ctxR());
+    expect(none.pending.some((x) => x.kind === "open-case")).toBe(false);
+  });
+
+  it("[R-INV-06] um caso antigo perde o investigador como suspeito e culpado ao ser carregado", async () => {
+    const b = mkBank({ extraStaff: [st("investigador", "comum", { id: "inv", suspect: true })] });
+    const r = await opened(b, ["gerente-1", "escriba-1"], { roll: 3, culprit: "gerente-1" });
+    const k = kase(r.bank);
+    k.suspects[0] = { staffId: "inv", role: "investigador", name: "Investigador Comum", status: "suspect" };
+    k.culprit.staffId = "inv";
+    k.watch = { staffId: "inv", sentinelStaffId: "sent" };
+    const next = migrateBank(r.bank);
+    expect(kase(next).suspects.map((x) => x.staffId)).toEqual(["escriba-1"]);
+    expect(kase(next)).toMatchObject({ culprit: { exists: false, staffId: null, ineligible: true }, watch: null });
+    expect(next.staff.find((s) => s.id === "inv").suspect).toBe(false);
+    expect(kase(r.bank).culprit.staffId).toBe("inv");
+    expect(migrateBank(next)).toEqual(next);
+    expect(await acode(accuse(r.bank, { caseId: k.id, staffId: "inv" }, ctxR()))).toBe("NOT_SUSPECT");
+    k.status = "closed";
+    k.outcome = "fled";
+    k.closedAtRest = 9;
+    const oldFlight = migrateBank(r.bank);
+    expect(kase(oldFlight)).toMatchObject({ status: "closed", outcome: "no-culprit", closedAtRest: 9 });
+    expect(code(() => closeCase(oldFlight, k.id, { outcome: "caught" }))).toBe("CANNOT_CLOSE");
+    k.outcome = "caught";
+    expect(migrateBank(r.bank)).toEqual(r.bank);
+    k.outcome = "fled";
+    k.culprit.staffId = "escriba-1";
+    expect(migrateBank(r.bank)).toEqual(r.bank);
+  });
+
+  it("[R-INV-06] [R-SUS-13] um descanso antigo retoma com as opções válidas e o salário correto", async () => {
+    const b = mkBank({ extraStaff: [st("investigador", "comum", { id: "inv" }), xo("tesoureiro", "vampiro-banqueiro", { id: "vamp" })] });
+    const openedCase = await opened(b, ["gerente-1", "escriba-1", "guarda-1"], { roll: 3 });
+    const legacy = (suspects) => {
+      const bank = structuredClone(openedCase.bank);
+      const k = kase(bank);
+      k.suspects = suspects.map((id) => {
+        const s = bank.staff.find((x) => x.id === id);
+        return { staffId: s.id, role: s.role, name: s.name, extraordinaryId: s.extraordinaryId, status: "suspect" };
+      });
+      k.oracle = { staffId: "inv", answer: true };
+      bank.restRun = { rest: bank.clock.rest, open: [
+        { id: "carregar", kind: "case-setup", context: { caseId: k.id, groups: [{ key: "culprit" }] } },
+        { id: "revelar", kind: "case-reveal", context: { caseId: k.id }, options: [{ id: "inv" }] },
+        { id: "ofensa", kind: "case-offended", context: { caseId: k.id, amount: 1234 } },
+        { id: "sair", kind: "case-resign", context: { caseId: k.id } },
+        { id: "preservar", kind: "client-offer" },
+        { id: "outro", kind: "case-recovery", context: { caseId: k.id } }
+      ] };
+      return bank;
+    };
+    const single = migrateBank(legacy(["inv", "gerente-1"]));
+    expect(kase(single)).toMatchObject({ culprit: { exists: true, staffId: "gerente-1" }, oracle: null });
+    expect(single.restRun.open).toMatchObject([
+      { id: "carregar", context: { groups: [] } },
+      { id: "revelar", options: [{ id: "confirmar" }] },
+      { id: "ofensa", context: { groups: [{ options: [{ id: "gerente-1", label: "gerente comum (Gerente) — 15 po" }] }, {}] } },
+      { id: "sair", options: [{ id: "none" }] }, { id: "preservar" }, { id: "outro" }
+    ]);
+    const multi = migrateBank(legacy(["inv", "gerente-1", "escriba-1"]));
+    expect(multi.restRun.open[0].context.groups[0].options.map((o) => o.id)).toEqual(["gerente-1", "escriba-1"]);
+    expect(multi.restRun.open[1].options.map((o) => o.id)).toEqual(["gerente-1", "escriba-1"]);
+    const vampire = migrateBank(legacy(["inv", "vamp"]));
+    expect(kase(vampire).culprit).toMatchObject({ exists: false, staffId: null, ineligible: true });
+    const none = migrateBank(legacy(["inv"]));
+    expect(kase(none)).toMatchObject({ status: "closed", outcome: "no-culprit", closedAtRest: b.clock.rest });
+    expect(none.restRun.open).toEqual([{ id: "preservar", kind: "client-offer" }]);
+    const noChange = legacy(["gerente-1", "escriba-1"]);
+    const adjustedPay = migrateBank(noChange).restRun.open;
+    expect(adjustedPay[2].context.amount).toBeUndefined();
+    expect(adjustedPay[2].context.groups[0].options.map((x) => x.label)).toEqual(["gerente comum (Gerente) — 15 po", "escriba comum (Escriba) — 5 po"]);
+    expect(migrateBank({ schemaVersion: noChange.schemaVersion }).cases).toBeUndefined();
+    expect(migrateBank({ schemaVersion: noChange.schemaVersion, cases: [{ id: "rascunho" }] }).cases).toEqual([{ id: "rascunho" }]);
   });
 
   it("[R-EXT-70] Doppelgänger: descarta um inocente uma vez por caso (na abertura ou depois) e cobra 100 po por caso resolvido", async () => {
@@ -333,8 +421,7 @@ describe("G05 — abertura: investigador, Doppelgänger e Sabujo", () => {
     const sn = setupCase(nc.bank, "caso-1", {});
     expect(kase(sn.bank).clues[0].text).toBeNull();
     expect(sn.events[0].text).toBe("Caso 1: Fraude média: Sabujo espectral dá uma pista vaga (o Mestre a descreve).");
-    // Sabujo suspeito não dá pista
-    expect((await opened(b, ["sab", "escriba-1"], { roll: 1 })).pending).toEqual([]);
+    expect(await acode(opened(b, ["sab", "escriba-1"], { roll: 1 }))).toBe("INVALID_SUSPECTS");
   });
 });
 
@@ -351,7 +438,8 @@ describe("G05 — investigar", () => {
       formula: "1d20",
       meta: {
         kind: "check", checkType: "investigation", label: "Caso 1: Fraude média: investigação do fundador contra CD 15", secret: false, dc: 15,
-        bonusParts: [{ label: "Fundador: Inteligência (Investigação)", value: 4 }], mode: null, context: { caseId: "caso-1", by: "founder" }
+        bonusParts: [{ label: "Fundador: Inteligência (Investigação)", value: 4 }], mode: null,
+        context: { caseId: "caso-1", by: "founder" }
       }
     });
     expect(t).toMatchObject({ success: false, roll: { total: 12, margin: -3 } });
@@ -405,18 +493,25 @@ describe("G05 — investigar", () => {
     expect(t3.pending[0].options).toHaveLength(2);
   });
 
-  it("[R-SUS-12] com um só suspeito, o sucesso revela a verdade: culpado (preso) ou inocente e nunca houve culpado", async () => {
+  it("[R-SUS-12] com um só suspeito, o sucesso revela a verdade e o fundador escolhe prender o culpado", async () => {
     const b = mkBank();
     const r = await opened(b, ["gerente-1", "escriba-1"], { roll: 3, culprit: "gerente-1" });
     const t0 = await investigate(r.bank, { caseId: "caso-1", founderBonus: 5 }, ctxR([10]));
     const t = await applyDecision(t0.bank, t0.pending[0], "escriba-1", ctxR());
+    expect(caseView(playerView(t.bank), "caso-1").revealedCulpritId).toBeNull();
     const n = { ...t.bank, clock: { ...t.bank.clock, rest: 11 } };
     const truth = await investigate(n, { caseId: "caso-1", founderBonus: 5 }, ctxR([10]));
     expect(truth.events.find((e) => e.type === "case-truth")).toMatchObject({ culprit: true, staffId: "gerente-1" });
-    expect(kase(truth.bank)).toMatchObject({ status: "closed", outcome: "caught", closedAtRest: 11 });
-    expect(staffIds(truth.bank)).not.toContain("gerente-1");
-    expect(vacancies(truth.bank).gerente).toBe(1);
-    expect(truth.events.find((e) => e.type === "staff-removed").reason).toBe("prisao");
+    expect(kase(truth.bank)).toMatchObject({ status: "open", revealedCulpritId: "gerente-1", outcome: null });
+    expect(caseView(playerView(truth.bank), "caso-1").revealedCulpritId).toBe("gerente-1");
+    expect(staffIds(truth.bank)).toContain("gerente-1");
+    expect(caseOptions(truth.bank, "caso-1").founderCanInvestigate).toBe(false);
+    expect(await acode(investigate(truth.bank, { caseId: "caso-1", founderBonus: 5 }, ctxR()))).toBe("CULPRIT_REVEALED");
+    const caught = closeCase(truth.bank, "caso-1", { outcome: "caught" });
+    expect(kase(caught.bank)).toMatchObject({ status: "closed", outcome: "caught", closedAtRest: 11 });
+    expect(staffIds(caught.bank)).not.toContain("gerente-1");
+    expect(vacancies(caught.bank).gerente).toBe(1);
+    expect(caught.events.find((e) => e.type === "staff-removed").reason).toBe("prisao");
     // sem culpado
     const nc = await opened(b, ["gerente-1", "escriba-1"], { roll: 1 });
     const a = await investigate(nc.bank, { caseId: "caso-1", founderBonus: 5 }, ctxR([10]));
@@ -449,11 +544,15 @@ describe("G05 — investigar", () => {
     // sem culpado: pendência do suspeito ofendido
     const nc = await opened(b, ["gerente-1", "escriba-1"], { roll: 2 });
     const o = await investigate(nc.bank, { caseId: "caso-1", founderBonus: 0 }, ctxR([1]));
-    const amount = payroll(o.bank);
+    const payLines = payrollLines(o.bank);
+    const amount = payLines.find((x) => x.staffId === "gerente-1").amount;
+    const scribeAmount = payLines.find((x) => x.staffId === "escriba-1").amount;
     const p = o.pending.find((x) => x.kind === "case-offended");
-    expect(p.context.amount).toBe(amount);
     const d = describePending(p);
     expect(d.groups.map((g) => g.key)).toEqual(["suspect", "choice"]);
+    expect(d.groups[0].options.map((x) => x.label)).toEqual([
+      `gerente comum (Gerente) — ${amount} po`, `escriba comum (Escriba) — ${scribeAmount} po`
+    ]);
     expect(d.groups[1].options.map((x) => x.id)).toEqual(["pay-vault", "pay-external", "leave"]);
     expect(await acode(applyDecision(o.bank, p, { suspect: "guarda-1", choice: "leave" }, ctxR()))).toBe("INVALID_ANSWER");
     expect(await acode(applyDecision(o.bank, p, { suspect: "gerente-1" }, ctxR()))).toBe("CHOICE_REQUIRED");
@@ -461,9 +560,10 @@ describe("G05 — investigar", () => {
     expect(code(() => resolveOffended(o.bank, "caso-1", undefined))).toBe("CHOICE_REQUIRED");
     const pv = await applyDecision(o.bank, p, { suspect: "gerente-1", choice: "pay-vault" }, ctxR());
     expect(pv.bank.funds.founder).toBe(o.bank.funds.founder - amount);
-    expect(pv.events.at(-1).text).toBe(`gerente comum recebe a folha extra (${amount} po) e fica.`);
-    const pe = await applyDecision(o.bank, p, { suspect: "gerente-1", choice: "pay-external" }, ctxR());
+    expect(pv.events.at(-1)).toMatchObject({ type: "case-suspect-stays", amount });
+    const pe = await applyDecision(o.bank, p, { suspect: "escriba-1", choice: "pay-external" }, ctxR());
     expect(pe.bank.funds.founder).toBe(o.bank.funds.founder);
+    expect(pe.events.at(-1)).toMatchObject({ type: "case-suspect-stays", amount: scribeAmount });
     const lv = await applyDecision(o.bank, p, { suspect: "gerente-1", choice: "leave" }, ctxR());
     expect(staffIds(lv.bank)).not.toContain("gerente-1");
     expect(kase(lv.bank).status).toBe("open");
@@ -472,23 +572,37 @@ describe("G05 — investigar", () => {
     expect(lv2.pending.some((x) => x.kind === "case-fee")).toBe(true);
   });
 
+  it("[R-SUS-13] cobra só um salário quando o suspeito pertence a um grupo de funcionários iguais", async () => {
+    const b = mkBank({ extraStaff: [xo("guarda", "esqueletos-vigias", { id: "esq", count: 3 })] });
+    delete b.staff.find((x) => x.id === "escriba-1").count; // banco gravado sem quantidade explícita
+    const r = await opened(b, ["esq", "escriba-1"], { roll: 1 });
+    const failed = await investigate(r.bank, { caseId: "caso-1", founderBonus: 0 }, ctxR([1]));
+    const p = failed.pending.find((x) => x.kind === "case-offended");
+    const paid = await applyDecision(failed.bank, p, { suspect: "esq", choice: "pay-vault" }, ctxR());
+    const pay = payrollLines(b).find((x) => x.staffId === "esq").amount / 3;
+    expect(paid.bank.funds.founder).toBe(b.funds.founder - pay);
+    expect(paid.bank.staff.find((x) => x.id === "esq").count).toBe(3);
+  });
+
   it("[R-INV-04] [R-INV-07] [R-INV-11] ao fim do descanso, o investigador testa sozinho cada caso aberto, com o bônus dele", async () => {
     const b = mkBank({ extraStaff: [st("investigador", "comum", { id: "inv" })] });
     let r = await opened(b, ["gerente-1", "escriba-1"], { roll: 1 });
-    r = await opened(r.bank, ["guarda-1", "inv"], { roll: 1 }); // caso 2: o investigador é suspeito
+    r = await opened(r.bank, ["guarda-1", "escriba-1"], { roll: 1 });
     const pend = await opened(r.bank, ["guarda-2", "guarda-3"], { roll: 3 }); // caso 3: abertura pendente
-    const ctx = ctxR([5]);
+    const ctx = ctxR([5, 6]);
     const t = await investigatorRestTests(pend.bank, ctx);
-    expect(t.results).toEqual([{ caseId: "caso-1", roll: expect.objectContaining({ total: 8, bonus: 3 }), success: false }]);
+    expect(t.results).toEqual([
+      { caseId: "caso-1", roll: expect.objectContaining({ total: 8, bonus: 3 }), success: false },
+      { caseId: "caso-2", roll: expect.objectContaining({ total: 9, bonus: 3 }), success: false }
+    ]);
     expect(ctx.roller.calls[0].meta.bonusParts).toEqual([{ label: "Investigador (Comum)", value: 3 }]);
-    expect(t.events.find((e) => e.type === "case-founder-only")).toMatchObject({ caseId: "caso-2" });
     expect(kase(t.bank, "caso-1").investigatorTestedAtRest).toBe(10);
     const again = await investigatorRestTests(t.bank, ctxR([]));
     expect(again.results).toEqual([]);
     expect(await acode(investigate(t.bank, { caseId: "caso-1", by: "investigator" }, ctxR([10])))).toBe("INVESTIGATOR_ALREADY_TESTED");
-    expect(await acode(investigate(t.bank, { caseId: "caso-2", by: "investigator" }, ctxR([10])))).toBe("NO_INVESTIGATOR");
     // vaga de investigador: só o fundador
     const sem = await opened(mkBank(), ["gerente-1", "escriba-1"], { roll: 1 });
+    expect(await acode(investigate(sem.bank, { caseId: "caso-1", by: "investigator" }, ctxR()))).toBe("NO_INVESTIGATOR");
     const none = await investigatorRestTests(sem.bank, ctxR([]));
     expect(none.events[0].text).toContain("só avança pelas investigações do fundador");
     // extraordinário: rótulo "extraordinário"
@@ -498,15 +612,13 @@ describe("G05 — investigar", () => {
     expect(c2.roller.calls[0].meta.bonusParts).toEqual([{ label: "Investigador (extraordinário)", value: 4 }]);
   });
 
-  it("[R-INV-05] [R-INV-06] sucessos do fundador e do investigador contam; investigador suspeito não investiga o caso", async () => {
+  it("[R-INV-05] sucessos do fundador e do investigador contam para o mesmo caso", async () => {
     const b = mkBank({ extraStaff: [st("investigador", "mestre", { id: "inv" })] });
     const r = await opened(b, ["gerente-1", "escriba-1", "guarda-1"], { roll: 1, answer: { discard: "guarda-1" } });
     const f = await investigate(r.bank, { caseId: "caso-1", founderBonus: 5 }, ctxR([10]));
     const f2 = await applyDecision(f.bank, f.pending[0], "escriba-1", ctxR());
     const t = await investigatorRestTests(f2.bank, ctxR([10]));
     expect(kase(t.bank)).toMatchObject({ successes: 2, status: "closed", outcome: "no-culprit" });
-    const sus = await opened(b, ["inv", "escriba-1"], { roll: 1 });
-    expect(caseOptions(sus.bank, "caso-1").investigator.present).toBe(false);
   });
 
   it("[R-INV-09] investigador Mestre: a falha por 5 ou mais dele conta como falha comum (a do fundador não)", async () => {
@@ -533,6 +645,34 @@ describe("G05 — investigar", () => {
     const inv = await investigatorRestTests(r.bank, ctxR([2, 19]), { interrogationRoomCaseId: "caso-1" });
     expect(inv.results[0].roll.mode).toBe("advantage");
     expect(await acode(investigate((await opened(mkBank(), ["gerente-1", "escriba-1"], { roll: 1 })).bank, { caseId: "caso-1", founderBonus: 0, useInterrogationRoom: true }, ctxR([5])))).toBe("MODULE_NOT_INSTALLED");
+  });
+
+  it("[R-MOD-30] permite escolher a Sala antes do dado quando está disponível e respeita a recarga", async () => {
+    const b = mkBank({ modules: [INTERROGATION_ROOM_ID], extraStaff: [st("investigador", "comum", { id: "inv" })] });
+    const r = await opened(b, ["gerente-1", "escriba-1"], { roll: 1 });
+    const choices = [];
+    const context = (accept, values) => {
+      const ctx = ctxR(values);
+      ctx.chooseInterrogationRoom = async (option) => {
+        expect(ctx.roller.calls).toHaveLength(0);
+        choices.push(option);
+        return accept;
+      };
+      return ctx;
+    };
+    const args = { caseId: "caso-1", founderBonus: 0 };
+    const declined = await investigate(r.bank, args, context(false, [15]));
+    expect(declined.roll.mode).toBeNull();
+    expect(caseOptions(declined.bank, args.caseId).interrogationRoom.available).toBe(true);
+    const accepted = await investigate(r.bank, args, context(true, [8, 17]));
+    expect(accepted.roll).toMatchObject({ mode: "advantage", dice: [8, 17] });
+    const inv = await investigatorRestTests(accepted.bank, context(true, [10]));
+    expect(inv.results[0].roll.mode).toBeNull();
+    await investigate(r.bank, { ...args, useInterrogationRoom: true }, context(false, [15, 17]));
+    expect(choices).toEqual([
+      { caseId: "caso-1", name: "Caso 1: Fraude média", by: "founder" },
+      { caseId: "caso-1", name: "Caso 1: Fraude média", by: "founder" }
+    ]);
   });
 });
 
@@ -680,11 +820,11 @@ describe("G05 — Sentinela, Oráculo, acusar e desfecho", () => {
     const next = { ...yes.bank, clock: { ...yes.bank.clock, rest: 15 } };
     expect(askOracle(next, { caseId: "caso-2", staffId: "guarda-1" }).answer).toBe(false);
     expect(code(() => askOracle(r.bank, { caseId: "caso-1", staffId: "escriba-1", oracleId: "x" }))).toBe("NO_ORACLE");
-    const sus = await opened(b, ["or", "escriba-1"], { roll: 1 });
-    expect(code(() => askOracle(sus.bank, { caseId: "caso-1", staffId: "escriba-1" }))).toBe("NO_ORACLE");
-    expect(code(() => askOracle(sus.bank, undefined))).toBe("NOT_FOUND");
-    expect(code(() => useDoppelganger(sus.bank, undefined))).toBe("NOT_FOUND");
-    expect(code(() => watchSuspect(sus.bank, undefined))).toBe("NOT_FOUND");
+    const unavailable = removeStaff(r.bank, "or", "saida").bank;
+    expect(code(() => askOracle(unavailable, { caseId: "caso-1", staffId: "escriba-1" }))).toBe("NO_ORACLE");
+    expect(code(() => askOracle(unavailable, undefined))).toBe("NOT_FOUND");
+    expect(code(() => useDoppelganger(unavailable, undefined))).toBe("NOT_FOUND");
+    expect(code(() => watchSuspect(unavailable, undefined))).toBe("NOT_FOUND");
   });
 
   it("[R-SUS-14] acusar: o acusado sai (vaga aberta) e há Revolta leve; culpado encerra, inocente continua, sem culpado encerra", async () => {
