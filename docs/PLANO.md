@@ -1,6 +1,6 @@
 # PLANO — Módulo Foundry "A Casa Bancária"
 
-A versão 1.0.0 foi publicada. A implementação da v1.1 foi concluída. A validação final (V11) aguarda autorização.
+A versão 1.0.0 foi publicada. A implementação e a validação local da v1.1 foram concluídas. A publicação aguarda autorização.
 As regras da v1.1 vêm de `A Casa Bancaria2.pdf` (texto em `docs/regras-pdf.txt`).
 `docs/DECISOES.md` registra as decisões sobre as regras, incluindo as respostas da Fase 1 (D-01 a D-51).
 
@@ -174,4 +174,8 @@ O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades
 - [x] B5 Bônus manuais (Segurança, testes de negócio, investigação): valor, vantagem/desvantagem, nome, liga/desliga, remover; aparecem na interface e nas rolagens — só GM
 - [x] B6 Janela interativa do descanso: cada rolagem com botão "Rolar", bônus/vantagem na hora, tabela d8/ecos com a linha sorteada destacada, CD e resultado, resumo final + enviar ao chat; rolagens secretas só para o GM
 - [x] B3 Jogadores donos de bancos: gerem o próprio banco, consultam o Oráculo e escolhem a vigilância da Sentinela. O Mestre confirma o descanso e toma as decisões reservadas a ele (D-415 a D-420). Revisão independente aprovada.
-- [ ] V11 Validar no Foundry de teste os três níveis, descansos, Mestre e jogador e migração da v1.0. Finalizar manual, README e changelog. Preparar a versão 1.1.0, publicar mediante autorização e testar a instalação pelo manifesto publicado.
+- [ ] V11 Finalizar a versão 1.1.0.
+  - [x] Validar no Foundry de teste os três níveis, os descansos, o acesso de Mestre e jogador e a migração da v1.0. Revisão independente aprovada.
+  - [x] Finalizar manual, README e changelog e preparar os metadados da versão 1.1.0.
+  - [x] Gerar o pacote e conferir a instalação da versão 1.1.0 no Foundry de teste pelo manifesto local.
+  - [ ] Após autorização expressa, publicar a versão e conferir a instalação pelo manifesto publicado.

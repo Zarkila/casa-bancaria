@@ -2,7 +2,7 @@
 
 Atualizado: 2026-12-10
 
-## Fase atual: implementação da v1.1 concluída, validação final pendente
+## Fase atual: validação local da v1.1 concluída
 
 A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirmou que a versão publicada funciona no Foundry dele.
 
@@ -36,9 +36,11 @@ A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirm
 
 - v1.1: G01 a G06 e B1, B2, B4, B5 e B6 concluídas em commits locais. A janela interativa, as abas Casos e Mestre e a integração da cópia de segurança estão no commit d25062c.
 - B3 (v1.1) jogadores donos de banco aprovada na revisão independente. O jogador gerencia o próprio banco, consulta o Oráculo e escolhe a vigilância da Sentinela. O Mestre confirma cada descanso e trata as decisões reservadas a ele. O segredo é preservado na interface (D-420). Passaram 991 testes unitários com 100% de cobertura do núcleo e os quatro cenários em `tests/e2e/b3.spec.mjs` com dois navegadores.
+- V11: manual, README, changelog e metadados da versão 1.1.0 preparados. Pacote gerado em `dist/v1.1.0/` e instalado pelo manifesto local no Foundry de teste, com dnd5e e Plutonium ativos.
+- V11: validação local aprovada na revisão independente. Passaram 991 testes unitários com 100% de cobertura do núcleo e os 31 cenários de regressão no Foundry, incluindo a migração de dados da v1.0 com cópia de segurança. O novo cenário `tests/e2e/v11.spec.mjs` passou na repetição focada após um ajuste na espera da gravação da oferta. Ele acompanha os três níveis com Mestre e jogador, incluindo carta de crédito, saque e quitação parcial com dois negócios simultâneos.
 
 ## Próximo passo
-- V11 aguarda autorização para começar. Inclui a validação dos três níveis com Mestre e jogador, descansos e migração da v1.0, além de finalizar o manual, o README e o changelog. A publicação precisa de autorização expressa. O teste de instalação pelo manifesto ocorre depois da publicação.
+- Aguardar autorização expressa para publicar a v1.1.0. Depois da publicação, conferir que o manifesto público instala a v1.1.0 no Foundry de teste.
 
 ## Como lançar uma versão nova
 1. Atualizar `version` e o `download` (vX.Y.Z) em module.json; `npm test`.
