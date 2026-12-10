@@ -1,0 +1,28 @@
+<section class="cb-rest-entry cb-rest-decision {{#if waiting}}cb-waiting{{/if}} {{#if secret}}cb-secret{{/if}}"
+  data-entry="{{id}}" data-kind="{{described.kind}}">
+  {{#if hidden}}
+  <p class="cb-rest-hidden"><i class="fa-solid fa-user-secret"></i> O Mestre está decidindo algo em segredo.</p>
+  {{else}}
+  <header class="cb-rest-card-head">
+    <i class="fa-solid fa-scale-balanced"></i>
+    <div class="cb-rest-card-title"><h3>{{title}}</h3></div>
+    {{#if secret}}<span class="cb-rest-badge cb-rest-badge-secret" title="Só o Mestre vê"><i class="fa-solid fa-eye-slash"></i> Secreta</span>{{/if}}
+    {{#if optional}}<span class="cb-rest-badge">Aviso</span>{{else}}<span class="cb-rest-badge cb-rest-badge-required">Decisão</span>{{/if}}
+  </header>
+  {{#if waiting}}
+    {{#if canAnswer}}
+    <div class="cb-rest-decision-body">{{{html}}}</div>
+    <div class="cb-rest-decision-buttons">
+      <button type="button" data-action="cbDecide"><i class="fa-solid fa-check"></i> Confirmar</button>
+      {{#if optional}}<button type="button" data-action="cbLater"><i class="fa-solid fa-clock"></i> Depois</button>{{/if}}
+    </div>
+    {{else}}
+    <p class="cb-rest-decision-text">{{text}}</p>
+    <p class="cb-rest-muted"><i class="fa-solid fa-hourglass-half"></i> Esperando a decisão do Mestre.</p>
+    {{/if}}
+  {{else}}
+  <p class="cb-rest-decision-text">{{text}}</p>
+  <p class="cb-rest-answer"><i class="fa-solid fa-check"></i> {{answerText}}</p>
+  {{/if}}
+  {{/if}}
+</section>

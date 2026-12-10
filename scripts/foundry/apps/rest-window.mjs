@@ -1,0 +1,670 @@
+/**
+ * Janela interativa do descanso longo (B6). Guia o Mestre por cada rolagem e decisão do descanso, na ordem do
+ * motor (scripts/rules/engine.mjs): nada rola sozinho — cada rolagem espera o botão "Rolar".
+ *
+ *   RestWindow ............................ new RestWindow({ bankId, bankName }) — id "cb-rest-<bankId>".
+ *     RestWindow.forBank(bankId) → janela aberta do banco (ou undefined)
+ *     requestRoll(formula, meta, {owner}) → Promise<resultado>   mostra o cartão e espera "Rolar"
+ *     requestDecision(described, {optional}) → Promise<resposta|null>   painel de decisão (describePending)
+ *     addStep(info) ........................ ctx.onStep: efeito aplicado (eventos) junto da rolagem/etapa
+ *     addEvents(events, {title}) ........... eventos de uma chamada do motor (quando não vieram por onStep)
+ *     showSummary(summary) → Promise<"send"|"close">   resumo final (antes × depois)
+ *     setStatus(text), showProblem(text), finish()
+ *   makeInteractiveRoller(win, {ownerOf}) → roller compatível com ctx.roller (contrato de rolagem v2)
+ *       `async (formula, meta) → { total, dice, mode, extraBonus, terms, roll }`; `roller.rolls`, `roller.take()`.
+ *       Checks (meta.kind "check"): o Mestre escolhe normal/vantagem/desvantagem e soma um bônus na hora;
+ *       rola 1d20, 2d20kh ou 2d20kl; `total` = o d20 mantido (o motor soma os bônus — rolls.rollCheck usa `dice`,
+ *       `mode` e `extraBonus`). Tabelas: `total` = o dado; a linha sorteada fica destacada.
+ *       `ownerOf(meta)` → { userIds, name } | null: o "dono" da rolagem (o jogador do fundador) também pode
+ *       apertar "Rolar" (B3 fará a parte de rede; hoje a janela só abre para o Mestre).
+ *   RestWindowClosed ..................... erro com que as esperas são rejeitadas quando a janela fecha no meio.
+ *   restSummary(before, after, ctx) → dados do resumo (antes × depois). Exportado para testes.
+ *
+ * Segredos: rolagens `meta.secret`, eventos e pendências `secret: true` só aparecem para o Mestre; quem não é
+ * Mestre vê "O Mestre fez uma rolagem secreta" / "O Mestre está decidindo algo em segredo".
+ */
+import { MODULE_ID } from "../settings.mjs";
+import { TEMPLATE } from "./common.mjs";
+import { decisionHtml, readAnswer, complete } from "./decision-dialog.mjs";
+import { rollTerms } from "../dice.mjs";
+import { fmtPo, signed } from "./view.mjs";
+import { vacancies } from "../../rules/staff.mjs";
+import { openCases, remainingSuspects } from "../../rules/cases.mjs";
+
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+const t = (key, data) => (data ? game.i18n.format(`CASA_BANCARIA.restWindow.${key}`, data) : game.i18n.localize(`CASA_BANCARIA.restWindow.${key}`));
+
+/** A janela foi fechada enquanto esperava uma rolagem ou decisão. */
+export class RestWindowClosed extends Error {
+  constructor() {
+    super("Janela do descanso fechada.");
+    this.name = "RestWindowClosed";
+  }
+}
+
+const MODE_NAMES = { advantage: "Vantagem", disadvantage: "Desvantagem" };
+const CHECK_TYPES = { business: "Teste de negócio", investigation: "Teste de investigação", assault: "Teste de assalto" };
+const KIND_TITLES = {
+  "complication-type": "Complicação",
+  "random-assault": "Assalto aleatório",
+  "assault": "Teste de assalto",
+  "case-culprit": "Caso: há culpado?",
+  "case-echo-check": "Caso: eco?",
+  "case-echo": "Caso: tabela de ecos",
+  "client-broker": "Corretor de Clientes"
+};
+const KIND_ICONS = {
+  check: "fa-solid fa-dice-d20",
+  assault: "fa-solid fa-mask",
+  "random-assault": "fa-solid fa-mask",
+  "complication-type": "fa-solid fa-triangle-exclamation",
+  "case-culprit": "fa-solid fa-user-secret",
+  "case-echo-check": "fa-solid fa-ear-listen",
+  "case-echo": "fa-solid fa-ear-listen"
+};
+
+/** Lê os d20/dados de uma rolagem do Foundry, inclusive os descartados (vantagem/desvantagem). */
+function allDice(roll) {
+  return (roll?.dice ?? []).flatMap((d) => d.results.map((r) => ({ value: r.result, kept: r.active !== false && r.discarded !== true })));
+}
+
+const rangeText = (range) => {
+  if (!Array.isArray(range)) return "";
+  const [a, b] = range;
+  return a === b ? String(a) : `${a}–${b}`;
+};
+
+/** Texto do total de bônus ("+3"). */
+const sumParts = (parts) => parts.reduce((s, p) => s + (Number(p.value) || 0), 0);
+
+/**
+ * Cartão de rolagem a partir do meta do contrato v2 (com tolerância a rolagens sem meta).
+ * @param {number} id @param {string} formula @param {object|undefined} meta @param {object|null} owner
+ */
+function rollCard(id, formula, meta, owner) {
+  const m = meta && typeof meta === "object" ? meta : {};
+  const kind = m.kind ?? null;
+  const isCheck = kind === "check" || kind === "assault";
+  const adjustable = kind === "check" && m.second !== true;
+  const parts = (m.bonusParts ?? []).map((p) => ({ label: p.label, value: Number(p.value) || 0, valueText: signed(p.value), manual: p.manual === true }));
+  // Gravidade base já conhecida antes do d8 (complicação: context.severity) — a coluna fica destacada.
+  const baseSeverity = m.context && typeof m.context.severity === "string" ? m.context.severity : null;
+  const gradeList = m.table && Array.isArray(m.table.rows) ? (m.table.rows.find((r) => Array.isArray(r.grades))?.grades ?? []) : [];
+  const baseGrade = gradeList.find((g) => g.severity === baseSeverity) ?? null;
+  const table = m.table && Array.isArray(m.table.rows)
+    ? {
+      title: m.table.title ?? "",
+      hasGrades: m.table.rows.some((r) => Array.isArray(r.grades) && r.grades.length > 0),
+      gradeNames: gradeList.map((g) => ({ name: g.name, current: g.severity === baseSeverity })),
+      baseGradeName: baseGrade?.name ?? "",
+      failBy: typeof m.context?.failBy === "number" ? m.context.failBy : null,
+      rows: m.table.rows.map((r, i) => ({
+        index: i, range: r.range, rangeText: rangeText(r.range), label: r.label, detail: r.detail ?? "",
+        grades: (r.grades ?? []).map((g) => ({ name: g.name, text: g.text, severity: g.severity, current: g.severity === baseSeverity })),
+        hit: false
+      }))
+    }
+    : null;
+  const title = isCheck
+    ? (CHECK_TYPES[m.checkType] ?? KIND_TITLES[kind] ?? "Teste")
+    : (KIND_TITLES[kind] ?? (table ? table.title : "Rolagem"));
+  return {
+    id: `roll-${id}`,
+    type: "roll",
+    formula: String(formula),
+    kind,
+    checkType: m.checkType ?? null,
+    title,
+    icon: KIND_ICONS[kind] ?? (isCheck ? "fa-solid fa-dice-d20" : "fa-solid fa-dice"),
+    label: m.label ?? `Rolagem (${formula})`,
+    secret: m.secret === true,
+    isCheck,
+    adjustable,
+    dc: typeof m.dc === "number" ? m.dc : null,
+    parts,
+    bonus: sumParts(parts),
+    bonusText: signed(sumParts(parts)),
+    hasManual: parts.some((p) => p.manual),
+    defaultMode: m.mode ?? null,
+    defaultModeName: MODE_NAMES[m.mode] ?? "Normal",
+    table,
+    context: m.context ?? null,
+    owner: owner ?? null,
+    state: "waiting",
+    result: null,
+    effects: []
+  };
+}
+
+/**
+ * Roller interativo (contrato de rolagem v2): cada chamada vira um cartão na janela e espera o clique em "Rolar".
+ * @param {RestWindow} win
+ * @param {{ownerOf?: (meta:object, formula:string) => ({userIds:string[], name:string}|null)}} [opts]
+ * @returns {((formula:string, meta?:object) => Promise<object>) & {rolls: Roll[], take: () => Roll[]}}
+ */
+export function makeInteractiveRoller(win, { ownerOf } = {}) {
+  const roller = async (formula, meta) => {
+    const owner = ownerOf ? ownerOf(meta ?? {}, formula) : null;
+    const out = await win.requestRoll(formula, meta, { owner });
+    if (out.roll) roller.rolls.push(out.roll);
+    return out;
+  };
+  roller.rolls = [];
+  roller.take = () => roller.rolls.splice(0, roller.rolls.length);
+  return roller;
+}
+
+/* ------------------------------------------------------------------------------------------------ resumo */
+
+const qty = (s) => (typeof s.count === "number" && s.count > 0 ? s.count : 1);
+
+function moneyRow(label, a, b) {
+  const delta = (b ?? 0) - (a ?? 0);
+  return {
+    label, before: fmtPo(a ?? 0), after: fmtPo(b ?? 0),
+    delta: delta === 0 ? "—" : `${delta > 0 ? "+" : "−"}${fmtPo(Math.abs(delta))}`,
+    positive: delta > 0, negative: delta < 0
+  };
+}
+
+/**
+ * Resumo do que mudou no descanso: ouro do fundador, depósitos, progresso dos negócios, casos/suspeitos, vagas
+ * abertas, equipe que saiu e o histórico (ledger) do descanso.
+ * @param {object} before banco antes do descanso @param {object} after banco depois @param {{catalog:object}} ctx
+ * @param {{isGM?:boolean}} [opts]
+ */
+export function restSummary(before, after, ctx, { isGM = true } = {}) {
+  const clientSum = (b) => (b.clients ?? []).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+  const money = [
+    moneyRow("Ouro do fundador no cofre", before.funds?.founder, after.funds?.founder),
+    moneyRow("Depósitos da cidade", before.deposits?.city, after.deposits?.city),
+    moneyRow("Depósitos dos clientes", clientSum(before), clientSum(after)),
+    moneyRow("Dívida com os depositantes", before.deposits?.debt, after.deposits?.debt),
+    moneyRow("Saque do Grande Banco a quitar", before.overdraft, after.overdraft)
+  ];
+  const ids = [...new Set([...(before.businesses ?? []).map((b) => b.id), ...(after.businesses ?? []).map((b) => b.id)])];
+  const businesses = ids.map((id) => {
+    const a = (before.businesses ?? []).find((b) => b.id === id);
+    const b = (after.businesses ?? []).find((x) => x.id === id);
+    const name = (b ?? a).name ?? id;
+    const prog = (e) => (e ? `${e.progress ?? 0}/${e.required ?? "?"}` : "—");
+    let note = "";
+    if (a && !b) note = "Concluído ou encerrado";
+    else if (!a && b) note = "Novo";
+    else if (b && a && (b.progress ?? 0) !== (a.progress ?? 0)) note = `${signed((b.progress ?? 0) - (a.progress ?? 0))} de progresso`;
+    else note = "Sem mudança";
+    return { name, before: prog(a), after: prog(b), note, gone: Boolean(a && !b), changed: note !== "Sem mudança" };
+  });
+  const staffName = (bank, staffId) => (bank.staff ?? []).find((s) => s.id === staffId)?.name ?? staffId;
+  const beforeCases = new Set(openCases(before).map((k) => k.id));
+  const cases = openCases(after).map((k) => ({
+    name: k.name ?? k.id,
+    isNew: !beforeCases.has(k.id),
+    suspects: remainingSuspects(k).map((x) => staffName(after, x.staffId)).join(", ") || "—"
+  }));
+  const closedCases = openCases(before).filter((k) => !openCases(after).some((x) => x.id === k.id)).map((k) => k.name ?? k.id);
+  const suspects = (after.staff ?? []).filter((s) => s.suspect && s.status === "ativo").map((s) => s.name);
+  const roleName = (role) => ctx.catalog.roles?.[role]?.name ?? role;
+  let vacBefore = {};
+  let vacAfter = {};
+  try {
+    vacBefore = vacancies(before, ctx);
+    vacAfter = vacancies(after, ctx);
+  } catch (err) {
+    console.warn(`${MODULE_ID} | vagas não calculadas para o resumo:`, err);
+  }
+  const vacancyRows = Object.keys(vacAfter).filter((r) => vacAfter[r] > 0 || (vacBefore[r] ?? 0) > 0)
+    .map((r) => ({ role: roleName(r), before: vacBefore[r] ?? 0, after: vacAfter[r], changed: (vacBefore[r] ?? 0) !== vacAfter[r] }));
+  const activeIds = new Set((after.staff ?? []).filter((s) => s.status === "ativo").map((s) => `${s.id}:${qty(s)}`));
+  const left = (before.staff ?? []).filter((s) => s.status === "ativo" && !activeIds.has(`${s.id}:${qty(s)}`))
+    .map((s) => s.name || roleName(s.role));
+  const rest = after.clock?.rest ?? 0;
+  const ledgerBefore = (before.ledger ?? []).length;
+  const ledger = (after.ledger ?? []).slice(ledgerBefore).filter((e) => isGM || e.secret !== true).map((e) => ({
+    text: e.text ?? e.type,
+    amount: typeof e.amount === "number" && e.amount !== 0 ? `${e.amount > 0 ? "+" : "−"}${fmtPo(Math.abs(e.amount))}` : "",
+    positive: e.amount > 0, negative: e.amount < 0
+  }));
+  return {
+    rest,
+    money,
+    businesses,
+    hasBusinesses: businesses.length > 0,
+    cases,
+    closedCases,
+    hasCases: cases.length > 0 || closedCases.length > 0,
+    suspects,
+    vacancies: vacancyRows,
+    noVacancies: vacancyRows.length === 0,
+    left,
+    ledger,
+    hasLedger: ledger.length > 0
+  };
+}
+
+/* ------------------------------------------------------------------------------------------------ janela */
+
+/** Resumo legível de uma resposta (para o painel já respondido). */
+function answerText(d, answer) {
+  if (answer === null) return "Deixado para depois.";
+  const parts = [];
+  for (const g of d.groups ?? []) {
+    const v = answer[g.key];
+    if (v === undefined) continue;
+    const label = (x) => g.options?.find((o) => o.value === x)?.label ?? String(x);
+    const text = Array.isArray(v) ? (v.length ? v.map(label).join(", ") : "nenhum") : label(v);
+    parts.push(`${g.label}: ${text}`);
+  }
+  return parts.length ? parts.join(" · ") : "Confirmado.";
+}
+
+const STEP_TITLES = {
+  constructions: "Obras concluídas",
+  income: "Renda dos depósitos e dos clientes",
+  clients: "Clientes especiais",
+  assault: "Assalto aleatório",
+  cases: "Casos de suspeitos",
+  "founder-investigation": "Investigação do fundador",
+  investigations: "Investigações",
+  decisions: "Decisão do Mestre",
+  done: "Fim do descanso"
+};
+
+/** Título do bloco "Efeito aplicado" de uma etapa do motor. */
+function stepTitle(info) {
+  let what = STEP_TITLES[info.step] ?? "";
+  if (info.step === "businesses") {
+    const entry = (info.bank?.businesses ?? []).find((b) => b.id === info.entryId);
+    what = entry ? `Negócio: ${entry.name}` : "Negócio";
+  }
+  return what ? `Efeito aplicado — ${what}` : "Efeito aplicado";
+}
+
+const instances = new Map();
+
+export class RestWindow extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    classes: ["cb-app", "cb-rest-window"],
+    window: { title: "CASA_BANCARIA.restWindow.title", icon: "fa-solid fa-moon", resizable: true },
+    position: { width: 760, height: 820 },
+    actions: {
+      cbRoll: RestWindow.#onRoll,
+      cbDecide: RestWindow.#onDecide,
+      cbLater: RestWindow.#onLater,
+      cbSend: RestWindow.#onSend,
+      cbCloseSummary: RestWindow.#onCloseSummary
+    }
+  };
+
+  static PARTS = {
+    body: {
+      template: TEMPLATE("rest/window"),
+      templates: [TEMPLATE("rest/roll-card"), TEMPLATE("rest/decision"), TEMPLATE("rest/summary")],
+      scrollable: [".cb-rest-timeline"]
+    }
+  };
+
+  /** Janela aberta de um banco. @param {string} bankId @returns {RestWindow|undefined} */
+  static forBank(bankId) {
+    return instances.get(bankId);
+  }
+
+  #seq = 0;
+  #stepFrom = 0;
+  #shown = new WeakSet();
+  #waiters = new Map();
+  #finished = false;
+  #closed = false;
+
+  constructor(options = {}) {
+    super({ id: `cb-rest-${options.bankId}`, ...options });
+    this.bankId = options.bankId;
+    this.bankName = options.bankName ?? "";
+    this.restNumber = options.restNumber ?? null;
+    this.entries = [];
+    this.status = t("statusStarting");
+    this.problem = "";
+    this.summary = null;
+    this.sawSteps = false;
+    /** Bônus dados na hora pelo Mestre (para o cartão de chat). */
+    this.manualLines = [];
+    instances.set(this.bankId, this);
+  }
+
+  get title() {
+    const rest = this.restNumber ? ` nº ${this.restNumber}` : "";
+    return `${t("title")}${rest} — ${this.bankName}`;
+  }
+
+  /** O usuário atual vê segredos? */
+  get isGM() {
+    return game.user?.isGM === true;
+  }
+
+  async _prepareContext() {
+    const isGM = this.isGM;
+    const user = game.user;
+    const entries = this.entries.map((e) => {
+      const hidden = e.secret === true && !isGM;
+      const out = { ...e, hidden, isRoll: e.type === "roll", isDecision: e.type === "decision", isEvents: e.type === "events" };
+      if (e.type === "roll") {
+        out.waiting = e.state === "waiting";
+        out.done = e.state === "done";
+        out.canRoll = out.waiting && (isGM || (e.owner?.userIds ?? []).includes(user?.id));
+        out.effects = (e.effects ?? []).filter((x) => isGM || !x.secret);
+        out.modes = [
+          { id: "", name: "Normal", checked: !e.defaultMode },
+          { id: "advantage", name: "Vantagem", checked: e.defaultMode === "advantage" },
+          { id: "disadvantage", name: "Desvantagem", checked: e.defaultMode === "disadvantage" }
+        ];
+      }
+      if (e.type === "events") out.events = e.events.filter((x) => isGM || !x.secret);
+      if (e.type === "decision") {
+        out.waiting = e.state === "waiting";
+        out.canAnswer = out.waiting && isGM;
+        out.html = out.waiting && isGM ? decisionHtml(e.described) : "";
+      }
+      return out;
+    }).filter((e) => !(e.isEvents && e.events.length === 0));
+    return {
+      bankName: this.bankName,
+      restNumber: this.restNumber,
+      isGM,
+      entries,
+      empty: entries.length === 0,
+      status: this.status,
+      problem: this.problem,
+      summary: this.summary,
+      finished: this.#finished
+    };
+  }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    const el = this.element;
+    // Painel de decisão ativo: Confirmar só libera com os grupos obrigatórios respondidos.
+    const panel = el.querySelector(".cb-rest-decision.cb-waiting");
+    if (panel) {
+      const entry = this.entries.find((e) => e.id === panel.dataset.entry);
+      const ok = panel.querySelector('button[data-action="cbDecide"]');
+      const update = () => { if (ok && entry) ok.disabled = !complete(panel, entry.described); };
+      panel.addEventListener("change", update);
+      panel.addEventListener("input", update);
+      update();
+    }
+    // Leva a vista até o que está esperando (ou ao fim).
+    const target = el.querySelector(".cb-rest-entry.cb-waiting, .cb-rest-summary");
+    const timeline = el.querySelector(".cb-rest-timeline");
+    if (target && timeline) target.scrollIntoView({ block: "nearest" });
+    else if (timeline) timeline.scrollTop = timeline.scrollHeight;
+  }
+
+  /**
+   * D-401b: fechar no meio do descanso (há algo esperando um clique) pede confirmação — as rolagens feitas
+   * desde a última gravação serão refeitas ao continuar. `close({ force: true })` fecha sem perguntar.
+   */
+  async close(options = {}) {
+    // Esperando um "Rolar": o motor está no meio de uma chamada (nada dela foi gravado ainda). Numa decisão
+    // o motor já parou e gravou — fechar ali não perde nada.
+    const waiting = [...this.#waiters.keys()].some((id) => this.entries.some((e) => e.id === id && e.type === "roll"));
+    if (waiting && !this.#closed && !options.force && !this.#finished) {
+      const ok = await foundry.applications.api.DialogV2.confirm({
+        window: { title: "Fechar o descanso?" },
+        content: "<p>O descanso fica parado. O que já foi gravado continua valendo, mas as rolagens feitas "
+          + "desde a última decisão serão refeitas quando você clicar em <b>Continuar descanso</b>.</p>",
+        rejectClose: false
+      });
+      if (!ok) return this;
+    }
+    return super.close(options);
+  }
+
+  _onClose(options) {
+    super._onClose?.(options);
+    this.#closed = true;
+    if (instances.get(this.bankId) === this) instances.delete(this.bankId);
+    const pending = [...this.#waiters.values()];
+    this.#waiters.clear();
+    for (const w of pending) w.reject(new RestWindowClosed());
+  }
+
+  #wait(id) {
+    // Fechada no meio (ex.: enquanto o banco era gravado): não reabre a janela; o descanso para aqui.
+    if (this.#closed) return Promise.reject(new RestWindowClosed());
+    return new Promise((resolve, reject) => this.#waiters.set(id, { resolve, reject }));
+  }
+
+  /** A janela já foi fechada? */
+  get closed() {
+    return this.#closed;
+  }
+
+  #refresh() {
+    return this.render({ force: !this.rendered });
+  }
+
+  /** Texto do rodapé (o que a janela está esperando). */
+  setStatus(text) {
+    this.status = text;
+    if (this.rendered) this.render();
+  }
+
+  /** Aviso em destaque (ex.: resposta recusada pelas regras). */
+  showProblem(text) {
+    this.problem = text ?? "";
+    if (this.rendered) this.render();
+  }
+
+  /**
+   * Mostra um cartão de rolagem e espera o clique em "Rolar".
+   * @param {string} formula @param {object} [meta] @param {{owner?:object}} [opts]
+   * @returns {Promise<{total:number, dice:number[], mode:string|null, extraBonus:number, terms:object[], roll:Roll}>}
+   */
+  async requestRoll(formula, meta, { owner = null } = {}) {
+    const card = rollCard(++this.#seq, formula, meta, owner);
+    this.entries.push(card);
+    this.status = card.secret ? t("statusSecretRoll") : t("statusRoll");
+    this.problem = "";
+    const waiting = this.#wait(card.id);
+    if (!this.#closed) await this.#refresh();
+    return waiting;
+  }
+
+  /**
+   * Mostra uma decisão (forma de describePending) e espera a resposta.
+   * @param {object} described @param {{optional?:boolean}} [opts] optional = pode deixar para depois (null)
+   * @returns {Promise<object|null>}
+   */
+  async requestDecision(described, { optional = !described.blocking } = {}) {
+    const entry = {
+      id: `decision-${++this.#seq}`, type: "decision", described, title: described.title, text: described.text,
+      secret: described.secret === true, optional, state: "waiting", answerText: ""
+    };
+    this.entries.push(entry);
+    this.status = t("statusDecision");
+    this.problem = "";
+    const waiting = this.#wait(entry.id);
+    if (!this.#closed) await this.#refresh();
+    return waiting;
+  }
+
+  /**
+   * Efeito de uma etapa do motor (ctx.onStep, D-362: { step, rest, entryId?, events, pending, bank }).
+   * Se a etapa teve uma só rolagem (a última coisa na janela), os eventos vão para o cartão dela ("Efeito
+   * aplicado"); senão viram um bloco "Efeito aplicado — <etapa>" logo depois das rolagens da etapa.
+   * @param {{step?:string, entryId?:string, events?:object[], bank?:object}} info
+   */
+  addStep(info = {}) {
+    this.sawSteps = true;
+    const all = (info.events ?? []).filter((e) => e && typeof e === "object");
+    for (const e of all) this.#shown.add(e);
+    const items = all.filter((e) => (e.text ?? "") !== "").map((e) => ({ text: e.text, secret: e.secret === true }));
+    const since = this.entries.slice(this.#stepFrom);
+    this.#stepFrom = this.entries.length;
+    if (!items.length) return;
+    const rolls = since.filter((e) => e.type === "roll");
+    const last = since[since.length - 1];
+    if (rolls.length === 1 && last === rolls[0] && last.state === "done") last.effects.push(...items);
+    else this.entries.push({ id: `events-${++this.#seq}`, type: "events", title: stepTitle(info), events: items });
+    this.#stepFrom = this.entries.length;
+    if (this.rendered) this.render();
+  }
+
+  /** Eventos de uma chamada do motor que não vieram por onStep (ex.: o avanço do relógio). */
+  addEvents(events, { title = "" } = {}) {
+    const fresh = (events ?? []).filter((e) => e && typeof e === "object" && !this.#shown.has(e));
+    for (const e of fresh) this.#shown.add(e);
+    const item = (e) => ({ text: e.text, secret: e.secret === true });
+    const visible = fresh.filter((e) => (e.text ?? "") !== "");
+    // O avanço do relógio (não passa por onStep) vai para o topo, como abertura do descanso.
+    const start = visible.filter((e) => e.type === "rest-advanced").map(item);
+    const rest = visible.filter((e) => e.type !== "rest-advanced").map(item);
+    if (start.length) {
+      this.entries.unshift({ id: `events-${++this.#seq}`, type: "events", title: "Início do descanso", events: start });
+      this.#stepFrom += 1;
+    }
+    if (rest.length) {
+      this.entries.push({ id: `events-${++this.#seq}`, type: "events", title, events: rest });
+      this.#stepFrom = this.entries.length;
+    }
+    if ((start.length || rest.length) && this.rendered) this.render();
+  }
+
+  /**
+   * Mostra o resumo final e espera "Confirmar e enviar ao chat" ou "Fechar sem enviar".
+   * @param {object} summary saída de restSummary (+ extras) @returns {Promise<"send"|"close">}
+   */
+  async showSummary(summary) {
+    this.summary = summary;
+    this.status = t("statusSummary");
+    this.problem = "";
+    const waiting = this.#wait("summary");
+    if (!this.#closed) await this.#refresh();
+    return waiting;
+  }
+
+  /** O descanso terminou: fechar a janela não interrompe mais nada. */
+  finish() {
+    this.#finished = true;
+  }
+
+  get finished() {
+    return this.#finished;
+  }
+
+  #settle(id, value) {
+    const w = this.#waiters.get(id);
+    if (!w) return false;
+    this.#waiters.delete(id);
+    w.resolve(value);
+    return true;
+  }
+
+  /** Rola o cartão (botão "Rolar"). */
+  async rollEntry(cardId, { mode = null, extra = 0, reason = "" } = {}) {
+    const card = this.entries.find((e) => e.id === cardId);
+    if (!card || card.state !== "waiting" || !this.#waiters.has(cardId)) return;
+    card.state = "rolling";
+    const chosen = card.adjustable ? (mode || null) : card.defaultMode;
+    let formula = card.formula;
+    if (card.adjustable && /^1d20$/i.test(formula.trim()) && chosen) formula = chosen === "advantage" ? "2d20kh" : "2d20kl";
+    const extraBonus = card.adjustable && Number.isFinite(extra) ? extra : 0;
+    let roll;
+    try {
+      roll = await new Roll(formula).evaluate();
+    } catch (err) {
+      card.state = "waiting";
+      throw err;
+    }
+    const dice = allDice(roll);
+    const kept = roll.total;
+    const result = { formula, total: kept, dice, mode: chosen, modeName: MODE_NAMES[chosen] ?? "Normal", extraBonus, reason };
+    if (card.isCheck) {
+      const checkTotal = kept + card.bonus + extraBonus;
+      result.checkTotal = checkTotal;
+      result.extraText = extraBonus ? signed(extraBonus) : "";
+      if (card.dc !== null) {
+        const margin = checkTotal - card.dc;
+        result.margin = margin;
+        result.success = margin >= 0;
+        result.outcome = margin >= 0 ? t("success", { margin }) : t("failure", { margin: -margin });
+      }
+      if (extraBonus) {
+        this.manualLines.push(t("manualLine", { label: card.label, value: signed(extraBonus), reason: reason || t("noReason") }));
+      }
+    }
+    if (card.table) {
+      for (const row of card.table.rows) {
+        row.hit = Array.isArray(row.range) && kept >= row.range[0] && kept <= row.range[1];
+        if (row.hit) result.rowLabel = row.label;
+      }
+    }
+    card.result = result;
+    card.state = "done";
+    this.status = t("statusRunning");
+    await this.render();
+    this.#settle(cardId, {
+      total: kept,
+      dice: dice.filter((d) => d.value !== undefined).map((d) => d.value),
+      mode: chosen,
+      extraBonus,
+      terms: rollTerms(roll),
+      roll
+    });
+  }
+
+  static async #onRoll(event, target) {
+    event.preventDefault?.();
+    const card = target.closest(".cb-rest-roll");
+    if (!card) return;
+    target.disabled = true;
+    const mode = card.querySelector('input[name^="mode-"]:checked')?.value ?? "";
+    const rawExtra = card.querySelector('input[name="extra"]')?.value ?? "";
+    const extra = rawExtra === "" ? 0 : Math.trunc(Number(rawExtra));
+    const reason = card.querySelector('input[name="reason"]')?.value?.trim() ?? "";
+    try {
+      await this.rollEntry(card.dataset.entry, { mode: mode || null, extra: Number.isFinite(extra) ? extra : 0, reason });
+    } catch (err) {
+      console.error(`${MODULE_ID} |`, err);
+      ui.notifications.error(err.message);
+      if (target.isConnected) target.disabled = false;
+    }
+  }
+
+  static async #onDecide(event, target) {
+    event.preventDefault?.();
+    const panel = target.closest(".cb-rest-decision");
+    const entry = this.entries.find((e) => e.id === panel?.dataset.entry);
+    if (!entry || entry.state !== "waiting") return;
+    if (!complete(panel, entry.described)) return;
+    const answer = readAnswer(panel, entry.described);
+    entry.state = "answered";
+    entry.answerText = answerText(entry.described, answer);
+    this.status = t("statusRunning");
+    await this.render();
+    this.#settle(entry.id, answer);
+  }
+
+  static async #onLater(event, target) {
+    event.preventDefault?.();
+    const panel = target.closest(".cb-rest-decision");
+    const entry = this.entries.find((e) => e.id === panel?.dataset.entry);
+    if (!entry || entry.state !== "waiting" || !entry.optional) return;
+    entry.state = "answered";
+    entry.answerText = answerText(entry.described, null);
+    await this.render();
+    this.#settle(entry.id, null);
+  }
+
+  static async #onSend(event, target) {
+    event.preventDefault?.();
+    target.disabled = true;
+    this.#settle("summary", "send");
+  }
+
+  static async #onCloseSummary(event) {
+    event.preventDefault?.();
+    this.#settle("summary", "close");
+  }
+}

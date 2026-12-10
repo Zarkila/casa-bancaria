@@ -169,8 +169,8 @@ O pedido completo do usuário (Parte A = regras novas; Parte B = funcionalidades
 ### Parte B — funcionalidades novas
 - [x] B1 Negócio personalizado: todas as perícias do 5.5 + atributo escolhido ("Atributo (Perícia)") usado na rolagem
 - [x] B2 Excluir negócio personalizado (confirmação; aviso se estiver em andamento; os do livro não)
-- [ ] B4 (núcleo pronto na G06: manual.mjs; falta a interface) Ajuste manual de cada depósito (cidade, cada cliente, gemas, objetos) com histórico (data, valor, quem) — só GM
-- [ ] B5 (núcleo pronto na G06: manual.mjs; falta a interface) Bônus manuais (Segurança, testes de negócio, investigação): valor, vantagem/desvantagem, nome, liga/desliga, remover; aparecem na interface e nas rolagens — só GM
-- [ ] B6 Janela interativa do descanso: cada rolagem com botão "Rolar", bônus/vantagem na hora, tabela d8/ecos com a linha sorteada destacada, CD e resultado, resumo final + enviar ao chat; rolagens secretas só para o GM
+- [x] B4 Ajuste manual de cada depósito (cidade, cada cliente, gemas, objetos) com histórico (data, valor, quem) — só GM
+- [x] B5 Bônus manuais (Segurança, testes de negócio, investigação): valor, vantagem/desvantagem, nome, liga/desliga, remover; aparecem na interface e nas rolagens — só GM
+- [x] B6 Janela interativa do descanso: cada rolagem com botão "Rolar", bônus/vantagem na hora, tabela d8/ecos com a linha sorteada destacada, CD e resultado, resumo final + enviar ao chat; rolagens secretas só para o GM
 - [ ] B3 Jogadores donos de bancos: abrem e gerem o próprio banco; descanso só com confirmação do GM; nada do que é do Mestre; só veem o que devem saber
 - [ ] V11 Teste de verdade (bancos nos 3 níveis, descansos, jogador e GM, migração de banco v1.0), manual/README/changelog, versão 1.1.0, release e teste de instalação

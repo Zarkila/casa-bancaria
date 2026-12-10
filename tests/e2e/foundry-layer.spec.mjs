@@ -7,6 +7,7 @@ async function reset(gm) {
     await game.settings.set("casa-bancaria", "autoRestPrompt", true);
     const ids = game.actors.filter((a) => a.name.startsWith("CB14 ")).map((a) => a.id);
     if (ids.length) await Actor.deleteDocuments(ids);
+    game.modules.get("casa-bancaria").api.restRunner.setRestWindowEnabled(false);
     game.modules.get("casa-bancaria").api.rest.registerRestHandler(null);
   });
 }

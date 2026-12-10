@@ -5,6 +5,23 @@
     <button type="button" class="cb-btn" data-action="customBusiness"><i class="fa-solid fa-plus"></i> Negócio personalizado</button>
     <span class="cb-push-right cb-pill">Máximo simultâneo: {{business.max}} · Folha: {{business.payroll}} · Capital dos depósitos: {{business.depositCapital}}</span>
   </div>
+  <div class="cb-card cb-rest-plan-card">
+    <h3><i class="fa-solid fa-clipboard-check"></i> Próximo descanso <span class="cb-gm-only" data-tooltip="Só o Mestre vê e escolhe">só do Mestre</span></h3>
+    {{#if restPlan.hasBusinesses}}
+    <ul class="cb-list-plain">
+      {{#each restPlan.businesses}}
+      <li><strong>{{name}}</strong>:
+        {{#if sphinx}}Esfinge {{#if sphinx.checked}}<span class="cb-badge cb-badge-ok">vantagem</span>{{else}}<span class="cb-muted">não</span>{{/if}}{{#unless sphinx.available}} <span class="cb-muted">(recarga)</span>{{/unless}} · {{/if}}
+        {{#if guild}}Guilda {{#if guild.checked}}<span class="cb-badge cb-badge-ok">vantagem</span>{{else}}<span class="cb-muted">não</span>{{/if}}{{#unless guild.available}} <span class="cb-muted">(recarga)</span>{{/unless}} · {{/if}}
+        {{#if dock}}Favor da doca: {{#if dock.auto}}automático{{/if}}{{#if dock.yes}}usar{{/if}}{{#if dock.no}}não usar{{/if}}{{#unless dock.available}} <span class="cb-muted">(já usado)</span>{{/unless}}{{/if}}
+        {{#if both}}<span class="cb-negative"> — Esfinge e guilda no mesmo teste: uma vantagem é gasta à toa.</span>{{/if}}
+      </li>
+      {{/each}}
+    </ul>
+    {{else}}<p class="cb-muted">Sem escolhas de Esfinge, guilda ou favor da doca para os negócios em andamento.</p>{{/if}}
+    {{#if restPlan.founderInvestigation}}<p>O fundador investiga <strong>{{restPlan.founderInvestigation.caseName}}</strong> ({{restPlan.founderInvestigation.skill}}{{#if restPlan.founderInvestigation.room}}, com a Sala de Interrogatórios{{/if}}).</p>{{/if}}
+    <button type="button" class="cb-btn cb-btn-small" data-action="restPlan"><i class="fa-solid fa-clipboard-check"></i> Preparar o próximo descanso</button>
+  </div>
   <div class="cb-card">
     <h3><i class="fa-solid fa-chart-line"></i> Em andamento</h3>
     {{#if business.hasRunning}}

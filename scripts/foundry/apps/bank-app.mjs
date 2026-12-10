@@ -1,6 +1,6 @@
 /**
  * Janela do Banco (D-09): ApplicationV2 com abas Resumo, Equipe, Cofre e Defesas, Negócios, Clientes,
- * Módulos, Obras e Histórico. Re-renderiza ao ouvir "casa-bancaria.bankUpdated" (e "customUpdated" e
+ * Casos (v1.1, visão do Mestre), Módulos, Obras, Mestre (v1.1: bônus manuais B5 e ajustes de depósitos B4) e Histórico. Re-renderiza ao ouvir "casa-bancaria.bankUpdated" (e "customUpdated" e
  * "updateActor" das moedas da ficha do fundador);
  * fecha se o banco for apagado.
  *
@@ -13,15 +13,15 @@ import { makeCtx } from "../dice.mjs";
 import { actorGold } from "../actors.mjs";
 import { bankView } from "./view.mjs";
 import { TEMPLATE, showError } from "./common.mjs";
-import { OPS } from "./actions.mjs";
+import { OPS, getRestPlan, founderInvestigationBonus } from "./actions.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
-const TAB_IDS = ["resumo", "equipe", "cofre", "negocios", "clientes", "modulos", "obras", "historico"];
+const TAB_IDS = ["resumo", "equipe", "cofre", "negocios", "clientes", "casos", "modulos", "obras", "mestre", "historico"];
 const TAB_ICONS = {
   resumo: "fa-solid fa-landmark", equipe: "fa-solid fa-users", cofre: "fa-solid fa-vault",
   negocios: "fa-solid fa-handshake", clientes: "fa-solid fa-user-tie", modulos: "fa-solid fa-puzzle-piece",
-  obras: "fa-solid fa-hammer", historico: "fa-solid fa-book"
+  obras: "fa-solid fa-hammer", historico: "fa-solid fa-book", casos: "fa-solid fa-user-secret", mestre: "fa-solid fa-user-shield"
 };
 
 /** Cada data-action chama OPS[nome](bankId, dataset, app). */
@@ -44,7 +44,7 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     classes: ["cb-app", "cb-bank-app"],
     window: { title: "CASA_BANCARIA.title", icon: "fa-solid fa-building-columns", resizable: true },
-    position: { width: 900, height: 760 },
+    position: { width: 1000, height: 780 },
     actions: Object.fromEntries(Object.keys(OPS).map((name) => [name, opHandler(name)]))
   };
 
@@ -56,8 +56,10 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     cofre: { template: TEMPLATE("bank/vault"), scrollable: [""] },
     negocios: { template: TEMPLATE("bank/business"), scrollable: [""] },
     clientes: { template: TEMPLATE("bank/clients"), scrollable: [""] },
+    casos: { template: TEMPLATE("bank/cases"), scrollable: [""] },
     modulos: { template: TEMPLATE("bank/modules"), scrollable: [""] },
     obras: { template: TEMPLATE("bank/works"), scrollable: [""] },
+    mestre: { template: TEMPLATE("bank/master"), scrollable: [""] },
     historico: { template: TEMPLATE("bank/history"), scrollable: [""] }
   };
 
@@ -72,6 +74,7 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
   #hook = null;
   #customHook = null;
   #actorHook = null;
+  #planHook = null;
   #historyFilter = "";
 
   constructor(options = {}) {
@@ -90,7 +93,13 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!bank) return { ...context, missing: true };
     const ctx = makeCtx();
     const actor = game.actors.get(bank.founderActorId);
-    const view = bankView(bank, ctx, { founderGold: actor ? actorGold(actor) : null });
+    // Só do Mestre: a aba Casos mostra o segredo (forGM), a aba Mestre traz B4/B5 e o plano do descanso (B3 deve
+    // trocar isto por uma visão sem segredos para os jogadores donos).
+    const view = bankView(bank, ctx, {
+      founderGold: actor ? actorGold(actor) : null,
+      founderBonus: founderInvestigationBonus(bank) ?? {},
+      restPlan: getRestPlan(bank.id)
+    });
     return { ...context, ...view, historyFilter: this.#historyFilter };
   }
 
@@ -109,6 +118,10 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     // Itens personalizados novos (D-286) aparecem nos catálogos das abas sem esperar outra mudança no banco.
     this.#customHook = Hooks.on(`${MODULE_ID}.customUpdated`, () => this.render());
+    // Plano do próximo descanso (setting restPlans) aparece nas abas Negócios e Casos.
+    this.#planHook = Hooks.on("updateSetting", (setting) => {
+      if (setting?.key === `${MODULE_ID}.restPlans`) this.render();
+    });
     // "Ouro na ficha do fundador": as fichas mudam DEPOIS de gravar o banco (ex.: cofre cheio no descanso).
     this.#actorHook = Hooks.on("updateActor", (actor, changes) => {
       if (actor.id !== storage.getBank(this.bankId)?.founderActorId) return;
@@ -142,6 +155,8 @@ export class BankApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#customHook = null;
     if (this.#actorHook !== null) Hooks.off("updateActor", this.#actorHook);
     this.#actorHook = null;
+    if (this.#planHook !== null) Hooks.off("updateSetting", this.#planHook);
+    this.#planHook = null;
   }
 }
 

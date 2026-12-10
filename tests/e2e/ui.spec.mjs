@@ -5,7 +5,7 @@ import { BASE_URL } from "./foundry-harness.mjs";
 async function reset(gm) {
   await gm.evaluate(async () => {
     for (const app of [...foundry.applications.instances.values()]) {
-      if (app.id?.startsWith("cb-")) await app.close();
+      if (app.id?.startsWith("cb-")) await app.close({ force: true });
     }
     await game.settings.set("casa-bancaria", "banks", { schemaVersion: 1, banks: {} });
     await game.settings.set("casa-bancaria", "custom", { extraordinary: [], businesses: [], clients: [] });
@@ -13,6 +13,8 @@ async function reset(gm) {
     const ids = game.actors.filter((a) => a.name.startsWith("CBUI ")).map((a) => a.id);
     if (ids.length) await Actor.deleteDocuments(ids);
     const api = game.modules.get("casa-bancaria").api;
+    // Estes testes usam os diálogos soltos da v1.0 (a janela interativa B6 tem o seu spec).
+    api.restRunner.setRestWindowEnabled(false);
     api.rest.registerRestHandler(api.restRunner.runBankRest);
     // O tour de boas-vindas do Foundry começa alguns segundos depois do "ready" e cobre a tela: espera ele
     // começar (até 6 s) e fecha.
@@ -62,8 +64,15 @@ async function answerDecisions(page, { waitFirst = 1500 } = {}) {
     for (let i = 0; i < n; i++) {
       const g = groups.nth(i);
       const number = g.locator("input[type=number]");
+      const exact = Number((await g.getAttribute("data-count")) ?? 0);
       if (await number.count()) await number.fill("3");
-      else if ((await g.getAttribute("data-required")) === "1") await g.locator("input").first().check();
+      else if (exact > 0) {
+        // v1.1: grupo com `count` (ex.: suspeitos) exige exatamente N caixas.
+        const boxes = g.locator("input[type=checkbox]");
+        for (let b = 0; b < exact; b++) await boxes.nth(b).check();
+      } else if ((await g.getAttribute("data-required")) === "1" && !(await g.locator("input:checked").count())) {
+        await g.locator("input").first().check();
+      }
     }
     // Se o diálogo fechar antes do clique (já respondido), segue; se continuar aberto sem resposta, é erro.
     await current.locator('button[data-action="ok"]').click({ timeout: 10_000 }).catch(async (err) => {

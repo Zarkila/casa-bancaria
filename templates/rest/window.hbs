@@ -1,0 +1,31 @@
+<div class="cb-rest-root">
+  <header class="cb-rest-head">
+    <i class="fa-solid fa-building-columns cb-rest-crest"></i>
+    <div>
+      <h2>{{bankName}}</h2>
+      <p class="cb-rest-sub">{{#if restNumber}}Descanso longo nº {{restNumber}}{{else}}Descanso longo{{/if}}</p>
+    </div>
+  </header>
+
+  <div class="cb-rest-timeline">
+    {{#if empty}}<p class="cb-rest-empty"><i class="fa-solid fa-hourglass-half"></i> Preparando o descanso…</p>{{/if}}
+    {{#each entries}}
+      {{#if isRoll}}{{> "modules/casa-bancaria/templates/rest/roll-card.hbs" isGM=../isGM}}{{/if}}
+      {{#if isDecision}}{{> "modules/casa-bancaria/templates/rest/decision.hbs" isGM=../isGM}}{{/if}}
+      {{#if isEvents}}
+      <section class="cb-rest-entry cb-rest-events" data-entry="{{id}}">
+        {{#if title}}<h4>{{title}}</h4>{{/if}}
+        <ul class="cb-rest-effects">
+          {{#each events}}<li class="{{#if secret}}cb-secret-line{{/if}}">{{#if secret}}<i class="fa-solid fa-eye-slash" title="Só o Mestre vê"></i> {{/if}}{{text}}</li>{{/each}}
+        </ul>
+      </section>
+      {{/if}}
+    {{/each}}
+    {{#if summary}}{{> "modules/casa-bancaria/templates/rest/summary.hbs" summary=summary finished=finished isGM=isGM}}{{/if}}
+  </div>
+
+  <footer class="cb-rest-foot">
+    {{#if problem}}<p class="cb-rest-problem"><i class="fa-solid fa-circle-exclamation"></i> {{problem}}</p>{{/if}}
+    <p class="cb-rest-status"><i class="fa-solid fa-feather-pointed"></i> {{status}}</p>
+  </footer>
+</div>

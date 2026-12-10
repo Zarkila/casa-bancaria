@@ -6,6 +6,11 @@
  *                                  { extraordinary: [], businesses: [], clients: [] }
  *   casa-bancaria.autoRestPrompt . mundo, visível: perguntar ao mestre se avança o banco quando o
  *                                  fundador faz descanso longo na ficha (D-13). Padrão: sim.
+ *   casa-bancaria.banksBackup .... mundo, oculta: cópia de segurança dos bancos antes de uma migração de formato
+ *                                  (D-305): { at, fromVersion, toVersion, banks } ({} = sem cópia). Só do Mestre.
+ *   casa-bancaria.restPlans ...... mundo, oculta: escolhas do Mestre para o PRÓXIMO descanso de cada banco
+ *                                  (vantagem da Esfinge/guilda, favor da doca, investigação do fundador, Sala de
+ *                                  Interrogatórios no teste do investigador — D-396): { [bankId]: plano }.
  *
  * Mudanças em "banks" disparam, em TODOS os clientes, o hook
  *   Hooks.callAll("casa-bancaria.bankUpdated", bank|null, { id, deleted })   — um por banco alterado.
@@ -70,6 +75,21 @@ export function registerSettings() {
     type: Object,
     default: defaultCustomValue(),
     onChange: (value) => Hooks.callAll(`${MODULE_ID}.customUpdated`, value)
+  });
+  // Só do Mestre (B3 não deve expor): cópia dos bancos antes da migração (D-305) e plano do próximo descanso.
+  game.settings.register(MODULE_ID, "banksBackup", {
+    name: "CASA_BANCARIA.settings.banksBackup.name",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: {}
+  });
+  game.settings.register(MODULE_ID, "restPlans", {
+    name: "CASA_BANCARIA.settings.restPlans.name",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: {}
   });
   game.settings.register(MODULE_ID, "autoRestPrompt", {
     name: "CASA_BANCARIA.settings.autoRestPrompt.name",

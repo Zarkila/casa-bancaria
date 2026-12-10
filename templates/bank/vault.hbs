@@ -6,13 +6,22 @@
       <dl class="cb-dl">
         <dt>CA</dt><dd class="cb-vault-ac">{{vault.ac}}</dd>
         <dt>PV</dt><dd class="cb-vault-hp">{{vault.hp}} / {{vault.maxHp}}</dd>
-        <dt>Capacidade</dt><dd>{{vault.capacity}}</dd>
+        <dt>Capacidade</dt><dd>{{vault.capacity}} <span class="cb-muted">(só depósitos da cidade e clientes)</span></dd>
         <dt>Segurança do cofre</dt><dd>{{vault.securityFromVault}}</dd>
         <dt>Resistências</dt><dd>{{vault.resistances}}</dd>
         <dt>Imunidades</dt><dd>{{vault.immunities}}</dd>
         <dt>Vulnerabilidades</dt><dd>{{vault.vulnerabilities}}</dd>
       </dl>
       {{#if vault.notes.length}}<ul class="cb-notes">{{#each vault.notes}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+      {{#if vault.credit}}
+      <div class="cb-callout cb-credit-reminder">
+        <i class="fa-solid fa-tree"></i> {{vault.credit.text}}
+        <div class="cb-actions">
+          <button type="button" class="cb-btn cb-btn-small" data-action="acceptIncludedVault"><i class="fa-solid fa-tree"></i> Aceitar o carvalho do nível</button>
+          <span class="cb-muted">ou use “Trocar cofre” (o crédito é abatido).</span>
+        </div>
+      </div>
+      {{/if}}
       <div class="cb-actions">
         <button type="button" class="cb-btn" data-action="changeVault" {{#if vault.changing}}disabled data-tooltip="Já há um cofre novo em obra."{{/if}}><i class="fa-solid fa-arrows-rotate"></i> Trocar cofre</button>
         <button type="button" class="cb-btn" data-action="damageVault"><i class="fa-solid fa-hammer"></i> Dano</button>
@@ -22,13 +31,15 @@
     <div class="cb-card">
       <h3><i class="fa-solid fa-sack-dollar"></i> Conteúdo</h3>
       <dl class="cb-dl">
-        <dt>Ouro do fundador</dt><dd>{{vault.contents.founder}}</dd>
         <dt>Depósitos da cidade</dt><dd>{{vault.contents.city}}</dd>
         <dt>Clientes</dt><dd>{{vault.contents.clients}}</dd>
         {{#each vault.clientParts}}<dt class="cb-sub">{{name}}</dt><dd>{{amount}}{{#if item}} + {{item}}{{/if}}</dd>{{/each}}
-        <dt>Gemas e objetos</dt><dd>{{vault.contents.items}}</dd>
-        <dt><strong>Total</strong></dt><dd><strong>{{vault.contents.total}}</strong></dd>
+        <dt><strong>Ocupa a capacidade</strong></dt><dd class="cb-vault-limited {{#if vault.contents.over}}cb-negative{{/if}}"><strong>{{vault.contents.limited}}</strong> de {{vault.capacity}}</dd>
+        <dt>Ouro do fundador</dt><dd>{{vault.contents.founder}} <span class="cb-muted">(fora do limite)</span></dd>
+        <dt>Gemas e objetos</dt><dd>{{vault.contents.items}} <span class="cb-muted">(fora do limite)</span></dd>
+        <dt><strong>Total no cofre</strong></dt><dd><strong>{{vault.contents.total}}</strong> <span class="cb-muted">(exposto a assaltos)</span></dd>
       </dl>
+      <div class="cb-bar {{#if vault.contents.over}}cb-bar-full{{/if}}"><div class="cb-bar-fill" style="width: {{vault.contents.percent}}%"></div></div>
       <ul class="cb-list-plain cb-items">
         {{#each vault.items}}
         <li data-item-id="{{id}}">{{name}} — {{value}}
@@ -71,7 +82,10 @@
       {{#each defenses}}
         <tr class="cb-defense-row" data-defense-id="{{id}}">
           <td>{{name}}</td><td>nível {{level}}</td><td>{{security}}</td><td>{{cost}}</td><td>{{rests}} desc.</td><td class="cb-muted">{{note}}</td>
-          <td>{{#if installed}}<span class="cb-badge cb-badge-ok">instalada</span>
+          <td>{{#if disabled}}<span class="cb-badge cb-badge-danger" data-tooltip="Inutilizada pela Sabotagem: não soma Segurança até o reparo">inutilizada</span>
+                {{#if repairing}}<span class="cb-badge">em reparo</span>{{else}}<button type="button" class="cb-btn cb-btn-small" data-action="repairDefense" data-defense-id="{{id}}" data-tooltip="Metade do custo, 1 descanso"><i class="fa-solid fa-screwdriver-wrench"></i> Reparar defesa ({{repairCost}})</button>{{/if}}
+              <button type="button" class="cb-icon-btn cb-danger" data-action="removeDefense" data-defense-id="{{id}}" data-tooltip="Remover"><i class="fa-solid fa-xmark"></i></button>
+            {{else if installed}}<span class="cb-badge cb-badge-ok">instalada</span>
               <button type="button" class="cb-icon-btn cb-danger" data-action="removeDefense" data-defense-id="{{id}}" data-tooltip="Remover"><i class="fa-solid fa-xmark"></i></button>
             {{else if building}}<span class="cb-badge">em obra</span>
             {{else}}<button type="button" class="cb-btn cb-btn-small" data-action="buyDefense" data-defense-id="{{id}}" {{#unless canBuy}}disabled data-tooltip="{{reason}}"{{/unless}}>Comprar</button>{{/if}}</td>

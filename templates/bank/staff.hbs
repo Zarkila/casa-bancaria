@@ -15,6 +15,26 @@
     </div>
     {{/each}}
   </div>
+  <div class="cb-grid cb-staff-info">
+    <div class="cb-card cb-investigator-card">
+      <h4><i class="fa-solid fa-magnifying-glass"></i> Investigador <span class="cb-muted">(opcional)</span></h4>
+      {{#if staff.investigator.present}}
+      <p>Bônus nos testes de investigação: <strong>{{staff.investigator.bonus}}</strong> ({{staff.investigator.category}}).
+        {{#if staff.investigator.discard}}Ao abrir um caso, descarta um inocente.{{/if}}
+        {{#if staff.investigator.softFail}}Falha por 5 ou mais conta como falha comum.{{/if}}</p>
+      <ul class="cb-list-plain">{{#each staff.investigator.members}}<li>{{name}} — {{category}} {{bonus}}{{#if suspect}} <span class="cb-badge cb-badge-warn">suspeito</span>{{/if}}</li>{{/each}}</ul>
+      <p class="cb-muted">Testa sozinho cada caso aberto no fim de cada descanso longo (não investiga caso em que é suspeito).</p>
+      {{else}}
+      <p class="cb-muted">Sem investigador: os casos só avançam quando o fundador investiga (aba Casos).</p>
+      {{/if}}
+    </div>
+    <div class="cb-card cb-rate-card">
+      <h4><i class="fa-solid fa-percent"></i> Taxa de renda dos depósitos: <strong>{{staff.rate.total}}</strong></h4>
+      <ul class="cb-parts">{{#each staff.rate.parts}}<li><span>{{label}}</span><span>{{value}}</span></li>{{/each}}</ul>
+      {{#if staff.rate.capped}}<p class="cb-negative">Soma {{staff.rate.uncapped}}: limitada ao teto de {{staff.rate.max}}.</p>{{else}}<p class="cb-muted">Teto: {{staff.rate.max}}.</p>{{/if}}
+      {{#if staff.rate.points}}<p class="cb-muted">Clientes especiais ganham +{{staff.rate.points}}% do depósito original como renda extra.</p>{{/if}}
+    </div>
+  </div>
   {{#if staff.empty}}
   <p class="cb-empty">Ninguém contratado ainda. A equipe comum exigida chega quando a montagem do nível termina.</p>
   {{else}}
@@ -24,13 +44,12 @@
     {{#each staff.members}}
       <tr class="cb-staff-row {{#if suspect}}cb-suspect{{/if}}" data-staff-id="{{id}}">
         <td>{{role}}</td>
-        <td>{{name}}{{#if count}} ×{{count}}{{/if}}{{#if suspect}} <span class="cb-badge cb-badge-warn">suspeito</span>{{/if}}</td>
+        <td>{{name}}{{#if count}} ×{{count}}{{/if}}{{#if suspect}} <a class="cb-badge cb-badge-warn" data-action="tab" data-group="primary" data-tab="casos" data-tooltip="Suspeito em um caso aberto (aba Casos)">suspeito</a>{{/if}}</td>
         <td data-tooltip="{{advantage}}">{{category}}</td>
         <td>{{salary}}</td>
         <td>{{status}}{{#if promotion}}<br><span class="cb-muted">{{promotion}}</span>{{/if}}</td>
         <td class="cb-row-actions">
           {{#if canPromote}}<button type="button" class="cb-icon-btn" data-action="promote" data-staff-id="{{id}}" data-tooltip="Promover / trocar"><i class="fa-solid fa-arrow-up"></i></button>{{/if}}
-          <button type="button" class="cb-icon-btn" data-action="toggleSuspect" data-staff-id="{{id}}" data-tooltip="{{#if suspect}}Tirar suspeita{{else}}Marcar suspeito{{/if}}"><i class="fa-solid fa-user-secret"></i></button>
           {{#if discoverable}}<button type="button" class="cb-icon-btn" data-action="skeletons" data-tooltip="Foram descobertos"><i class="fa-solid fa-skull"></i></button>{{/if}}
           <button type="button" class="cb-icon-btn cb-danger" data-action="removeStaff" data-staff-id="{{id}}" data-tooltip="Remover (morte, prisão, saída)"><i class="fa-solid fa-user-minus"></i></button>
         </td>

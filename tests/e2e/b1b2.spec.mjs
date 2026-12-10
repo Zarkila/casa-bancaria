@@ -31,7 +31,7 @@ test.describe.configure({ timeout: 360_000 });
 test.beforeEach(async ({ gm }) => {
   await gm.evaluate(async () => {
     for (const app of [...foundry.applications.instances.values()]) {
-      if (app.id?.startsWith("cb-")) await app.close();
+      if (app.id?.startsWith("cb-")) await app.close({ force: true });
     }
     await game.settings.set("casa-bancaria", "banks", { schemaVersion: 1, banks: {} });
     await game.settings.set("casa-bancaria", "custom", { extraordinary: [], businesses: [], clients: [] });

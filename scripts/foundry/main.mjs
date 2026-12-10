@@ -3,11 +3,14 @@
  *
  * init  → settings + hook de descanso (dnd5e.restCompleted) + consulta jogador → mestre.
  * init  → também a interface (ui.mjs: botões na barra de controles e na aba Atores).
+ * ready → migração dos bancos antigos com cópia de segurança (Mestre ativo — D-305; storage.migrateStoredBanks)
  * ready → motor do descanso (rest-runner.mjs) +
  *         game.modules.get("casa-bancaria").api = {
  *           version, storage, dice, actors, chat, rest, settings, ui, restRunner,
  *           rules: { util, state, clock, funds, construction, staff, vault, security, deposits,
- *                    clients, perks, modules, data, business, complications, assault, engine, decisions }
+ *                    clients, perks, modules, data, business, complications, assault, engine, decisions,
+ *                    cases, manual, rolls },
+ *           apps: { actions }   (OPS, restPlanOptions, clearRestPlan… — interface da janela do banco)
  *         }
  */
 import { MODULE_ID, registerSettings, primeBankSnapshot } from "./settings.mjs";
@@ -37,6 +40,10 @@ import * as complications from "../rules/complications.mjs";
 import * as assault from "../rules/assault.mjs";
 import * as engine from "../rules/engine.mjs";
 import * as decisions from "../rules/decisions.mjs";
+import * as cases from "../rules/cases.mjs";
+import * as manual from "../rules/manual.mjs";
+import * as rolls from "../rules/rolls.mjs";
+import * as actions from "./apps/actions.mjs";
 
 export { MODULE_ID };
 
@@ -61,8 +68,40 @@ Hooks.once("ready", () => {
     rest,
     ui: uiAccess,
     restRunner,
-    rules: { util, state, clock, funds, construction, staff, vault, security, deposits, clients, perks, modules, data, business, complications, assault, engine, decisions }
+    rules: {
+      util, state, clock, funds, construction, staff, vault, security, deposits, clients, perks, modules, data, business,
+      complications, assault, engine, decisions, cases, manual, rolls
+    },
+    apps: { actions }
   };
   Hooks.callAll(`${MODULE_ID}.ready`, mod.api);
   console.log(`${MODULE_ID} | pronto`);
+  migrateOnReady();
 });
+
+/** Mestre ativo: migra os bancos de formato antigo (com cópia de segurança) e avisa em português (D-305). */
+async function migrateOnReady() {
+  if (!game.user?.isGM) return;
+  // No "ready" o Foundry às vezes ainda não marcou ninguém como ativo
+  // (activeGM = null). Nesse caso este Mestre migra; se outro Mestre já é o
+  // ativo, ele faz isso. Migrar duas vezes não estraga nada (é idempotente).
+  const active = game.users.activeGM;
+  if (active && !active.isSelf) return;
+  try {
+    if (storage.outdatedBanks().length === 0) return;
+    const r = await storage.migrateStoredBanks({ at: new Date().toLocaleString("pt-BR") });
+    if (r.migrated.length > 0) {
+      ui.notifications.info(game.i18n.format("CASA_BANCARIA.migration.done", {
+        count: r.migrated.length, names: r.migrated.map((b) => b.name).join(", ")
+      }), { permanent: true });
+    }
+    if (r.failed.length > 0) {
+      ui.notifications.error(game.i18n.format("CASA_BANCARIA.migration.failed", {
+        names: r.failed.map((b) => b.name).join(", ")
+      }), { permanent: true });
+    }
+    Hooks.callAll(`${MODULE_ID}.migrated`, r);
+  } catch (err) {
+    console.error(`${MODULE_ID} | erro ao migrar os bancos:`, err);
+  }
+}

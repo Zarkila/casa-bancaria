@@ -2,6 +2,9 @@
 {{#unless missing}}
   <div class="cb-actions">
     <button type="button" class="cb-btn" data-action="customClient"><i class="fa-solid fa-plus"></i> Cliente personalizado</button>
+    {{#if clients.broker}}
+    <button type="button" class="cb-btn" data-action="clientBroker" {{#unless clients.broker.available}}disabled data-tooltip="{{clients.broker.reason}}"{{/unless}}><i class="fa-solid fa-dice"></i> Corretor de Clientes</button>
+    {{/if}}
     <span class="cb-push-right cb-pill">Clientes: {{clients.count}} / {{clients.max}}</span>
   </div>
   <div class="cb-card">
@@ -10,7 +13,7 @@
     {{#each clients.current}}
     <div class="cb-client" data-entry-id="{{id}}">
       <div class="cb-running-head">
-        <strong>{{name}}</strong> <span class="cb-muted">no cofre {{amount}} · depósito {{deposit}} · renda {{income}} (tabela {{tableIncome}}) · desde o descanso {{acceptedAtRest}}</span>
+        <strong>{{name}}</strong> <span class="cb-muted">no cofre {{amount}} · depósito {{deposit}} · renda <strong class="cb-client-income">{{income}}</strong> (base {{incomeBase}}{{#if hasExtra}} + extra {{incomeExtra}} por {{incomePoints}} ponto(s) do tesoureiro{{/if}}; tabela {{tableIncome}}) · desde o descanso {{acceptedAtRest}}</span>
         <button type="button" class="cb-icon-btn cb-danger cb-push-right" data-action="removeClient" data-entry-id="{{id}}" data-tooltip="Cliente sai do banco"><i class="fa-solid fa-door-open"></i></button>
       </div>
       {{#if text}}<p class="cb-muted">{{text}}</p>{{/if}}

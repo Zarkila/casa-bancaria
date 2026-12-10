@@ -8,12 +8,17 @@
  *   deleteBank(id) → Promise<boolean> .. apaga (só o mestre)
  *   createBankFor(actor, {name, settlement, authorized, contributors}) → Promise<{bank, events, pending}>
  *       um banco por fundador + createBank (state.mjs) + débito do custo nas fichas + gravação.
+ *   outdatedBanks() → [{id, name, version}] .. bancos gravados num formato antigo (schemaVersion < atual)
+ *   migrateStoredBanks({at}) → Promise<{migrated, failed, backup}>  (só o Mestre — D-305)
+ *       antes de migrar, guarda a cópia `casa-bancaria.banksBackup` = { at, fromVersion, toVersion, banks }
+ *       (não sobrescreve uma cópia já feita da mesma versão de origem; só acrescenta bancos que faltam nela); depois migrateBank(bank, ctx) e grava.
+ *   getBackup() → { at, fromVersion, toVersion, banks } | null
  *
  * Todo save/delete dispara, em todos os clientes, Hooks "casa-bancaria.bankUpdated" (ver settings.mjs).
  */
 import { MODULE_ID, defaultBanksValue } from "./settings.mjs";
 import { actorGold, debitGold } from "./actors.mjs";
-import { makeCtx } from "./dice.mjs";
+import { makeCtx, makeCatalog } from "./dice.mjs";
 import { RuleError } from "../rules/util.mjs";
 import {
   SCHEMA_VERSION, migrateBank, validateBank, createBank, assertOneBankPerFounder, uniqueId
@@ -36,7 +41,9 @@ export function getBanks() {
   const out = {};
   for (const [id, bank] of Object.entries(banks)) {
     try {
-      out[id] = migrateBank(bank);
+      // Catálogo do mundo (com os personalizados) só quando o banco ainda está num formato antigo.
+      const old = typeof bank?.schemaVersion !== "number" || bank.schemaVersion < SCHEMA_VERSION;
+      out[id] = migrateBank(bank, old ? { catalog: makeCatalog() } : undefined);
     } catch (err) {
       console.error(`${MODULE_ID} | banco "${id}" não pôde ser lido:`, err);
     }
@@ -62,7 +69,7 @@ export function bankForActor(actorId) {
  */
 export async function saveBank(bank) {
   assertGM();
-  const next = migrateBank(bank);
+  const next = migrateBank(bank, bank?.schemaVersion < SCHEMA_VERSION ? { catalog: makeCatalog() } : undefined);
   const { ok, errors } = validateBank(next);
   if (!ok) throw new RuleError("INVALID_BANK", `O banco tem dados inválidos: ${errors.join("; ")}.`);
   const store = readStore();
@@ -151,4 +158,80 @@ export async function createBankFor(actor, { name, settlement, authorized, contr
   }
   const bank = await saveBank(result.bank);
   return { ...result, bank, debits };
+}
+
+/* ------------------------------------------------------------------ migração com cópia de segurança (D-305) */
+
+const versionOf = (bank) => (typeof bank?.schemaVersion === "number" ? bank.schemaVersion : 0);
+
+/** Bancos gravados num formato antigo. @returns {{id:string, name:string, version:number}[]} */
+export function outdatedBanks() {
+  const { banks } = readStore();
+  return Object.entries(banks)
+    .filter(([, b]) => versionOf(b) < SCHEMA_VERSION)
+    .map(([id, b]) => ({ id, name: b?.name ?? id, version: versionOf(b) }));
+}
+
+/** Cópia de segurança guardada antes da última migração (ou null). */
+export function getBackup() {
+  const value = game.settings.get(MODULE_ID, "banksBackup");
+  return value && typeof value === "object" && value.banks ? foundry.utils.deepClone(value) : null;
+}
+
+/**
+ * Migra para o formato atual os bancos gravados num formato antigo, guardando antes uma cópia de segurança de
+ * TODOS os bancos na setting `casa-bancaria.banksBackup` (D-305). Uma cópia já existente da mesma versão de
+ * origem não é sobrescrita (a primeira cópia é a que vale); só ganha os bancos antigos que ainda não estão nela
+ * (backup = true quando a cópia foi gravada ou completada agora). Bancos que não puderem ser migrados ficam como
+ * estão (e aparecem em `failed`). Só o Mestre.
+ * @param {{at?:string}} [opts] at = data/hora local já formatada
+ * @returns {Promise<{migrated:{id:string,name:string,from:number}[], failed:{id:string,name:string,error:string}[],
+ *   backup:boolean}>}
+ */
+export async function migrateStoredBanks({ at } = {}) {
+  assertGM();
+  const store = readStore();
+  const old = Object.entries(store.banks).filter(([, b]) => versionOf(b) < SCHEMA_VERSION);
+  if (old.length === 0) return { migrated: [], failed: [], backup: false };
+  const fromVersion = Math.min(...old.map(([, b]) => versionOf(b)));
+  const existing = getBackup();
+  let backup = false;
+  if (!existing || existing.fromVersion !== fromVersion) {
+    await game.settings.set(MODULE_ID, "banksBackup", {
+      at: at ?? new Date().toLocaleString("pt-BR"),
+      fromVersion,
+      toVersion: SCHEMA_VERSION,
+      banks: foundry.utils.deepClone(store.banks)
+    });
+    backup = true;
+  } else {
+    // A primeira cópia vale (não sobrescreve), mas um banco antigo que ainda não está nela (ex.: importado depois)
+    // entra na cópia ANTES de ser migrado — nenhum banco é migrado sem cópia (D-305/D-397).
+    const missing = old.filter(([id]) => !Object.hasOwn(existing.banks, id));
+    if (missing.length > 0) {
+      for (const [id, bank] of missing) existing.banks[id] = foundry.utils.deepClone(bank);
+      await game.settings.set(MODULE_ID, "banksBackup", existing);
+      backup = true;
+    }
+  }
+  const ctx = { catalog: makeCatalog() };
+  const migrated = [];
+  const failed = [];
+  for (const [id, bank] of old) {
+    try {
+      const next = migrateBank(bank, ctx);
+      const { ok, errors } = validateBank(next);
+      if (!ok) throw new Error(errors.join("; "));
+      store.banks[id] = next;
+      migrated.push({ id, name: next.name, from: versionOf(bank) });
+    } catch (err) {
+      console.error(`${MODULE_ID} | banco "${id}" não pôde ser migrado:`, err);
+      failed.push({ id, name: bank?.name ?? id, error: err?.message ?? String(err) });
+    }
+  }
+  if (migrated.length > 0) {
+    store.schemaVersion = SCHEMA_VERSION;
+    await game.settings.set(MODULE_ID, "banks", store);
+  }
+  return { migrated, failed, backup };
 }

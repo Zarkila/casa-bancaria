@@ -14,6 +14,8 @@
  *   resolvePendings(bank, pending, ctx) → Promise<{bank, events}|null>   null = o mestre cancelou uma decisão obrigatória
  *   sheetEffects(bank, events) → movimentos automáticos (cofre cheio → ficha do fundador; saque além do saldo)
  *   payOptions(bank, source, cost) → { payOpts, sheet }   "cofre" (saldo do fundador) | "ficha" (ficha do fundador)
+ *   manualBonusNotes(events) → string[]   linhas "⚑ Bônus manuais aplicados: …" para os cartões de chat (B5)
+ *   warnEvents(events) .................. avisos do núcleo que o Mestre precisa ver na hora (ui.notifications.warn)
  */
 import { MODULE_ID } from "../settings.mjs";
 import * as storage from "../storage.mjs";
@@ -21,8 +23,8 @@ import { makeCtx } from "../dice.mjs";
 import { actorGold, debitGold, creditGold } from "../actors.mjs";
 import { postBankCard } from "../chat.mjs";
 import { RuleError } from "../../rules/util.mjs";
-import { describePending, applyDecision, dismissPending, isBlockingPending } from "../../rules/decisions.mjs";
-import { askDecision } from "./decision-dialog.mjs";
+import { applyDecision, dismissPending, isBlockingPending } from "../../rules/decisions.mjs";
+import { askDecision, describeForUi } from "./decision-dialog.mjs";
 
 /** Caminho de um template do módulo. @param {string} name ex.: "bank/summary" @returns {string} */
 export const TEMPLATE = (name) => `modules/${MODULE_ID}/templates/${name}.hbs`;
@@ -188,7 +190,7 @@ export async function resolvePendings(bank, pending, ctx) {
   let guard = 0;
   while (queue.length > 0 && guard++ < 50) {
     const p = queue.shift();
-    const described = describePending(p, ctx);
+    const described = describeForUi(p, ctx, { bank: current });
     for (;;) {
       const answer = await askDecision(described, { bankName: current.name });
       if (answer === null) {
@@ -246,14 +248,45 @@ export async function act(bankId, title, fn, { card = true } = {}) {
     const sheetLines = await applySheetOps(ops);
     const saved = await storage.saveBank(next);
     const rolls = ctx.roller.take?.() ?? [];
+    warnEvents(events);
     if ((out.card ?? card) && (events.length > 0 || sheetLines.length > 0)) {
-      await postBankCard({ title: `${saved.name} — ${title}`, lines: [...events, ...sheetLines], rolls });
+      await postBankCard({ title: `${saved.name} — ${title}`, lines: [...events, ...manualBonusNotes(events), ...sheetLines], rolls });
     }
     return { ...out, bank: saved, events };
   } catch (err) {
     showError(err);
     return null;
   }
+}
+
+/** Eventos do núcleo que viram aviso na tela (além do cartão de chat). */
+export const WARN_EVENT_TYPES = Object.freeze([
+  "staff-warning", "deposit-adjust-over-capacity", "business-option-unavailable", "founder-investigation-failed",
+  "client-scared", "vault-overfull"
+]);
+
+/** Mostra ao Mestre, na hora, os avisos importantes do núcleo (staff-warning, cofre acima da capacidade…). */
+export function warnEvents(events) {
+  for (const e of events ?? []) {
+    if (WARN_EVENT_TYPES.includes(e?.type) && e.text) ui.notifications.warn(e.text);
+  }
+}
+
+/**
+ * Nomes dos bônus manuais do Mestre (B5) usados nas rolagens destes eventos: `manualBonuses` (investigação),
+ * `test.manualBonuses` (negócio) ou parcelas `manual: true` da rolagem (assalto, Segurança).
+ * @param {object[]} events @returns {string[]} linhas para o cartão de chat (vazio = nenhum)
+ */
+export function manualBonusNotes(events) {
+  const names = new Set();
+  for (const e of events ?? []) {
+    for (const n of e?.manualBonuses ?? []) names.add(n);
+    for (const n of e?.test?.manualBonuses ?? []) names.add(n);
+    for (const p of [...(e?.roll?.parts ?? []), ...(e?.test?.parts ?? []), ...(e?.roll?.bonusParts ?? [])]) {
+      if (p?.manual) names.add(p.label);
+    }
+  }
+  return names.size ? [`⚑ Bônus manuais do Mestre aplicados: ${[...names].join(", ")}.`] : [];
 }
 
 /** Número de um campo de formulário (vazio/inválido → fallback). */

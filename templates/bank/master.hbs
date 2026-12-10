@@ -1,0 +1,60 @@
+<section class="tab cb-tab {{tab.cssClass}}" data-group="primary" data-tab="mestre">
+{{#unless missing}}
+  <p class="cb-callout"><span class="cb-gm-only">só do Mestre</span> Ferramentas do Mestre: correções manuais que não mexem nas fichas dos personagens.</p>
+  <div class="cb-card cb-manual-bonuses">
+    <h3><i class="fa-solid fa-flag"></i> Bônus do Mestre <span class="cb-muted">({{master.activeCount}} ligado(s))</span></h3>
+    <p class="cb-muted">Bônus fixos (positivos ou negativos) e/ou vantagem ou desvantagem na Segurança do banco, nos testes de negócio e nos testes de investigação. Aparecem no Resumo e nos cartões das rolagens com ⚑.</p>
+    {{#if master.hasBonuses}}
+    <table class="cb-table cb-compact cb-bonus-table">
+      <thead><tr><th>Ligado</th><th>Nome / motivo</th><th>Vale em</th><th>Bônus</th><th>Vantagem/desv.</th><th></th></tr></thead>
+      <tbody>
+      {{#each master.bonuses}}
+      <tr class="cb-bonus-row {{#unless active}}cb-off{{/unless}}" data-bonus-id="{{id}}">
+        <td><button type="button" class="cb-btn cb-btn-small cb-toggle {{#if active}}cb-on{{/if}}" data-action="toggleManualBonus" data-bonus-id="{{id}}" aria-pressed="{{active}}">{{#if active}}Ligado{{else}}Desligado{{/if}}</button></td>
+        <td>⚑ {{name}}</td><td>{{target}}</td><td>{{value}}</td><td>{{mode}}</td>
+        <td class="cb-row-actions">
+          <button type="button" class="cb-icon-btn" data-action="editManualBonus" data-bonus-id="{{id}}" data-tooltip="Editar"><i class="fa-solid fa-pen"></i></button>
+          <button type="button" class="cb-icon-btn cb-danger" data-action="removeManualBonus" data-bonus-id="{{id}}" data-tooltip="Remover"><i class="fa-solid fa-trash"></i></button>
+        </td>
+      </tr>
+      {{/each}}
+      </tbody>
+    </table>
+    {{else}}<p class="cb-muted">Nenhum bônus manual.</p>{{/if}}
+    <button type="button" class="cb-btn" data-action="addManualBonus"><i class="fa-solid fa-plus"></i> Novo bônus</button>
+  </div>
+
+  <div class="cb-card cb-adjust-card">
+    <h3><i class="fa-solid fa-scale-unbalanced"></i> Ajustar depósitos</h3>
+    <p class="cb-muted">Aumenta ou diminui o valor guardado sem tirar de nem colocar em nenhuma ficha. Digite o valor e clique em + ou −. Cada ajuste fica no histórico abaixo.</p>
+    <div class="form-group"><label>Motivo (opcional, vale para o próximo ajuste)</label><input type="text" class="cb-adjust-note" placeholder="ex.: correção de anotação"></div>
+    <table class="cb-table cb-compact cb-adjust-table">
+      <thead><tr><th>Depósito</th><th>Valor atual</th><th>Ajuste (po)</th><th></th></tr></thead>
+      <tbody>
+      {{#each master.adjust}}
+      <tr class="cb-adjust-row" data-key="{{key}}" data-kind="{{kind}}">
+        <td>{{name}} <span class="cb-muted">({{note}})</span></td>
+        <td class="cb-adjust-value"><strong>{{value}}</strong></td>
+        <td><input type="number" class="cb-adjust-input" data-key="{{key}}" min="0" step="1" placeholder="0"></td>
+        <td class="cb-row-actions">
+          <button type="button" class="cb-btn cb-btn-small cb-adjust-plus" data-action="adjustDeposit" data-kind="{{kind}}" data-id="{{id}}" data-key="{{key}}" data-sign="1" data-tooltip="Somar"><i class="fa-solid fa-plus"></i></button>
+          <button type="button" class="cb-btn cb-btn-small cb-adjust-minus" data-action="adjustDeposit" data-kind="{{kind}}" data-id="{{id}}" data-key="{{key}}" data-sign="-1" data-tooltip="Subtrair"><i class="fa-solid fa-minus"></i></button>
+        </td>
+      </tr>
+      {{/each}}
+      </tbody>
+    </table>
+    <h4>Histórico dos ajustes</h4>
+    {{#if master.hasHistory}}
+    <table class="cb-table cb-compact cb-adjust-history">
+      <thead><tr><th>Data</th><th>Depósito</th><th>Valor</th><th>Antes → depois</th><th>Quem</th><th>Motivo</th></tr></thead>
+      <tbody>
+      {{#each master.history}}
+      <tr><td>{{at}}</td><td>{{name}}</td><td class="{{#if positive}}cb-positive{{else}}cb-negative{{/if}}">{{amount}}</td><td>{{change}}</td><td>{{by}}</td><td class="cb-muted">{{note}}</td></tr>
+      {{/each}}
+      </tbody>
+    </table>
+    {{else}}<p class="cb-muted">Nenhum ajuste manual ainda.</p>{{/if}}
+  </div>
+{{/unless}}
+</section>

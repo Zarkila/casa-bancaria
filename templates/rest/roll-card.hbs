@@ -1,0 +1,112 @@
+<section class="cb-rest-entry cb-rest-roll {{#if waiting}}cb-waiting{{/if}} {{#if done}}cb-done{{/if}} {{#if secret}}cb-secret{{/if}}"
+  data-entry="{{id}}" {{#unless hidden}}data-kind="{{kind}}" data-check-type="{{checkType}}"{{/unless}} data-state="{{state}}">
+  {{#if hidden}}
+  <p class="cb-rest-hidden"><i class="fa-solid fa-user-secret"></i> O Mestre fez uma rolagem secreta.</p>
+  {{else}}
+  <header class="cb-rest-card-head">
+    <i class="{{icon}}"></i>
+    <div class="cb-rest-card-title">
+      <h3>{{title}}</h3>
+      <span class="cb-rest-label">{{label}}</span>
+    </div>
+    {{#if secret}}<span class="cb-rest-badge cb-rest-badge-secret" title="Só o Mestre vê"><i class="fa-solid fa-eye-slash"></i> Secreta</span>{{/if}}
+    {{#if dc}}<span class="cb-rest-badge cb-rest-dc">CD {{dc}}</span>{{/if}}
+    <span class="cb-rest-badge cb-rest-formula">{{formula}}</span>
+  </header>
+  {{#if owner}}<p class="cb-rest-owner"><i class="fa-solid fa-user"></i> Rolagem de {{owner.name}}</p>{{/if}}
+
+  {{#if isCheck}}
+  <div class="cb-rest-bonus">
+    <h4>Bônus</h4>
+    {{#if parts.length}}
+    <ul class="cb-rest-parts">
+      {{#each parts}}
+      <li class="{{#if manual}}cb-manual{{/if}}"><span>{{label}}{{#if manual}} <em class="cb-rest-tag">manual</em>{{/if}}</span><strong>{{valueText}}</strong></li>
+      {{/each}}
+      <li class="cb-rest-parts-total"><span>Total de bônus</span><strong>{{bonusText}}</strong></li>
+    </ul>
+    {{else}}
+    <p class="cb-rest-muted">Sem bônus.</p>
+    {{/if}}
+    {{#if defaultMode}}<p class="cb-rest-mode-note"><i class="fa-solid fa-scale-unbalanced"></i> Pelas regras: <strong>{{defaultModeName}}</strong></p>{{/if}}
+  </div>
+  {{/if}}
+
+  {{#if table}}
+  {{#if table.baseGradeName}}<p class="cb-rest-mode-note"><i class="fa-solid fa-scale-unbalanced"></i> Gravidade pela falha{{#if table.failBy}} (por {{table.failBy}}){{/if}}: <strong>{{table.baseGradeName}}</strong> (coluna destacada; módulos e extraordinários ainda podem mudar).</p>{{/if}}
+  <table class="cb-rest-table {{#if table.hasGrades}}cb-rest-table-grades{{/if}}">
+    <caption>{{table.title}}</caption>
+    <thead>
+      <tr><th class="cb-rest-face">{{formula}}</th><th>Resultado</th>
+      {{#if table.hasGrades}}{{#each table.gradeNames}}<th class="{{#if current}}cb-current{{/if}}">{{name}}</th>{{/each}}{{else}}<th>Detalhe</th>{{/if}}</tr>
+    </thead>
+    <tbody>
+      {{#each table.rows}}
+      <tr class="cb-rest-row {{#if hit}}cb-hit{{/if}}" data-row="{{index}}">
+        <td class="cb-rest-face">{{rangeText}}</td>
+        <td class="cb-rest-row-label">{{#if hit}}<i class="fa-solid fa-hand-point-right"></i> {{/if}}{{label}}</td>
+        {{#if ../table.hasGrades}}
+          {{#each grades}}<td class="cb-rest-grade {{#if current}}cb-current{{/if}}" data-severity="{{severity}}">{{text}}</td>{{/each}}
+        {{else}}
+          <td class="cb-rest-detail">{{detail}}</td>
+        {{/if}}
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+  {{/if}}
+
+  {{#if waiting}}
+  <div class="cb-rest-controls">
+    {{#if adjustable}}
+    <fieldset class="cb-rest-modes">
+      <legend>Rolagem</legend>
+      {{#each modes}}
+      <label class="cb-rest-mode"><input type="radio" name="mode-{{../id}}" value="{{id}}" {{#if checked}}checked{{/if}} {{#unless ../canRoll}}disabled{{/unless}}> {{name}}</label>
+      {{/each}}
+    </fieldset>
+    <fieldset class="cb-rest-extra">
+      <legend>Bônus do Mestre agora</legend>
+      <input type="number" name="extra" step="1" placeholder="0" {{#unless canRoll}}disabled{{/unless}}>
+      <input type="text" name="reason" placeholder="Motivo (opcional)" {{#unless canRoll}}disabled{{/unless}}>
+    </fieldset>
+    {{/if}}
+    {{#if canRoll}}
+    <button type="button" class="cb-rest-roll-btn" data-action="cbRoll"><i class="fa-solid fa-dice-d20"></i> Rolar</button>
+    {{else}}
+    <p class="cb-rest-muted"><i class="fa-solid fa-hourglass-half"></i> Esperando {{#if owner}}{{owner.name}}{{else}}o Mestre{{/if}} rolar.</p>
+    {{/if}}
+  </div>
+  {{/if}}
+
+  {{#if done}}
+  <div class="cb-rest-result {{#if result.success}}cb-success{{/if}} {{#if result.outcome}}{{#unless result.success}}cb-failure{{/unless}}{{/if}}">
+    <div class="cb-rest-dice">
+      {{#each result.dice}}<span class="cb-rest-die {{#unless kept}}cb-dropped{{/unless}}">{{value}}</span>{{/each}}
+      {{#if result.mode}}<span class="cb-rest-muted">({{result.modeName}})</span>{{/if}}
+    </div>
+    {{#if isCheck}}
+    <p class="cb-rest-math">
+      <span class="cb-rest-die-value">{{result.total}}</span>
+      <span>{{bonusText}}</span>
+      {{#if result.extraText}}<span class="cb-manual" title="{{result.reason}}">{{result.extraText}} <em class="cb-rest-tag">Mestre{{#if result.reason}}: {{result.reason}}{{/if}}</em></span>{{/if}}
+      = <strong class="cb-rest-total">{{result.checkTotal}}</strong>
+      {{#if dc}}<span class="cb-rest-muted">contra CD {{dc}}</span>{{/if}}
+    </p>
+    {{#if result.outcome}}<p class="cb-rest-outcome">{{result.outcome}}</p>{{/if}}
+    {{else}}
+    <p class="cb-rest-math">Resultado: <strong class="cb-rest-total">{{result.total}}</strong>{{#if result.rowLabel}} — <strong>{{result.rowLabel}}</strong>{{/if}}</p>
+    {{/if}}
+  </div>
+  {{/if}}
+
+  {{/if}}
+  {{#if effects.length}}
+  <div class="cb-rest-effect">
+    <h4><i class="fa-solid fa-scroll"></i> Efeito aplicado</h4>
+    <ul class="cb-rest-effects">
+      {{#each effects}}<li class="{{#if secret}}cb-secret-line{{/if}}">{{#if secret}}<i class="fa-solid fa-eye-slash" title="Só o Mestre vê"></i> {{/if}}{{text}}</li>{{/each}}
+    </ul>
+  </div>
+  {{/if}}
+</section>

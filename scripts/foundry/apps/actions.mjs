@@ -4,27 +4,46 @@
  * (common.mjs). Erros de regra aparecem em ui.notifications.warn.
  *
  *   OPS[nome](bankId, dataset, app) → Promise   (nome = data-action do botão; dataset = data-* do botão)
+ *   GM_ONLY_OPS ........ ações que são SÓ do Mestre (a B3 não deve oferecê-las aos jogadores donos de banco)
+ *
+ * Plano do próximo descanso (D-396) — escolhas do Mestre que o motor do descanso recebe como opções:
+ *   getRestPlan(bankId) → plano gravado ({ forRest, businessOpts, founderInvestigation, investigatorInterrogationCaseId });
+ *       vale só para o descanso nº forRest (o parado ou o próximo) — depois vence sozinho
+ *   restPlanOptions(bank) → opções prontas para runLongRest/resumeLongRest (só o que ainda vale; o bônus do
+ *       fundador na investigação é lido da ficha agora): { businessOpts?, founderInvestigation?,
+ *       investigatorInterrogationCaseId? }   — o rest-runner (B6) junta isto a engineOpts.
+ *   clearRestPlan(bankId) → Promise   apaga o plano (opcional: o plano já vence sozinho depois do descanso)
+ *   editRestPlan(bankId) → Promise<object|null>   diálogo "Preparar o próximo descanso" (também OPS.restPlan)
  */
 import { MODULE_ID } from "../settings.mjs";
 import * as storage from "../storage.mjs";
 import { makeCtx, customItems } from "../dice.mjs";
-import { actorGold } from "../actors.mjs";
+import { actorGold, founderSkillBonus } from "../actors.mjs";
 import { postSummaryToPlayers, postBankCard } from "../chat.mjs";
 import { runRestHandler } from "../rest-hook.mjs";
 import { abortBankRest } from "../rest-runner.mjs";
-import { clone, RuleError } from "../../rules/util.mjs";
+import { clone, RuleError, roundPo } from "../../rules/util.mjs";
 import { uniqueId } from "../../rules/state.mjs";
-import { depositToVault, withdrawFromVault, addItem, removeItem } from "../../rules/funds.mjs";
+import { depositToVault, withdrawFromVault, addItem, removeItem, vaultContents } from "../../rules/funds.mjs";
 import { startLevelUpgrade, cancelConstruction } from "../../rules/construction.mjs";
-import { hireStaff, hireQuote, removeStaff, cancelHire, setSuspect } from "../../rules/staff.mjs";
-import { buyVault, buyEnchantment, grantClientEnchantment, damageVault, repairVault, vaultStats } from "../../rules/vault.mjs";
+import { hireStaff, hireQuote, removeStaff, cancelHire } from "../../rules/staff.mjs";
+import {
+  buyVault, buyEnchantment, grantClientEnchantment, damageVault, repairVault, vaultStats, vaultQuote, vaultCredit,
+  acceptIncludedVault
+} from "../../rules/vault.mjs";
+import { repairDefense } from "../../rules/complications.mjs";
+import {
+  investigate, accuse, askOracle, useDoppelganger, watchSuspect, closeCase, setCaseLoss, caseOptions, caseView,
+  openCases, investigationDc
+} from "../../rules/cases.mjs";
+import { addManualBonus, updateManualBonus, removeManualBonus, manualBonuses, adjustDeposit } from "../../rules/manual.mjs";
 import { buyDefense, removeDefense, defenseQuote } from "../../rules/security.mjs";
 import { repayDepositDebt, depositCapitalAvailable, depositDebt } from "../../rules/deposits.mjs";
 import {
   acceptClient, declineClient, removeClient, ownerWithdraw, setClientReturnDate, useClientPerk, clientAcceptBlockers
 } from "../../rules/clients.mjs";
 import { creditLetterStatus, issueCreditLetter, overdraftStatus, overdraftWithdraw, repayOverdraft } from "../../rules/perks.mjs";
-import { buyModule } from "../../rules/modules.mjs";
+import { buyModule, useClientBroker, clientBrokerStatus, interrogationRoomStatus } from "../../rules/modules.mjs";
 import {
   setOffer, setDishonest, startQuote, startBusiness, cancelBusiness, availableBusinesses,
   upsertCustomBusiness, removeCustomBusiness, customBusinessUsage
@@ -32,7 +51,7 @@ import {
 import { checkLabel } from "../../rules/data/businesses.mjs";
 import { narratedAssaultSheet, applyNarratedTheft, recoverStolen, skeletonsDiscovered } from "../../rules/assault.mjs";
 import { restInProgress } from "../../rules/engine.mjs";
-import { fmtPo, signed } from "./view.mjs";
+import { fmtPo, signed, restPlanView, MANUAL_TARGET_NAMES } from "./view.mjs";
 import {
   act, formDialog, confirmDialog, payOptions, paySourceData, renderHtml, showError, num, t
 } from "./common.mjs";
@@ -475,13 +494,6 @@ async function removeStaffOp(bankId, dataset) {
   await act(bankId, "Equipe", (b, c) => removeStaff(b, member.id, r.reason, opts, c));
 }
 
-async function toggleSuspect(bankId, dataset) {
-  await act(bankId, "Equipe", (b) => {
-    const m = b.staff.find((s) => s.id === dataset.staffId);
-    return setSuspect(b, dataset.staffId, !(m?.suspect === true));
-  }, { card: false });
-}
-
 async function cancelWork(bankId, dataset) {
   const ok = await confirmDialog({
     title: "Cancelar obra", html: para("Cancelar esta obra? O custo pago não é devolvido."), yesLabel: "Cancelar obra", danger: true
@@ -498,7 +510,7 @@ async function skeletons(bankId) {
 
 async function addItemOp(bankId) {
   const html = field("Nome", textInput("name", "", "ex.: Rubi lapidado"))
-    + field("Valor (po)", numInput("value", { value: 0 }), "Gemas e objetos contam na capacidade do cofre.");
+    + field("Valor (po)", numInput("value", { value: 0 }), "Gemas e objetos do fundador ficam fora do limite de capacidade do cofre (como o ouro dele).");
   const r = await formDialog({ title: "Guardar gema ou objeto", html, okLabel: "Guardar", okIcon: "fa-solid fa-gem" });
   if (!r) return;
   await act(bankId, "Cofre", (b, c) => addItem(b, { name: String(r.name ?? "").trim(), value: num(r.value) }, c));
@@ -517,22 +529,86 @@ async function changeVault(bankId) {
   if (!bank) return;
   const ctx = makeCtx();
   const cat = ctx.catalog;
+  const credit = vaultCredit(bank, ctx);
   const rows = cat.materialOrder.flatMap((m) => cat.sizeOrder.map((s) => {
     const mat = cat.materials[m];
     const size = cat.sizes[s];
     const g = cat.vaultGrid[m][s];
+    const current = bank.vault.material === m && bank.vault.size === s;
+    let q = null;
+    try {
+      q = current ? null : vaultQuote(bank, { material: m, size: s }, ctx);
+    } catch {
+      q = null;
+    }
+    const kinds = { upgrade: "ampliar (mantém encantamentos)", downgrade: "reduzir", "material-change": "trocar material (perde encantamentos)", "accept-included": "carvalho do nível (grátis)" };
     return {
-      value: `${m}|${s}`, current: bank.vault.material === m && bank.vault.size === s,
-      name: `${size.name} de ${mat.name.toLowerCase()}`, ac: mat.ac, hp: g.hp, cost: fmtPo(g.cost), costValue: g.cost,
-      capacity: fmtPo(size.capacity ?? Infinity), security: signed(mat.security), rests: mat.buildRests, notes: mat.text
+      value: `${m}|${s}`, current,
+      name: `${size.name} de ${mat.name.toLowerCase()}`, ac: mat.ac, hp: g.hp,
+      cost: q ? fmtPo(q.cost) : fmtPo(g.cost), costValue: q ? q.cost : g.cost,
+      fullPrice: q && q.cost !== g.cost ? fmtPo(g.cost) : null,
+      credit: q?.credit > 0 ? fmtPo(q.credit) : null,
+      kind: q ? kinds[q.kind] ?? q.kind : "",
+      fits: q ? q.fits : true,
+      disabled: current || (q && !q.fits),
+      capacity: fmtPo(size.capacity ?? Infinity), security: signed(mat.security),
+      rests: q?.kind === "accept-included" ? 0 : mat.buildRests, notes: mat.text
     };
   }));
-  const data = { rows, current: vaultStats(bank, ctx).name, pay: paySelect(bank) };
-  const r = await formDialog({ title: "Trocar cofre", template: "dialogs/vault-change", data, okLabel: "Encomendar cofre", okIcon: "fa-solid fa-vault", width: 680 });
+  const contents = vaultContents(bank, ctx);
+  const data = {
+    rows, current: vaultStats(bank, ctx).name, pay: paySelect(bank), credit,
+    limited: fmtPo(contents.limited)
+  };
+  const extraButtons = credit
+    ? [{ action: "acceptIncluded", label: `Aceitar o carvalho do nível (${credit.sizeName}, grátis)`, icon: "fa-solid fa-tree", type: "button" }]
+    : [];
+  const r = await formDialog({
+    title: "Trocar cofre", template: "dialogs/vault-change", data, okLabel: "Encomendar cofre", okIcon: "fa-solid fa-vault",
+    width: 1000, extraButtons, classes: ["cb-vault-change-dialog"]
+  });
+  if (r === "acceptIncluded") return acceptIncludedOp(bankId);
   if (!r?.vault) return;
   const [material, size] = String(r.vault).split("|");
-  const cost = cat.vaultGrid[material]?.[size]?.cost ?? 0;
+  let cost = 0;
+  try {
+    cost = vaultQuote(bankOf(bankId), { material, size }, makeCtx()).cost;
+  } catch (err) {
+    return showError(err);
+  }
   await act(bankId, "Troca de cofre", paid(r.source, cost, (b, c, payOpts) => buyVault(b, { material, size }, c, payOpts)));
+}
+
+/** Aceitar o cofre de carvalho incluso no nível (D-300, D-322): grátis e na hora. */
+async function acceptIncludedOp(bankId) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const credit = vaultCredit(bank, ctx);
+  if (!credit) return ui.notifications.warn("O banco não tem crédito de cofre de carvalho incluso no nível.");
+  const sameMaterial = bank.vault.material === ctx.catalog.vaultRules.startingVault.material;
+  const ok = await confirmDialog({
+    title: "Aceitar o carvalho do nível",
+    html: para(`Trocar o cofre atual (${esc(vaultStats(bank, ctx).name)}) pelo <strong>${esc(credit.sizeName)} de carvalho reforçado</strong> incluso no nível, sem custo e na hora.`)
+      + (sameMaterial ? "" : para("O material muda: <strong>todos os encantamentos do cofre atual se perdem</strong>.", "cb-negative")),
+    yesLabel: "Aceitar o carvalho"
+  });
+  if (ok) await act(bankId, "Cofre incluso no nível", (b, c) => acceptIncludedVault(b, c));
+}
+
+/** Reparo de uma defesa inutilizada pela Sabotagem grave (metade do custo, 1 descanso — D-315). */
+async function repairDefenseOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  const ctx = makeCtx();
+  const def = ctx.catalog.defenses[dataset.defenseId];
+  if (!bank || !def) return;
+  const rule = ctx.catalog.complications.sabotagem.severities.grave.effects.disableDefense;
+  const cost = roundPo(def.cost * rule.repairCostFraction);
+  const html = para(`Reparar <strong>${esc(def.name)}</strong>, inutilizada pela Sabotagem: ${fmtPo(cost)} (metade do custo), pronta em ${rule.repairRests} descanso longo. Até lá ela não soma Segurança.`)
+    + paySelect(bank);
+  const r = await formDialog({ title: "Reparar defesa", html, okLabel: "Reparar", okIcon: "fa-solid fa-screwdriver-wrench", classes: ["cb-repair-dialog"] });
+  if (!r) return;
+  await act(bankId, "Reparo de defesa", paid(r.source, cost, (b, c, payOpts) => repairDefense(b, def.id, c, payOpts)));
 }
 
 async function buyEnchantmentOp(bankId, dataset) {
@@ -905,16 +981,415 @@ async function buyModuleOp(bankId, dataset) {
   await act(bankId, "Módulo", paid(r.source, m.cost, (b, c, payOpts) => buyModule(b, m.id, c, payOpts, { itemConfirmed: r.itemConfirmed === true })));
 }
 
+/* ---------------------------------- Corretor de Clientes (G03) ---------------------------------- */
+
+async function clientBroker(bankId) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const st = clientBrokerStatus(bank, ctx);
+  if (!st.available) return ui.notifications.warn(st.blockers.map((b) => b.text).join(" ") || "Corretor de Clientes indisponível.");
+  const opts = st.levels.filter((l) => l.candidates > 0).map((l) => ({
+    value: String(l.level), label: `Nível ${l.level} (${ctx.catalog.levels[l.level]?.name ?? ""}) — ${l.candidates} cliente(s) possível(is), d${l.die}`
+  }));
+  if (!opts.length) return ui.notifications.warn("Nenhum cliente cabe no cofre em nenhum nível.");
+  const html = para("O Corretor sorteia um cliente especial do nível escolhido que caiba no cofre. Recusar não tem custo, mas o módulo só volta depois de 7 descansos longos.")
+    + field("Nível do cliente", select("level", opts, opts[opts.length - 1].value));
+  const r = await formDialog({ title: "Corretor de Clientes", html, okLabel: "Sortear", okIcon: "fa-solid fa-dice", classes: ["cb-broker-dialog"] });
+  if (!r) return;
+  await act(bankId, "Corretor de Clientes", (b, c) => useClientBroker(b, { level: num(r.level, 1) }, c));
+}
+
+/* ---------------------------------- Casos (G05) — só do Mestre ---------------------------------- */
+
+/** Bônus do fundador em Investigação e Intuição, lidos da ficha (null sem ficha). */
+export function founderInvestigationBonus(bank) {
+  const actor = game.actors.get(bank.founderActorId);
+  if (!actor) return null;
+  const out = {};
+  for (const skill of ["inv", "ins"]) {
+    try {
+      out[skill] = founderSkillBonus(actor, skill);
+    } catch {
+      /* ficha sem a perícia */
+    }
+  }
+  return out;
+}
+
+const suspectOptions = (view) => view.suspects.filter((x) => x.status === "suspect").map((x) => ({ value: x.staffId, label: x.name }));
+
+async function investigateCase(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const view = caseView(bank, dataset.caseId, {}, ctx);
+  const fb = founderInvestigationBonus(bank) ?? {};
+  const room = interrogationRoomStatus(bank, ctx);
+  const manual = manualBonuses(bank, { target: "investigation", active: true });
+  const skillOpts = [
+    { value: "inv", label: `Inteligência (Investigação) ${fb.inv === undefined ? "— sem ficha" : signed(fb.inv)}` },
+    { value: "ins", label: `Sabedoria (Intuição) ${fb.ins === undefined ? "— sem ficha" : signed(fb.ins)}` }
+  ];
+  const html = para(`<strong>${esc(view.name)}</strong> — o fundador dedica este descanso longo à investigação (um teste por descanso; ele ainda pode testar negócios). CD ${investigationDc(bank, ctx)}.`)
+    + field("Perícia", select("skill", skillOpts, (fb.ins ?? -99) > (fb.inv ?? -99) ? "ins" : "inv"))
+    + field("Bônus (da ficha; pode corrigir)", numInput("bonus", { value: "", min: -20 }), "Vazio = o valor da ficha.")
+    + (room.installed ? field("Usar a Sala de Interrogatórios (vantagem)", `<input type="checkbox" name="room" ${room.available ? "" : "disabled"}>`, room.available ? "Gasta o uso do módulo (1× a cada 7 descansos)." : "Em recarga.") : "")
+    + (view.nextAdvantage ? para("Eco “Uma pista”: este teste tem vantagem.", "cb-callout") : "")
+    + (manual.length ? para(`⚑ Bônus manuais do Mestre ativos em investigação: ${esc(manual.map((b) => b.name).join(", "))}.`, "cb-manual-note") : "");
+  const r = await formDialog({ title: "Investigar", html, okLabel: "Rolar investigação", okIcon: "fa-solid fa-magnifying-glass", classes: ["cb-investigate-dialog"] });
+  if (!r) return;
+  const skill = r.skill === "ins" ? "ins" : "inv";
+  const typed = r.bonus === "" || r.bonus === null || r.bonus === undefined ? null : num(r.bonus);
+  const founderBonus = typed ?? fb[skill];
+  if (typeof founderBonus !== "number") return ui.notifications.warn("A ficha do fundador não foi encontrada: digite o bônus.");
+  await act(bankId, "Investigação", (b, c) => investigate(b, {
+    caseId: dataset.caseId, by: "founder", skill, founderBonus, useInterrogationRoom: r.room === true
+  }, c));
+}
+
+async function accuseSuspect(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const view = caseView(bank, dataset.caseId, {}, makeCtx());
+  const html = para(`Acusar sem investigar: o acusado deixa o banco (a vaga fica aberta) e ocorre uma <strong>Revolta da equipe leve</strong>. Se for o culpado, ele é preso e o fundador recupera metade da perda.`)
+    + field("Acusado", select("staffId", suspectOptions(view)));
+  const r = await formDialog({ title: `Acusar — ${view.name}`, html, okLabel: "Acusar", okIcon: "fa-solid fa-gavel", classes: ["cb-accuse-dialog"] });
+  if (!r?.staffId) return;
+  await act(bankId, "Acusação", (b, c) => accuse(b, { caseId: dataset.caseId, staffId: r.staffId }, c));
+}
+
+async function askOracleOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const view = caseView(bank, dataset.caseId, {}, ctx);
+  const oracle = caseOptions(bank, dataset.caseId, ctx).oracle.find((o) => o.available);
+  if (!oracle) return ui.notifications.warn("O Oráculo não pode responder agora.");
+  const html = para(`${esc(oracle.name)} responde, com a verdade, se UM suspeito é o culpado (uma pergunta por caso; visões 1× a cada 15 descansos).`)
+    + field("Perguntar sobre", select("staffId", suspectOptions(view)));
+  const r = await formDialog({ title: "Perguntar ao Oráculo", html, okLabel: "Perguntar", okIcon: "fa-solid fa-eye", classes: ["cb-oracle-dialog"] });
+  if (!r?.staffId) return;
+  const out = await act(bankId, "Oráculo", (b, c) => askOracle(b, { caseId: dataset.caseId, staffId: r.staffId, oracleId: oracle.staffId }, c));
+  const text = out?.events?.find((e) => e.type === "case-oracle")?.text;
+  if (text) ui.notifications.info(text, { permanent: true });
+}
+
+async function doppelgangerOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const d = caseOptions(bank, dataset.caseId, ctx).doppelganger.find((x) => x.available);
+  if (!d) return ui.notifications.warn("O Doppelgänger não pode agir neste caso agora.");
+  const ok = await confirmDialog({
+    title: "Doppelgänger",
+    html: para(`${esc(d.name)} descarta um suspeito inocente (uma vez por caso). Você escolhe qual, em segredo.`),
+    yesLabel: "Descartar um inocente"
+  });
+  if (ok) await act(bankId, "Doppelgänger", (b, c) => useDoppelganger(b, { caseId: dataset.caseId, doppelgangerId: d.staffId }, c));
+}
+
+async function watchSuspectOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const view = caseView(bank, dataset.caseId, {}, ctx);
+  const sentinel = caseOptions(bank, dataset.caseId, ctx).sentinels[0];
+  if (!sentinel) return ui.notifications.warn("Não há Sentinela de olhos múltiplos na equipe.");
+  const opts = [{ value: "", label: "Ninguém (parar de vigiar neste caso)" }, ...suspectOptions(view)];
+  const html = para(`${esc(sentinel.name)} vigia UM suspeito por vez (entre todos os casos): o vigiado não foge e não pede demissão no eco.`)
+    + field("Vigiar", select("staffId", opts, view.watch?.staffId ?? ""));
+  const r = await formDialog({ title: "Vigiar suspeito", html, okLabel: "Salvar", okIcon: "fa-solid fa-eye", classes: ["cb-watch-dialog"] });
+  if (!r) return;
+  await act(bankId, "Sentinela", (b, c) => watchSuspect(b, { caseId: dataset.caseId, staffId: r.staffId || null, sentinelId: sentinel.staffId }, c));
+}
+
+async function closeCaseOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const view = caseView(bank, dataset.caseId, {}, makeCtx());
+  const caught = dataset.outcome === "caught";
+  const ok = await confirmDialog({
+    title: caught ? "Culpado preso" : "Encerrar caso",
+    html: para(caught
+      ? `<strong>${esc(view.name)}</strong>: o culpado foi preso (ou recapturado em aventura). Ele sai da equipe e o fundador recupera metade da perda.`
+      : `Encerrar <strong>${esc(view.name)}</strong> sem recuperação? Os suspeitos deixam de ser suspeitos.`),
+    yesLabel: caught ? "Culpado preso" : "Encerrar", danger: !caught
+  });
+  if (ok) await act(bankId, "Caso encerrado", (b, c) => closeCase(b, dataset.caseId, { outcome: caught ? "caught" : "dropped" }, c));
+}
+
+async function setCaseLossOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const view = caseView(bank, dataset.caseId, {}, makeCtx());
+  const r = await formDialog({
+    title: "Perda do caso",
+    html: para(`${esc(view.name)}: quanto a complicação de origem levou (po)? A recuperação é metade disso.`) + field("Perda (po)", numInput("loss", { value: 0 })),
+    okLabel: "Salvar"
+  });
+  if (!r) return;
+  await act(bankId, "Caso", (b) => setCaseLoss(b, dataset.caseId, Math.max(0, Math.round(num(r.loss)))), { card: false });
+}
+
+/* ---------------------------------- Ferramentas do Mestre (B4/B5) ---------------------------------- */
+
+/** Data e hora locais para o histórico dos ajustes ("09/12/2026, 21:30:05"). */
+export function nowText() {
+  return new Date().toLocaleString("pt-BR");
+}
+
+/**
+ * Ajuste manual de um depósito (B4): soma (data-sign="1") ou subtrai (data-sign="-1") o valor digitado no campo
+ * da linha (data-key), sem mexer em fichas; registra data, valor e quem fez.
+ */
+async function adjustDepositOp(bankId, dataset, app) {
+  const root = app?.element;
+  const input = root?.querySelector(`input.cb-adjust-input[data-key="${dataset.key}"]`);
+  const raw = num(input?.value, 0);
+  const amount = Math.abs(raw);
+  if (!amount) return ui.notifications.warn("Digite o valor do ajuste (po) no campo da linha.");
+  const delta = (dataset.sign === "-1" ? -1 : 1) * amount;
+  const note = String(root?.querySelector("input.cb-adjust-note")?.value ?? "").trim();
+  const out = await act(bankId, "Ajuste manual de depósito", (b, c) => adjustDeposit(b, {
+    kind: dataset.kind, id: dataset.id || undefined, delta, by: game.user?.name ?? "Mestre", at: nowText(), note: note || undefined
+  }, c));
+  if (out && input?.isConnected) input.value = "";
+}
+
+function bonusForm(b = {}) {
+  const targets = Object.entries(MANUAL_TARGET_NAMES).map(([value, label]) => ({ value, label }));
+  const modes = [{ value: "", label: "Nenhuma" }, { value: "advantage", label: "Vantagem" }, { value: "disadvantage", label: "Desvantagem" }];
+  return field("Nome ou motivo", textInput("name", b.name ?? "", "ex.: Bênção do templo"))
+    + field("Vale em", select("target", targets, b.target ?? "security"))
+    + field("Bônus fixo", numInput("value", { value: b.value ?? 0, min: -20 }), "Pode ser negativo (penalidade). 0 = só vantagem/desvantagem.")
+    + field("Vantagem ou desvantagem", select("mode", modes, b.mode ?? ""))
+    + field("Ligado", `<input type="checkbox" name="active" ${b.active === false ? "" : "checked"}>`)
+    + para("Na Segurança o bônus conta dentro do limite de +10. Aparece no Resumo e nos cartões das rolagens.", "cb-muted");
+}
+
+function readBonus(r) {
+  return {
+    name: String(r.name ?? "").trim(), target: r.target, value: Math.round(num(r.value)),
+    mode: r.mode === "advantage" || r.mode === "disadvantage" ? r.mode : null, active: r.active === true
+  };
+}
+
+async function addManualBonusOp(bankId) {
+  const r = await formDialog({ title: "Novo bônus do Mestre", html: bonusForm(), okLabel: "Criar", okIcon: "fa-solid fa-plus", classes: ["cb-bonus-dialog"] });
+  if (!r) return;
+  await act(bankId, "Bônus do Mestre", (b) => addManualBonus(b, readBonus(r)), { card: false });
+}
+
+async function editManualBonusOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  const old = bank?.manualBonuses.find((x) => x.id === dataset.bonusId);
+  if (!old) return;
+  const r = await formDialog({ title: `Editar bônus — ${old.name}`, html: bonusForm(old), okLabel: "Salvar", okIcon: "fa-solid fa-floppy-disk", classes: ["cb-bonus-dialog"] });
+  if (!r) return;
+  await act(bankId, "Bônus do Mestre", (b) => updateManualBonus(b, old.id, readBonus(r)), { card: false });
+}
+
+async function toggleManualBonusOp(bankId, dataset) {
+  await act(bankId, "Bônus do Mestre", (b) => {
+    const old = b.manualBonuses.find((x) => x.id === dataset.bonusId);
+    return updateManualBonus(b, dataset.bonusId, { active: !(old?.active === true) });
+  }, { card: false });
+}
+
+async function removeManualBonusOp(bankId, dataset) {
+  const bank = bankOf(bankId);
+  const old = bank?.manualBonuses.find((x) => x.id === dataset.bonusId);
+  if (!old) return;
+  const ok = await confirmDialog({ title: "Remover bônus", html: para(`Remover o bônus <strong>${esc(old.name)}</strong>?`), yesLabel: "Remover", danger: true });
+  if (ok) await act(bankId, "Bônus do Mestre", (b) => removeManualBonus(b, old.id), { card: false });
+}
+
+/* ---------------------------------- Plano do próximo descanso (D-396) ---------------------------------- */
+
+/** Número do descanso a que um plano novo se refere: o descanso parado, ou o próximo. */
+function planTarget(bank) {
+  return restInProgress(bank)?.rest ?? bank.clock.rest + 1;
+}
+
+/**
+ * Plano do Mestre para o próximo descanso do banco (ou vazio). O plano vale para UM descanso (`forRest`): depois
+ * que ele termina, o plano vence sozinho (não precisa apagar).
+ * @param {string} bankId @returns {object}
+ */
+export function getRestPlan(bankId) {
+  const all = game.settings.get(MODULE_ID, "restPlans");
+  const plan = clone(all?.[bankId] ?? {});
+  const bank = storage.getBank(bankId);
+  if (!bank || plan.forRest !== planTarget(bank)) return {};
+  return plan;
+}
+
+async function setRestPlan(bankId, plan) {
+  const all = clone(game.settings.get(MODULE_ID, "restPlans") ?? {});
+  if (plan) all[bankId] = plan;
+  else delete all[bankId];
+  await game.settings.set(MODULE_ID, "restPlans", all);
+  foundry.applications.instances.get(`cb-bank-${bankId}`)?.render();
+}
+
+/** Apaga o plano do próximo descanso (as escolhas valem para um descanso só). @param {string} bankId */
+export async function clearRestPlan(bankId) {
+  if (!game.user?.isGM) return;
+  const all = game.settings.get(MODULE_ID, "restPlans") ?? {};
+  if (Object.hasOwn(all, bankId)) await setRestPlan(bankId, null);
+}
+
+/**
+ * Opções do motor do descanso a partir do plano do Mestre (D-396): só negócios ainda em andamento, a investigação
+ * só num caso ainda aberto (bônus do fundador lido da ficha AGORA; sem ficha, a investigação é omitida com aviso)
+ * e a Sala no teste do investigador só num caso aberto.
+ * @param {object} bank @returns {{businessOpts?:object, founderInvestigation?:object, investigatorInterrogationCaseId?:string}}
+ */
+export function restPlanOptions(bank) {
+  const plan = getRestPlan(bank.id);
+  const out = {};
+  const entries = new Set(bank.businesses.map((b) => b.id));
+  const businessOpts = {};
+  for (const [id, o] of Object.entries(plan.businessOpts ?? {})) {
+    if (!entries.has(id)) continue;
+    const opt = {};
+    if (o.useSphinxAdvantage === true) opt.useSphinxAdvantage = true;
+    if (o.useGuildAdvantage === true) opt.useGuildAdvantage = true;
+    if (o.useDockFavor === true || o.useDockFavor === false) opt.useDockFavor = o.useDockFavor;
+    if (Object.keys(opt).length) businessOpts[id] = opt;
+  }
+  if (Object.keys(businessOpts).length) out.businessOpts = businessOpts;
+  const open = new Set(openCases(bank).map((k) => k.id));
+  const fi = plan.founderInvestigation;
+  if (fi && open.has(fi.caseId)) {
+    const skill = fi.skill === "ins" ? "ins" : "inv";
+    const bonus = typeof fi.founderBonus === "number" ? fi.founderBonus : founderInvestigationBonus(bank)?.[skill];
+    if (typeof bonus === "number") {
+      out.founderInvestigation = { caseId: fi.caseId, skill, founderBonus: bonus, useInterrogationRoom: fi.useInterrogationRoom === true };
+    } else {
+      ui.notifications?.warn("Investigação do fundador no descanso: a ficha do fundador não foi encontrada (investigação omitida).");
+    }
+  }
+  if (plan.investigatorInterrogationCaseId && open.has(plan.investigatorInterrogationCaseId)) {
+    out.investigatorInterrogationCaseId = plan.investigatorInterrogationCaseId;
+  }
+  return out;
+}
+
+/**
+ * Diálogo "Preparar o próximo descanso": por negócio, vantagem da Esfinge, da guilda e favor da doca; investigação
+ * do fundador (caso, perícia, Sala) e a Sala no teste do investigador. Grava o plano (setting restPlans).
+ * @param {string} bankId @returns {Promise<object|null>} plano gravado ou null (cancelado)
+ */
+export async function editRestPlan(bankId) {
+  const bank = bankOf(bankId);
+  if (!bank || !game.user?.isGM) return null;
+  const ctx = makeCtx();
+  const plan = getRestPlan(bankId);
+  const view = restPlanView(bank, plan, ctx);
+  const fb = founderInvestigationBonus(bank) ?? {};
+  let html = para("Escolhas que valem para o PRÓXIMO descanso longo deste banco (depois dele, o plano é apagado). Opção indisponível na hora é ignorada com um aviso.", "cb-muted");
+  if (view.hasBusinesses) {
+    html += `<h4>Testes de negócio</h4>`;
+    for (const b of view.businesses) {
+      let row = `<div class="cb-plan-business" data-entry-id="${esc(b.id)}"><strong>${esc(b.name)}</strong>`;
+      if (b.sphinx) row += field(`Vantagem da ${b.sphinx.name}${b.sphinx.available ? "" : " (em recarga)"}`, `<input type="checkbox" name="sphinx-${esc(b.id)}" ${b.sphinx.checked ? "checked" : ""} ${b.sphinx.available ? "" : "disabled"}>`, "Só quando ela (gerente) testa; 1× a cada 7 descansos.");
+      if (b.guild) row += field(`Vantagem da guilda (${b.guild.name})${b.guild.available ? "" : " (em recarga)"}`, `<input type="checkbox" name="guild-${esc(b.id)}" ${b.guild.checked ? "checked" : ""} ${b.guild.available ? "" : "disabled"}>`, "1× a cada 15 descansos.");
+      if (b.dock) {
+        row += field(`Favor da doca (${b.dock.name}, +2)${b.dock.available ? "" : " — já usado neste negócio"}`, select(`dock-${b.id}`, [
+          { value: "auto", label: "Automático (só se o +2 aumentar o progresso)" }, { value: "yes", label: "Usar" }, { value: "no", label: "Não usar" }
+        ], b.dock.value));
+      }
+      row += `<p class="cb-negative cb-both-warning${b.both ? "" : " cb-hidden"}">Esfinge e guilda no mesmo teste: vantagem não soma — uma delas será gasta à toa.</p></div>`;
+      html += row;
+    }
+  }
+  if (view.cases.length) {
+    const caseOpts = [{ value: "", label: "Não investigar" }, ...view.cases.map((k) => ({ value: k.id, label: k.name }))];
+    const fi = plan.founderInvestigation ?? {};
+    html += `<h4>Investigação do fundador</h4>`
+      + field("Caso", select("fiCase", caseOpts, view.founderInvestigation?.caseId ?? ""))
+      + field("Perícia", select("fiSkill", [
+        { value: "inv", label: `Inteligência (Investigação) ${fb.inv === undefined ? "" : signed(fb.inv)}` },
+        { value: "ins", label: `Sabedoria (Intuição) ${fb.ins === undefined ? "" : signed(fb.ins)}` }
+      ], fi.skill === "ins" ? "ins" : "inv"), "O bônus é lido da ficha na hora do descanso.");
+    if (view.room) {
+      html += field("Sala de Interrogatórios no teste do fundador", `<input type="checkbox" name="fiRoom" ${fi.useInterrogationRoom ? "checked" : ""}>`)
+        + field("Sala de Interrogatórios no teste do investigador", select("invRoom", [{ value: "", label: "Não usar" }, ...view.cases.map((k) => ({ value: k.id, label: k.name }))], view.investigatorRoomCaseId ?? ""));
+    }
+  }
+  if (!view.hasBusinesses && !view.cases.length) html += para("Nada a preparar: não há negócio com Esfinge/guilda/doca nem caso aberto.", "cb-muted");
+  const r = await formDialog({
+    title: `Preparar o próximo descanso — ${bank.name}`, html, okLabel: "Salvar plano", okIcon: "fa-solid fa-clipboard-check",
+    width: 560, classes: ["cb-rest-plan-dialog"],
+    extraButtons: [{ action: "clearPlan", label: "Limpar plano", icon: "fa-solid fa-eraser", type: "button" }],
+    onRender: (root) => {
+      const form = root.querySelector("form");
+      const update = () => {
+        for (const box of form.querySelectorAll(".cb-plan-business")) {
+          const id = box.dataset.entryId;
+          const both = form.elements[`sphinx-${id}`]?.checked && form.elements[`guild-${id}`]?.checked;
+          box.querySelector(".cb-both-warning")?.classList.toggle("cb-hidden", !both);
+        }
+      };
+      form.addEventListener("change", update);
+      update();
+    }
+  });
+  if (r === "clearPlan") {
+    await setRestPlan(bankId, null);
+    return {};
+  }
+  if (!r) return null;
+  const next = { businessOpts: {}, founderInvestigation: null, investigatorInterrogationCaseId: null };
+  for (const b of view.businesses) {
+    const o = {};
+    if (r[`sphinx-${b.id}`] === true) o.useSphinxAdvantage = true;
+    if (r[`guild-${b.id}`] === true) o.useGuildAdvantage = true;
+    if (r[`dock-${b.id}`] === "yes") o.useDockFavor = true;
+    if (r[`dock-${b.id}`] === "no") o.useDockFavor = false;
+    if (Object.keys(o).length) next.businessOpts[b.id] = o;
+  }
+  if (r.fiCase) next.founderInvestigation = { caseId: r.fiCase, skill: r.fiSkill === "ins" ? "ins" : "inv", useInterrogationRoom: r.fiRoom === true };
+  if (r.invRoom) next.investigatorInterrogationCaseId = r.invRoom;
+  next.forRest = planTarget(bankOf(bankId) ?? bank);
+  await setRestPlan(bankId, next);
+  ui.notifications.info("Plano do próximo descanso salvo.");
+  return next;
+}
+
 /** Ações por nome (data-action). */
 export const OPS = Object.freeze({
   advanceRest, abortRest, postSummary, toggleFounder, upgradeLevel, creditLetter, overdraft,
   repayOverdraft: repayOverdraftOp, repayDebt, transfer, deleteBank, narratedAssault, recoverStolen: recoverDialog,
-  hire, hireExtra, hireCustom, promote, removeStaff: removeStaffOp, toggleSuspect, cancelWork, skeletons,
+  hire, hireExtra, hireCustom, promote, removeStaff: removeStaffOp, cancelWork, skeletons,
   addItem: addItemOp, removeItem: removeItemOp, changeVault, buyEnchantment: buyEnchantmentOp, freeEnchantment,
   buyDefense: buyDefenseOp, removeDefense: removeDefenseOp, damageVault: damageVaultOp, repairVault: repairVaultOp,
   toggleOffer, toggleDishonest, startBusiness: startBusinessOp, cancelBusiness: cancelBusinessOp, customBusiness,
   editCustomBusiness: customBusiness, deleteCustomBusiness,
   presentClient, removeClient: removeClientOp, ownerWithdraw: ownerWithdrawOp, setReturnDate, usePerk, customClient,
-  buyModule: buyModuleOp
+  buyModule: buyModuleOp,
+  // v1.1 (U1)
+  acceptIncludedVault: acceptIncludedOp, repairDefense: repairDefenseOp, clientBroker,
+  investigateCase, accuseSuspect, askOracle: askOracleOp, useDoppelganger: doppelgangerOp, watchSuspect: watchSuspectOp,
+  closeCase: closeCaseOp, setCaseLoss: setCaseLossOp,
+  adjustDeposit: adjustDepositOp, addManualBonus: addManualBonusOp, editManualBonus: editManualBonusOp,
+  toggleManualBonus: toggleManualBonusOp, removeManualBonus: removeManualBonusOp,
+  restPlan: (bankId) => editRestPlan(bankId)
 });
+
+/**
+ * Ações que são só do Mestre (B3: não oferecer aos jogadores donos de banco). As demais poderão ser abertas aos
+ * donos com as restrições da B3 (ex.: descanso só com confirmação do Mestre).
+ */
+export const GM_ONLY_OPS = Object.freeze([
+  "deleteBank", "narratedAssault", "recoverStolen", "skeletons", "damageVault", "repairVault", "removeDefense",
+  "toggleOffer", "toggleDishonest", "customBusiness", "editCustomBusiness", "deleteCustomBusiness", "customClient",
+  "hireCustom", "removeStaff", "abortRest", "cancelBusiness", "removeClient", "ownerWithdraw", "setReturnDate",
+  // Casos: o segredo e as decisões do caso são do Mestre (D-359)
+  "accuseSuspect", "askOracle", "useDoppelganger", "watchSuspect", "closeCase", "setCaseLoss", "investigateCase",
+  // B4/B5 e plano do descanso
+  "adjustDeposit", "addManualBonus", "editManualBonus", "toggleManualBonus", "removeManualBonus", "restPlan"
+]);
 

@@ -19,3 +19,15 @@ describe("sintaxe dos arquivos do módulo", () => {
     expect(() => execFileSync(process.execPath, ["--check", file], { stdio: "pipe" })).not.toThrow();
   });
 });
+
+// Um comentário /** sem o fecho */ pode "engolir" os imports e ainda compilar (o fecho de um comentário
+// seguinte fecha tudo): o módulo carrega, mas os nomes importados não existem.
+describe("imports fora de comentários", () => {
+  const files = mjsFiles(path.resolve("scripts"));
+  it.each(files.map((f) => [path.relative(process.cwd(), f)]))("%s: nenhum import dentro de comentário", (file) => {
+    const src = fs.readFileSync(file, "utf8");
+    const all = src.match(/^import\s/gm)?.length ?? 0;
+    const live = src.replace(/\/\*[\s\S]*?\*\//g, "").match(/^import\s/gm)?.length ?? 0;
+    expect(live).toBe(all);
+  });
+});

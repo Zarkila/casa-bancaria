@@ -1,11 +1,17 @@
-<p>Cofre atual: <strong>{{current}}</strong>. O cofre novo fica pronto no fim da obra e <strong>perde todos os encantamentos</strong> do antigo.</p>
+<p>Cofre atual: <strong>{{current}}</strong>. <strong>Ampliar</strong> (mesmo material) mantém os encantamentos e custa só a diferença;
+  <strong>trocar de material</strong> perde todos os encantamentos. A capacidade limita só os depósitos da cidade e dos clientes
+  (hoje {{limited}}); o ouro, as gemas e os objetos do fundador ficam fora do limite.</p>
+{{#if credit}}<p class="cb-callout cb-credit-reminder"><i class="fa-solid fa-tree"></i> {{credit.text}}</p>{{/if}}
 <table class="cb-table cb-compact cb-vault-options">
-  <thead><tr><th></th><th>Cofre</th><th>CA</th><th>PV</th><th>Capacidade</th><th>Segurança</th><th>Custo</th><th>Obra</th><th>Notas</th></tr></thead>
+  <thead><tr><th></th><th>Cofre</th><th>Tipo</th><th>CA</th><th>PV</th><th>Capacidade</th><th>Segurança</th><th>Custo</th><th>Obra</th><th>Notas</th></tr></thead>
   <tbody>
   {{#each rows}}
-  <tr class="{{#if current}}cb-current{{/if}}">
-    <td><input type="radio" name="vault" value="{{value}}" {{#if current}}disabled{{/if}}></td>
-    <td>{{name}}</td><td>{{ac}}</td><td>{{hp}}</td><td>{{capacity}}</td><td>{{security}}</td><td>{{cost}}</td><td>{{rests}} desc.</td><td class="cb-muted">{{notes}}</td>
+  <tr class="{{#if current}}cb-current{{/if}}{{#unless fits}} cb-too-small{{/unless}}" data-vault="{{value}}">
+    <td><input type="radio" name="vault" value="{{value}}" {{#if disabled}}disabled{{/if}}></td>
+    <td>{{name}}{{#if current}} <span class="cb-muted">(atual)</span>{{/if}}</td><td class="cb-muted cb-vault-kind">{{kind}}</td><td>{{ac}}</td><td>{{hp}}</td>
+    <td>{{capacity}}{{#unless fits}} <span class="cb-negative" data-tooltip="Os depósitos da cidade e dos clientes não cabem">não cabe</span>{{/unless}}</td><td>{{security}}</td>
+    <td class="cb-vault-cost">{{cost}}{{#if fullPrice}} <s class="cb-muted">{{fullPrice}}</s>{{/if}}{{#if credit}}<br><span class="cb-muted">crédito {{credit}}</span>{{/if}}</td>
+    <td>{{rests}} desc.</td><td class="cb-muted cb-vault-notes">{{notes}}</td>
   </tr>
   {{/each}}
   </tbody>

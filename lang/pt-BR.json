@@ -11,6 +11,12 @@
       "autoRestPrompt": {
         "name": "Perguntar no descanso longo do fundador",
         "hint": "Quando o personagem fundador de um banco fizer um descanso longo na ficha, o mestre recebe a pergunta \"Avançar o banco um descanso longo?\". Desligado, use o botão manual de descanso do banco."
+      },
+      "banksBackup": {
+        "name": "Cópia de segurança dos bancos (antes da migração)"
+      },
+      "restPlans": {
+        "name": "Plano do próximo descanso de cada banco"
       }
     },
     "rest": {
@@ -58,7 +64,34 @@
       "clientes": "Clientes",
       "modulos": "Módulos",
       "obras": "Obras",
-      "historico": "Histórico"
+      "historico": "Histórico",
+      "casos": "Casos",
+      "mestre": "Mestre"
+    },
+    "restWindow": {
+      "title": "Descanso longo",
+      "statusStarting": "Preparando o descanso…",
+      "statusRoll": "Esperando você apertar “Rolar”.",
+      "statusSecretRoll": "Rolagem secreta do Mestre: esperando “Rolar”.",
+      "statusDecision": "Esperando a sua decisão.",
+      "statusRunning": "Aplicando os efeitos…",
+      "statusNotices": "Avisos do descanso: responda agora ou deixe para depois.",
+      "statusSummary": "Descanso concluído. Confira o resumo e envie ao chat.",
+      "statusPausedSummary": "O descanso foi interrompido.",
+      "success": "Sucesso (por {margin})",
+      "failure": "Falha (por {margin})",
+      "manualLine": "Bônus do Mestre em “{label}”: {value} ({reason}).",
+      "noReason": "sem motivo informado",
+      "paused": "A Casa Bancária: o descanso longo ficou parado. Use “Continuar descanso” no banco para reabrir a janela de onde parou.",
+      "busy": "A janela deste descanso já está aberta.",
+      "noteResumed": "O “antes” é o momento em que esta janela foi aberta (o descanso já estava em andamento).",
+      "aborted": "O descanso foi interrompido pelo Mestre.",
+      "notStarted": "A Casa Bancária: a janela foi fechada antes de o descanso ser gravado — nada mudou no banco. Avance o descanso de novo quando quiser.",
+      "closedAfterRest": "A Casa Bancária: o descanso já foi aplicado e gravado; o cartão de resumo não foi enviado ao chat (avisos não respondidos foram deixados para depois)."
+    },
+    "migration": {
+      "done": "A Casa Bancária: {count} banco(s) atualizado(s) para a versão 1.1 ({names}). Uma cópia de segurança dos dados antigos foi guardada antes.",
+      "failed": "A Casa Bancária: não foi possível atualizar estes bancos (os dados antigos foram mantidos): {names}. Veja o console (F12)."
     }
   }
 }

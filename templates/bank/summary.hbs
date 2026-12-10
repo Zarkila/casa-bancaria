@@ -34,6 +34,18 @@
     <button type="button" class="cb-btn cb-btn-danger cb-push-right" data-action="deleteBank"><i class="fa-solid fa-trash"></i> Excluir banco</button>
   </div>
 
+  {{#if summary.manual.any}}
+  <div class="cb-manual-badge-row">
+    <a class="cb-manual-badge" data-action="tab" data-group="primary" data-tab="mestre" data-tooltip="Bônus do Mestre: {{summary.manual.names}}">{{summary.manual.badge}}</a>
+    <span class="cb-muted">{{summary.manual.names}}</span>
+  </div>
+  {{/if}}
+  {{#if summary.vaultCredit}}
+  <div class="cb-card cb-credit-reminder">
+    <i class="fa-solid fa-tree"></i> <strong>Cofre de carvalho incluso no nível:</strong> {{summary.vaultCredit.text}}
+    <a data-action="tab" data-group="primary" data-tab="cofre">Ver na aba Cofre</a>
+  </div>
+  {{/if}}
   {{#if summary.alerts.length}}
   <div class="cb-card cb-alerts">
     <h3><i class="fa-solid fa-triangle-exclamation"></i> Alertas</h3>
@@ -49,7 +61,9 @@
         <dt>Descanso atual</dt><dd class="cb-rest">nº {{summary.rest}}</dd>
         <dt>Abertura</dt><dd>{{summary.openedText}}</dd>
         <dt>CD de assalto</dt><dd>{{summary.assault.dc}} · d6 a cada 7: {{summary.assault.faces}}</dd>
-        <dt>Renda dos depósitos</dt><dd>{{summary.income.rate}} → {{summary.income.city}} por ciclo</dd>
+        <dt>Renda dos depósitos</dt><dd>{{summary.income.rate}} → {{summary.income.city}} por ciclo
+          <span class="cb-muted cb-rate-parts">({{#each summary.income.parts}}{{label}} {{value}}{{#unless @last}} + {{/unless}}{{/each}}{{#if summary.income.capped}}; soma {{summary.income.uncapped}}, teto {{summary.income.max}}{{/if}})</span></dd>
+        {{#if summary.openCases}}<dt>Casos abertos</dt><dd><a data-action="tab" data-group="primary" data-tab="casos">{{summary.openCases}}</a></dd>{{/if}}
       </dl>
     </div>
     <div class="cb-card">
@@ -65,9 +79,10 @@
     <div class="cb-card">
       <h3><i class="fa-solid fa-shield-halved"></i> Segurança <span class="cb-big-number">{{summary.security.total}}</span></h3>
       <ul class="cb-parts">
-        {{#each summary.security.parts}}<li><span>{{label}}</span><span class="{{#if negative}}cb-negative{{/if}}">{{value}}</span></li>{{/each}}
+        {{#each summary.security.parts}}<li class="{{#if manual}}cb-part-manual{{/if}}"><span>{{#if manual}}<span class="cb-manual-flag" data-tooltip="Bônus manual do Mestre">⚑ manual</span> {{/if}}{{label}}</span><span class="{{#if negative}}cb-negative{{/if}}">{{value}}</span></li>{{/each}}
       </ul>
       {{#if summary.security.capped}}<p class="cb-muted">Soma {{summary.security.uncapped}}; limite +{{summary.security.cap}}.</p>{{/if}}
+      {{#if summary.security.modeNames.length}}<p class="cb-manual-note">⚑ No teste de assalto: {{#each summary.security.modeNames}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}{{#if summary.security.mode}} → {{summary.security.mode}}{{else}} → se anulam{{/if}}.</p>{{/if}}
     </div>
     <div class="cb-card">
       <h3><i class="fa-solid fa-coins"></i> Dinheiro</h3>
@@ -83,10 +98,11 @@
         {{#if summary.overdraft}}<dt>Saque a quitar</dt><dd class="cb-negative">{{summary.overdraft}}</dd>{{/if}}
       </dl>
       <div class="cb-capacity">
-        <div class="cb-capacity-label"><span>Cofre: {{summary.capacity.used}} de {{summary.capacity.max}}</span><span>livre {{summary.capacity.free}}</span></div>
+        <div class="cb-capacity-label"><span>Depósitos no cofre (cidade + clientes): {{summary.capacity.used}} de {{summary.capacity.max}}</span><span>livre {{summary.capacity.free}}</span></div>
         {{#unless summary.capacity.unlimited}}
         <div class="cb-bar {{#if summary.capacity.full}}cb-bar-full{{/if}}"><div class="cb-bar-fill" style="width: {{summary.capacity.percent}}%"></div></div>
         {{/unless}}
+        <p class="cb-muted cb-outside-limit">Ouro, gemas e objetos do fundador: {{summary.capacity.outside}} — fora do limite.</p>
       </div>
     </div>
   </div>

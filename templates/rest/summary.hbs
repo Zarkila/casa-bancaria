@@ -1,0 +1,61 @@
+<section class="cb-rest-summary">
+  <h3><i class="fa-solid fa-book-open"></i> Resumo do descanso nº {{summary.rest}}</h3>
+  {{#if summary.note}}<p class="cb-rest-muted">{{summary.note}}</p>{{/if}}
+
+  <h4>Ouro e depósitos</h4>
+  <table class="cb-rest-diff">
+    <thead><tr><th></th><th>Antes</th><th>Depois</th><th>Mudança</th></tr></thead>
+    <tbody>
+      {{#each summary.money}}
+      <tr><td>{{label}}</td><td>{{before}}</td><td>{{after}}</td>
+        <td class="{{#if positive}}cb-up{{/if}}{{#if negative}}cb-down{{/if}}">{{delta}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <h4>Negócios</h4>
+  {{#if summary.hasBusinesses}}
+  <table class="cb-rest-diff cb-rest-business-diff">
+    <thead><tr><th>Negócio</th><th>Progresso antes</th><th>Depois</th><th></th></tr></thead>
+    <tbody>
+      {{#each summary.businesses}}
+      <tr class="{{#if changed}}cb-changed{{/if}}"><td>{{name}}</td><td>{{before}}</td><td>{{after}}</td><td>{{note}}</td></tr>
+      {{/each}}
+    </tbody>
+  </table>
+  {{else}}<p class="cb-rest-muted">Nenhum negócio em andamento.</p>{{/if}}
+
+  <h4>Suspeitos e casos</h4>
+  {{#if summary.hasCases}}
+  <ul class="cb-rest-list">
+    {{#each summary.cases}}<li>{{#if isNew}}<em class="cb-rest-tag">novo</em> {{/if}}<strong>{{name}}</strong> — suspeitos: {{suspects}}</li>{{/each}}
+    {{#each summary.closedCases}}<li><strong>{{this}}</strong> — encerrado</li>{{/each}}
+  </ul>
+  {{else}}<p class="cb-rest-muted">Nenhum caso aberto.</p>{{/if}}
+
+  <h4>Vagas abertas</h4>
+  {{#if summary.noVacancies}}<p class="cb-rest-muted">Nenhuma vaga aberta.</p>{{else}}
+  <ul class="cb-rest-list">
+    {{#each summary.vacancies}}<li class="{{#if changed}}cb-changed{{/if}}">{{role}}: {{after}}{{#if changed}} (antes {{before}}){{/if}}</li>{{/each}}
+  </ul>
+  {{/if}}
+  {{#if summary.left.length}}<p>Saíram da equipe: {{#each summary.left}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.</p>{{/if}}
+
+  {{#if summary.hasLedger}}
+  <h4>Movimentos do descanso</h4>
+  <ul class="cb-rest-list cb-rest-ledger">
+    {{#each summary.ledger}}<li><span>{{text}}</span>{{#if amount}} <strong class="{{#if positive}}cb-up{{/if}}{{#if negative}}cb-down{{/if}}">{{amount}}</strong>{{/if}}</li>{{/each}}
+  </ul>
+  {{/if}}
+  {{#if summary.extra.length}}
+  <h4>Fichas e bônus do Mestre</h4>
+  <ul class="cb-rest-list">{{#each summary.extra}}<li>{{this}}</li>{{/each}}</ul>
+  {{/if}}
+
+  {{#unless finished}}{{#if isGM}}
+  <div class="cb-rest-summary-buttons">
+    <button type="button" class="cb-rest-send" data-action="cbSend"><i class="fa-solid fa-paper-plane"></i> Confirmar e enviar ao chat</button>
+    <button type="button" class="cb-rest-close" data-action="cbCloseSummary"><i class="fa-solid fa-xmark"></i> Fechar sem enviar</button>
+  </div>
+  {{/if}}{{/unless}}
+</section>
