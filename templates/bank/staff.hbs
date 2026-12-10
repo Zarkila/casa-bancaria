@@ -49,6 +49,7 @@
         <td>{{salary}}</td>
         <td>{{status}}{{#if promotion}}<br><span class="cb-muted">{{promotion}}</span>{{/if}}</td>
         <td class="cb-row-actions">
+          {{#if canRename}}<button type="button" class="cb-icon-btn" data-action="renameStaff" data-staff-id="{{id}}" data-tooltip="Editar nome" aria-label="Editar nome"><i class="fa-solid fa-pen"></i></button>{{/if}}
           {{#if canPromote}}<button type="button" class="cb-icon-btn" data-action="promote" data-staff-id="{{id}}" data-tooltip="Promover / trocar"><i class="fa-solid fa-arrow-up"></i></button>{{/if}}
           {{#if discoverable}}<button type="button" class="cb-icon-btn" data-action="skeletons" data-tooltip="Foram descobertos"><i class="fa-solid fa-skull"></i></button>{{/if}}
           <button type="button" class="cb-icon-btn cb-danger" data-action="removeStaff" data-staff-id="{{id}}" data-tooltip="Remover (morte, prisão, saída)"><i class="fa-solid fa-user-minus"></i></button>

@@ -735,6 +735,24 @@ export function hireStaff(bank, spec, ctx, payOpts = { source: "vault" }) {
   return { bank: next, events, pending: [], staff: member, item: started.item };
 }
 
+/** Atualiza o nome de um funcionário normal e, se ainda estiver chegando, o nome usado na obra. */
+export function renameStaff(bank, staffId, value) {
+  const next = clone(bank);
+  const member = findStaff(next, staffId);
+  if (member.extraordinaryId) throw new RuleError("NORMAL_STAFF_ONLY", "Escolha um funcionário comum da equipe.");
+  const name = value.trim();
+  if (!name) throw new RuleError("INVALID_NAME", "Informe o nome do funcionário.");
+  const previous = member.name;
+  member.name = name;
+  const hire = next.construction.find((work) => work.kind === "hire" && work.targetId === staffId);
+  if (hire) hire.data = { ...hire.data, name };
+  return {
+    bank: next,
+    events: [{ type: "staff-renamed", staffId, text: `${previous} agora se chama ${name}.` }],
+    pending: []
+  };
+}
+
 /**
  * Conclui uma contratação (obra "hire"): o novo passa a ativo; quem ele substitui sai (D-26).
  * @param {object} bank @param {object} item obra de kind "hire" (já fora da fila ou não)

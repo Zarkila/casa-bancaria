@@ -321,6 +321,7 @@ function staffView(bank, ctx) {
       roleId: s.role,
       category: extra ? `Extraordinário: ${extra.name}${extra.custom ? " (personalizado)" : ""}` : cat.tiers[s.tier]?.name ?? s.tier,
       extraordinary: !!extra,
+      canRename: !s.extraordinaryId,
       count: (s.count ?? 1) > 1 ? s.count : null,
       perUnit: extra?.perUnit === true,
       salary: searching ? "—" : fmtPo(lines.get(s.id) ?? 0),

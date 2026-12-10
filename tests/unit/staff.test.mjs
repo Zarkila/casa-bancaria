@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   requiredStaff, activeStaff, vacancies, vacancyEffects, roleBenefit, managerTestBonus, incomeRate,
   depositsUsableAsCapital, payroll, payrollLines, extraordinaryOf, hasExtraordinary, staffReminders,
-  managerRecommendation, hireQuote, hireStaff, completeHire, cancelHire, removeStaff, setSuspect,
+  managerRecommendation, hireQuote, hireStaff, renameStaff, completeHire, cancelHire, removeStaff, setSuspect,
   extraordinaryEffects, incomeRateInfo, investigatorInfo, investigatorBonus, clientScarers, extraAdvantages,
   extraAdvantageKey, useExtraAdvantage
 } from "../../scripts/rules/staff.mjs";
@@ -133,6 +133,34 @@ describe("staff — exigência e vagas", () => {
     const r = removeStaff(full, "tesoureiro-1", "morte");
     expect(incomeRate(r.bank)).toBe(0);
     expect(depositsUsableAsCapital(r.bank)).toBe(false);
+  });
+});
+
+describe("nome dos funcionários comuns", () => {
+  it("permite nomear quem já estava na equipe e conserva a identidade do funcionário", () => {
+    const bank = mkBank();
+    const member = bank.staff[0];
+    const out = renameStaff(bank, member.id, "  Amália  ");
+    expect(out.bank.staff[0]).toEqual({ ...member, name: "Amália" });
+    expect(bank.staff[0].name).toBe(member.name);
+  });
+
+  it("atualiza o nome em uma contratação ainda em andamento", () => {
+    const bank = mkBank();
+    const hired = hireStaff(bank, { role: "escriba", tier: "comum", name: "Joana" });
+    const renamed = renameStaff(hired.bank, hired.staff.id, "Joana da Ponte").bank;
+    expect(renamed.construction.find((work) => work.id === hired.item.id).data.name).toBe("Joana da Ponte");
+    expect(rests(renamed, 1).staff.find((member) => member.id === hired.staff.id)).toMatchObject({
+      name: "Joana da Ponte", status: "ativo"
+    });
+  });
+
+  it("recusa nome vazio, funcionário inexistente e extraordinário", () => {
+    const extra = xo("gerente", "vampiro-banqueiro");
+    const bank = mkBank({ staff: [st("guarda"), extra] });
+    expect(code(() => renameStaff(bank, bank.staff[0].id, "   "))).toBe("INVALID_NAME");
+    expect(code(() => renameStaff(bank, "inexistente", "Joana"))).toBe("NOT_FOUND");
+    expect(code(() => renameStaff(bank, extra.id, "Joana"))).toBe("NORMAL_STAFF_ONLY");
   });
 });
 

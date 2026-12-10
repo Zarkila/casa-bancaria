@@ -34,7 +34,7 @@ import { clone, RuleError, roundPo } from "../../rules/util.mjs";
 import { uniqueId } from "../../rules/state.mjs";
 import { depositToVault, withdrawFromVault, addItem, removeItem, vaultContents } from "../../rules/funds.mjs";
 import { startLevelUpgrade, cancelConstruction } from "../../rules/construction.mjs";
-import { hireStaff, hireQuote, removeStaff, cancelHire } from "../../rules/staff.mjs";
+import { hireStaff, hireQuote, renameStaff, removeStaff, cancelHire } from "../../rules/staff.mjs";
 import {
   buyVault, buyEnchantment, grantClientEnchantment, damageVault, repairVault, vaultStats, vaultQuote, vaultCredit,
   acceptIncludedVault
@@ -183,6 +183,7 @@ export const EXEC = Object.freeze({
     }
     return paidRun(b, c, a.source, cost, (bb, cc, payOpts) => hireStaff(bb, spec, cc, payOpts));
   },
+  renameStaff: Object.assign((b, c, a) => renameStaff(b, str(a.staffId), str(a.name)), { card: false }),
   cancelWork: (b, c, a) => (a.kind === "hire" ? cancelHire(b, str(a.workId), c) : cancelConstruction(b, str(a.workId))),
   addItem: (b, c, a) => addItem(b, { name: str(a.name), value: num(a.value) }, c),
   removeItem: (b, c, a) => removeItem(b, str(a.itemId), c),
@@ -667,13 +668,26 @@ async function promote(bankId, dataset) {
   const cat = makeCtx().catalog;
   const html = para(`${esc(member.name || cat.roles[member.role].name)} (${esc(cat.tiers[member.tier]?.name)}) continua trabalhando até o novo chegar.`)
     + field("Nova categoria", select("tier", tierOptions(cat, cat.tiers[member.tier]?.order ?? -1)))
+    + field("Nome do substituto", textInput("name", "", "opcional"))
     + paySelect(bank) + `<p class="cb-preview cb-callout"></p>`;
   const r = await formDialog({
     title: "Promover / trocar", html, okLabel: "Contratar substituto", okIcon: "fa-solid fa-arrow-up",
     onRender: (root) => hirePreviewHook(root, (f) => ({ role: member.role, tier: f.elements.tier.value }))
   });
   if (!r) return;
-  await run(bankId, "Promoção", "hire", { spec: { role: member.role, tier: r.tier, replacesId: member.id }, source: sourceOf(r) });
+  const spec = { role: member.role, tier: r.tier, replacesId: member.id, name: str(r.name) };
+  await run(bankId, "Promoção", "hire", { spec, source: sourceOf(r) });
+}
+
+async function renameStaffOp(bankId, dataset) {
+  const member = bankOf(bankId)?.staff.find((s) => s.id === dataset.staffId);
+  if (!member || member.extraordinaryId) return;
+  const r = await formDialog({
+    title: "Nome do funcionário", html: field("Nome", textInput("name", member.name)),
+    okLabel: "Salvar", okIcon: "fa-solid fa-floppy-disk"
+  });
+  if (!r) return;
+  await run(bankId, "Nome do funcionário", "renameStaff", { staffId: member.id, name: str(r.name) });
 }
 
 async function removeStaffOp(bankId, dataset) {
@@ -1556,7 +1570,7 @@ export async function editRestPlan(bankId) {
 export const OPS = Object.freeze({
   advanceRest, abortRest, postSummary, toggleFounder, upgradeLevel, creditLetter, overdraft,
   repayOverdraft: repayOverdraftOp, repayDebt, transfer, deleteBank, narratedAssault, recoverStolen: recoverDialog,
-  hire, hireExtra, hireCustom, promote, removeStaff: removeStaffOp, cancelWork, skeletons,
+  hire, hireExtra, hireCustom, promote, renameStaff: renameStaffOp, removeStaff: removeStaffOp, cancelWork, skeletons,
   addItem: addItemOp, removeItem: removeItemOp, changeVault, buyEnchantment: buyEnchantmentOp, freeEnchantment,
   buyDefense: buyDefenseOp, removeDefense: removeDefenseOp, damageVault: damageVaultOp, repairVault: repairVaultOp,
   toggleOffer, toggleDishonest, startBusiness: startBusinessOp, cancelBusiness: cancelBusinessOp, customBusiness,
