@@ -637,7 +637,7 @@ const LEDGER_NAMES = {
   "fundacao": "Fundação", "pagamento": "Pagamento", "receita": "Receita", "overflow": "Cofre cheio",
   "deposito-fundador": "Depósito do fundador", "saque-fundador": "Saque do fundador",
   "ajuste-manual": "Ajuste manual (Mestre)", "recuperacao": "Recuperação (caso)", "reparo": "Reparo de defesa",
-  "despesa-caso": "Despesa de caso"
+  "despesa-caso": "Despesa de caso", "assalto": "Assalto"
 };
 
 function historyView(bank) {

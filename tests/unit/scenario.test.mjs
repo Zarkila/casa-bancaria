@@ -129,7 +129,7 @@ describe("cenário — Casa de Câmbio da fundação ao primeiro lucro", () => {
     const vault = bank.ledger.filter((l) => l.source === "vault").map((l) => [l.rest, l.type, l.amount]);
     expect(vault).toEqual([
       [9, "capital-negocio", -300], [9, "folha", -60], [12, "renda-depositos", 90], [12, "negocio-concluido", 644],
-      [12, "reposicao-depositos", -44], [19, "renda-depositos", 100], [19, "assalto", -143]
+      [12, "reposicao-depositos", -44], [19, "renda-depositos", 100], [19, "assalto", -343]
     ]);
   });
 });
@@ -207,7 +207,7 @@ describe("cenário — Grande Banco com dois negócios", () => {
     expect(bank.funds.founder).toBe(38216);
     const after = bank.ledger.filter((l) => l.rest > 20).map((l) => [l.rest, l.type, l.amount]);
     expect(after).toEqual([
-      [21, "renda-depositos", 1750], [21, "assalto", -2634], [22, "negocio-concluido", 4600], [23, "negocio-concluido", 9910]
+      [21, "renda-depositos", 1750], [21, "assalto", -6134], [22, "negocio-concluido", 4600], [23, "negocio-concluido", 9910]
     ]);
   });
 });

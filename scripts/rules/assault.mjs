@@ -301,7 +301,6 @@ function applyLosses(bank, losses, reason, c) {
   if (losses.founder > 0) {
     next.funds.founder -= losses.founder;
     const text = `${reason}: ${losses.founder} po do fundador levados do cofre.`;
-    next.ledger.push({ rest: next.clock.rest, type: "assalto", amount: -losses.founder, source: "vault", text });
     events.push({ type: "founder-loss", amount: losses.founder, reason, text });
   }
   if (losses.city > 0) {
@@ -315,6 +314,11 @@ function applyLosses(bank, losses, reason, c) {
     next = r.bank;
     events.push(...r.events);
     pending.push(...r.pending);
+  }
+  const coins = losses.founder + losses.city + sum(Object.values(losses.clients));
+  if (coins > 0) {
+    const text = `${reason}: ${coins} po em moedas levados do cofre (${lossLines(bank, losses)}).`;
+    next.ledger.push({ rest: next.clock.rest, type: "assalto", amount: -coins, source: "vault", text });
   }
   return { bank: next, events, pending };
 }

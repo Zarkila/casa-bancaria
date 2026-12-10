@@ -183,7 +183,7 @@ describe("resolução do assalto", () => {
     expect(r.bank.funds.founder).toBe(900);
     expect(r.bank.deposits.city).toBe(1800);
     expect(depositDebt(r.bank).city).toBe(200);
-    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "assalto", amount: -100, source: "vault" });
+    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "assalto", amount: -300, source: "vault" });
     expect(r.events.map((e) => e.type)).toEqual(["assault-roll", "assault-losses", "founder-loss", "depositor-loss"]);
     expect(r.events[1].text).toMatch(/fundador 100 po; depósitos da cidade 200 po/);
     expect(r.pending).toEqual([]);
@@ -224,6 +224,7 @@ describe("resolução do assalto", () => {
     expect(r.losses.clients).toEqual({ d: 100, n: 200, r: 0 });
     expect(r.losses.founder).toBe(100);
     expect(r.bank.clients.map((x) => x.amount)).toEqual([900, 1800, 0]);
+    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "assalto", amount: -400 });
     expect(depositDebt(r.bank).clients).toEqual({ d: 200 });
     expect(r.pending.map((p) => p.kind)).toEqual(["client-favor"]);
     expect(r.events.map((e) => e.type)).toContain("client-loss-multiplied");
@@ -437,7 +438,14 @@ describe("assalto narrado", () => {
     expect(r.bank.deposits.city).toBe(1800);
     expect(r.bank.funds.items).toEqual([]);
     expect(depositDebt(r.bank)).toMatchObject({ city: 200, clients: { d: 200 } });
+    expect(r.bank.ledger.at(-1)).toMatchObject({ type: "assalto", amount: -400 });
     expect(r.events[0].text).toMatch(/400 po em moedas/);
+  });
+
+  it("registra as moedas roubadas mesmo com o saldo do fundador zerado", () => {
+    const bank = mkBank({ founder: 0, city: 2000 });
+    const out = applyNarratedTheft(bank, { amount: 250 });
+    expect(out.bank.ledger.at(-1)).toMatchObject({ type: "assalto", amount: -250 });
   });
 
   it("[R-ASS-16] divisão exata (maiores restos) e limites", () => {
