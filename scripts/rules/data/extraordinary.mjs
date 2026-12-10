@@ -14,7 +14,7 @@
  *   effects .................... efeitos estruturados (abaixo)
  *   byRole ..................... (opcional, D-313) efeitos que só valem numa função: {função: efeitos}. Hoje só o
  *                                Modron (escriba: ignora Fraude e Fiscal à metade; tesoureiro: renda 7%).
- *                                `effects` traz a união, para o código da v1.0 (ver "LEGADO" abaixo).
+ *                                Leia os efeitos com staff.extraordinaryEffects(def, função).
  *
  * Chaves de efeito (todas opcionais):
  *   managerBonus ............ bônus nos testes de negócio quando ocupa a vaga de gerente
@@ -69,10 +69,9 @@
  *                              verdadeira), limitado por visionsOncePer
  *   visionsOncePer .......... só tem visões uma vez a cada N descansos longos
  *
- * LEGADO v1.0 (D-312; lido pelo código antigo até a etapa indicada; a regra nova está na chave nova ao lado):
- *   sentimentalObjectPerBusiness (Bruxa; a G04 já usa sentimentalObjectOn nas complicações, mas
- *   scripts/rules/business.mjs — G03 — ainda lê esta chave ao iniciar negócio; sai quando aquele trecho sair) ·
- *   effects.ignoreFraud/fiscalLossReduction/incomeRate do Modron (G03/G04 passam a ler byRole).
+ * As chaves legadas da v1.0 (D-312) saíram na G06: `sentimentalObjectPerBusiness` da Bruxa (agora só
+ *   `sentimentalObjectOn`) e a união dos efeitos do Modron em `effects` (agora só `byRole`, lido por
+ *   staff.extraordinaryEffects).
  */
 import { deepFreeze } from "./freeze.mjs";
 
@@ -163,7 +162,7 @@ export const EXTRAORDINARY = deepFreeze({
     perUnit: false,
     advantageText: "Como escriba, ignora Fraude e reduz as perdas com o Fiscal à metade; como tesoureiro, renda de 7%",
     priceText: "Segue as regras à risca: o banco não aceita negócios de risco alto",
-    effects: { refusesHighRisk: true, ignoreFraud: true, fiscalLossReduction: 0.5, incomeRate: 0.07 },
+    effects: { refusesHighRisk: true },
     byRole: {
       escriba: { ignoreFraud: true, fiscalLossReduction: 0.5 },
       tesoureiro: { incomeRate: 0.07 }
@@ -239,7 +238,7 @@ export const EXTRAORDINARY = deepFreeze({
     perUnit: false,
     advantageText: "Calote um grau menos grave",
     priceText: "Cobra um objeto de valor sentimental em toda complicação média ou grave",
-    effects: { calotSeverityShift: -1, sentimentalObjectOn: ["media", "grave"], sentimentalObjectPerBusiness: true }
+    effects: { calotSeverityShift: -1, sentimentalObjectOn: ["media", "grave"] }
   },
   "dao-contador-de-gemas": {
     id: "dao-contador-de-gemas",

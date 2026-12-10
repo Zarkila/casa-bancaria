@@ -186,7 +186,7 @@ describe("vagas abertas", () => {
 // ---------------------------------------------------------------- Extraordinários (p.2–3)
 describe("funcionários extraordinários", () => {
   // [rid, id, nome, funções, custo (po|null), texto de contratação, folha, texto da folha, efeitos esperados]
-  // Chaves marcadas "legado" são lidas pelo código da v1.0 até a etapa indicada (ver extraordinary.mjs).
+  // G06: as chaves legadas da v1.0 saíram (D-312); os efeitos do Modron por função ficam só em byRole.
   const rows = [
     ["[R-EXT-04]", "diabo-contratual", "Diabo contratual", ["gerente"], null, "Um contrato assinado", 100, "100 po",
       { managerBonus: 9, severityChanges: [{ type: "calote", from: "grave", to: "media" }], favorOnGrave: true, neverCulprit: true }],
@@ -197,7 +197,7 @@ describe("funcionários extraordinários", () => {
       { managerBonus: 8, depositIncomeBonus: 0.02, calotSeverityShift: -1,
         severityChanges: [{ type: "corrida", from: "media", to: "grave" }], panicRests: 28, neverCulprit: true }],
     ["[R-EXT-12]", "modron-contador", "Modron contador", ["escriba", "tesoureiro"], 2000, "2.000 po", 0, "sem folha",
-      { refusesHighRisk: true, ignoreFraud: true, fiscalLossReduction: 0.5, incomeRate: 0.07 }],
+      { refusesHighRisk: true }],
     ["[R-EXT-16]", "diabrete-arquivista", "Diabrete arquivista", ["escriba"], 800, "800 po", 30, "30 po",
       { fiscalLossReduction: 0.5, onBusinessStartD6: { faces: [1], firstTestDisadvantage: true, text: expect.any(String) } }],
     ["[R-EXT-19]", "fantasma-do-antigo-notario", "Fantasma do antigo notário", ["escriba"], null, "Resolver seu assunto pendente", 0, "sem folha",
@@ -207,7 +207,7 @@ describe("funcionários extraordinários", () => {
     ["[R-EXT-25]", "automato-das-lentes", "Automato das lentes", ["avaliador"], 1000, "1.000 po", 90, "90 po",
       { fraudSeverityShift: -1, businessTestBonus: 1 }],
     ["[R-EXT-28]", "bruxa", "Bruxa", ["avaliador"], 500, "500 po", 40, "40 po",
-      { calotSeverityShift: -1, sentimentalObjectOn: ["media", "grave"], sentimentalObjectPerBusiness: true /* legado: ainda lido por business.mjs (G03) */ }],
+      { calotSeverityShift: -1, sentimentalObjectOn: ["media", "grave"] }],
     ["[R-EXT-31]", "dao-contador-de-gemas", "Dao contador de gemas", ["tesoureiro"], 3000, "3.000 po", 100, "100 po",
       { incomeRate: 0.05, depositIncomeBonus: 0.03, profitCutPct: 0.05 }],
     ["[R-EXT-34]", "naga-guardia", "Naga guardiã", ["tesoureiro"], 2500, "2.500 po", 90, "90 po",

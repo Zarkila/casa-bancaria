@@ -11,6 +11,7 @@ import { depositDebt } from "../../scripts/rules/deposits.mjs";
 import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
 import { scriptedRoller } from "./helpers.mjs";
+import { addManualBonus } from "../../scripts/rules/manual.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -511,7 +512,7 @@ function metaRoller(values) {
 }
 
 describe("G04 — grande assalto, Gárgulas, Ogro e meta das rolagens", () => {
-  it("[R-ASS-10] grande assalto: o mesmo teste com a CD +2; qualquer falha leva 25%; o d20 leva o meta", async () => {
+  it("[R-ASS-10] grande assalto: o mesmo teste com a CD +2; qualquer falha leva 25%; o d20 passa por rollCheck (checkType assault)", async () => {
     const b = mkBank({ founder: 1000, city: 2000, defenses: ["fechadura-de-ferro"] });
     // total = CD do nível (13): sucesso no assalto comum, falha por 2 no grande (CD 15)
     const normal = await resolveAssault(b, {}, ctxWith([d20For(b, 0)]));
@@ -524,7 +525,7 @@ describe("G04 — grande assalto, Gárgulas, Ogro e meta das rolagens", () => {
     const { formula, meta } = roller.calls[0];
     expect(formula).toBe("1d20");
     expect(meta).toMatchObject({
-      kind: "assault", label: "Grande assalto: 1d20 + Segurança contra CD 15", dc: 15, mode: null,
+      kind: "check", checkType: "assault", label: "Grande assalto: 1d20 + Segurança contra CD 15", dc: 15, mode: null,
       context: { great: true, source: "complication" }
     });
     expect(meta.bonusParts).toEqual(computeSecurity(b).parts.map((p) => ({ label: p.label, value: p.value })));
@@ -604,5 +605,38 @@ describe("G04 — grande assalto, Gárgulas, Ogro e meta das rolagens", () => {
       [[1, 1], "O banco sofre um assalto"], [[2, 2], "O banco sofre um assalto"], [[3, 3], "Nada acontece"],
       [[4, 4], "Nada acontece"], [[5, 5], "Nada acontece"], [[6, 6], "Nada acontece"]
     ]);
+  });
+});
+
+describe("G06/B5 — teste de assalto pelo rollCheck e bônus manuais de Segurança", () => {
+  it("[R-G06-05] [R-B5-02] acima de +10, as parcelas trazem o \"Limite da Segurança\" negativo e somam a Segurança usada", async () => {
+    const b = addManualBonus(mkBank({ defenses: ["fechadura-de-ferro"] }), { name: "Exército do duque", target: "security", value: 15 }).bank;
+    const s = computeSecurity(b);
+    expect(s).toMatchObject({ total: 10, capped: true });
+    const roller = metaRoller([3]);
+    const r = await resolveAssault(b, {}, { roller });
+    const parts = roller.calls[0].meta.bonusParts;
+    expect(parts.find((p) => p.label === "Exército do duque")).toEqual({ label: "Exército do duque", value: 15, manual: true });
+    expect(parts.at(-1)).toEqual({ label: "Limite da Segurança (+10)", value: 10 - s.uncapped });
+    expect(parts.reduce((t, p) => t + p.value, 0)).toBe(10);
+    expect(r.roll).toMatchObject({ d20: 3, security: 10, total: 13, success: true, manual: true, manualBonuses: ["Exército do duque"], mode: null, extraBonus: 0 });
+    expect(r.events[0].text).toBe("Assalto: 1d20 (3) + Segurança 10 (bônus manuais: Exército do duque) = 13 contra CD 13. Sucesso: os ladrões fogem de mãos vazias.");
+  });
+
+  it("[R-B5-02] vantagem/desvantagem manual de Segurança vale no teste de assalto; bônus na hora soma ao total", async () => {
+    const b = addManualBonus(mkBank(), { name: "Cães de caça emprestados", target: "security", mode: "advantage" }).bank;
+    const roller = metaRoller([2, 18]);
+    const r = await resolveAssault(b, {}, { roller });
+    expect(roller.calls[0].meta).toMatchObject({ kind: "check", checkType: "assault", mode: "advantage" });
+    expect(r.roll).toMatchObject({ d20: 18, dice: [2, 18], mode: "advantage" });
+    expect(r.events[0].text).toMatch(/^Assalto com vantagem: 1d20 \(18\) \+ Segurança \d+ \(bônus manuais: Cães de caça emprestados\)/);
+    const extra = await resolveAssault(mkBank(), {}, { roller: async () => ({ total: 10, extraBonus: 2 }) });
+    expect(extra.roll).toMatchObject({ d20: 10, extraBonus: 2, total: 12 + sec(mkBank()) });
+    expect(extra.events[0].text).toMatch(/\+ 2 \(bônus na hora\) = /);
+    const minus = await resolveAssault(mkBank(), {}, { roller: async () => ({ total: 10, extraBonus: -1 }) });
+    expect(minus.events[0].text).toMatch(/− 1 \(bônus na hora\) = /);
+    const dis = addManualBonus(mkBank(), { name: "Muralha caída", target: "security", mode: "disadvantage" }).bank;
+    const d = await resolveAssault(dis, { reroll: false }, { roller: scriptedRoller([18, 2]) });
+    expect(d.events[0].text).toMatch(/^Assalto com desvantagem: 1d20 \(2\)/);
   });
 });

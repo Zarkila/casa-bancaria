@@ -56,7 +56,7 @@
  *   adjustSeverity(bank, { type, severity }, ctx) → { type, base, severity, ignored, ignoredBy, steps, reminders }
  *   complicationOptions(bank, { businessId?, businessIds?, type, severity, source? }, ctx)
  *       → { severity, ignored, adjustments, lossPreview, groups, needsDecision, pending }
- *   disabledDefenses(bank) → ids das defesas inutilizadas (lê `bank.disabledDefenses ?? []`)
+ *   disabledDefenses(bank) → ids das defesas inutilizadas (`bank.disabledDefenses`)
  *   skeletonsCooldownKey(staffId) → chave da recarga dos Esqueletos ("extra-ignore-assault:<staffId>")
  *
  * API — operações ({ bank, events, pending, ... })
@@ -120,11 +120,11 @@ export function skeletonsCooldownKey(staffId) {
 }
 
 /**
- * Defesas inutilizadas pela Sabotagem grave, até o reparo (R-COM-40). Lê `bank.disabledDefenses ?? []`.
+ * Defesas inutilizadas pela Sabotagem grave, até o reparo (R-COM-40). Lê `bank.disabledDefenses`.
  * @param {object} bank @returns {string[]}
  */
 export function disabledDefenses(bank) {
-  return [...(bank.disabledDefenses ?? [])];
+  return [...bank.disabledDefenses];
 }
 
 function checkMargin(margin) {
@@ -701,7 +701,7 @@ async function run(bank, req, choices, c) {
   if (effects.depositsNoIncomeRests) {
     // R-EXT-11: com o Vampiro banqueiro o pânico dura 28 descansos (panicRests), em vez de 14.
     const rests = Math.max(effects.depositsNoIncomeRests, ...extraordinaryOf(next, c).map((e) => e.effects.panicRests ?? 0));
-    merge(startPanic(next, { ...c, catalog: { ...c.catalog, deposits: { ...c.catalog.deposits, panicNoIncomeRests: rests } } }));
+    merge(startPanic(next, c, { rests }));
   }
   if (disableId !== null) {
     const def = defenses.find((d) => d.id === disableId);
@@ -921,6 +921,14 @@ export function completeDefenseWork(bank, item, ctx) {
   next.construction = next.construction.filter((x) => x.id !== item.id);
   next.disabledDefenses = disabledDefenses(next).filter((id) => id !== item.targetId);
   const def = c.catalog.defenses[item.targetId];
+  if (!next.defenses.includes(item.targetId)) {
+    // D-363: a defesa saiu durante o reparo (retirada ou trocada por outra fechadura); sem reembolso (D-123).
+    return {
+      bank: next,
+      events: [{ type: "defense-repair-moot", defenseId: item.targetId, text: `Reparo concluído, mas ${def.name} não está mais instalada (sem reembolso).` }],
+      pending: []
+    };
+  }
   return {
     bank: next,
     events: [{ type: "defense-repaired", defenseId: item.targetId, text: `Defesa reparada: ${def.name} volta a somar Segurança.` }],

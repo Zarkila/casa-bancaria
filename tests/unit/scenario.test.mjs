@@ -211,3 +211,77 @@ describe("cenário — Grande Banco com dois negócios", () => {
     ]);
   });
 });
+
+describe("cenário v1.1 — Fraude na falha, caso, eco, investigação até a verdade e recuperação", () => {
+  it("[R-COM-03] [R-SUS-01] [R-SUS-07] [R-SUS-11] [R-SUS-12] [R-SUS-15] [R-G06-02] [R-G06-04] campanha com um caso de suspeitos", async () => {
+    // Banco aberto no nível 1 (aberto no descanso 0), descanso 8; equipe Comum: gerente Odo (+4, folha 15),
+    // escriba Lia (5), guarda Bram (5). Fundador com 2.000 po no cofre; 2.000 po da cidade.
+    let bank = blankBank();
+    Object.assign(bank, { id: "casa", name: "Casa Dourada", founderActorId: "tobias", founderName: "Tobias", authorized: true, level: 1 });
+    bank.clock = { rest: 8, openedAtRest: 0 };
+    bank.funds = { founder: 2000, items: [] };
+    bank.deposits = { ...bank.deposits, city: 2000 };
+    for (const [role, name] of [["gerente", "Odo"], ["escriba", "Lia"], ["guarda", "Bram"]]) {
+      bank.staff.push({ id: `${role}-1`, role, tier: "comum", extraordinaryId: null, name, status: "ativo", readyAtRest: null, suspect: false, count: 1 });
+    }
+    // Empréstimo a artesãos (risco médio, CD 12, Sab (Intuição), 2 pontos, capital 500, lucro 410), todo do fundador:
+    // 2.000 − 500 de capital − 25 de folha (15 + 5 + 5) = 1.475 po.
+    bank = setOffer(bank, "emprestimo-a-artesaos", true).bank;
+    bank = (await startBusiness(bank, { businessId: "emprestimo-a-artesaos" }, ctxR([]))).bank;
+    expect(bank.funds.founder).toBe(1475);
+    // Investigador Comum (+3, folha 10): 100 po das fichas, chega em 1 descanso.
+    bank = hireStaff(bank, { role: "investigador", tier: "comum" }, undefined, EXT).bank;
+
+    // Descanso 9: o investigador chega. Teste: 5 + 4 = 9 contra CD 12 → falha por 3 → complicação MÉDIA (3–4; o
+    // risco médio permite média). d8 = 6: Fraude média → perde 10% do capital (50 po, descontados na conclusão) e
+    // 2 suspeitos → pendência "open-case".
+    let r = await rest(bank, [5, 6]);
+    expect(r.done).toBe(false);
+    expect(types(r)).toEqual(expect.arrayContaining(["staff-arrived", "business-test", "complication-triggered", "business-loss"]));
+    expect(r.pending.map((p) => p.kind)).toEqual(["open-case"]);
+    expect(r.bank.businesses[0].losses).toEqual({ accrued: 50, paid: 0 });
+    // O Mestre escolhe Lia e Bram; d6 secreto do culpado = 4 (3–6: há culpado) → pendência secreta "case-setup".
+    r = await resume(r.bank, { [r.pending[0].id]: { suspects: ["escriba-1", "guarda-1"] } }, [4]);
+    expect(r.pending.map((p) => [p.kind, p.secret])).toEqual([["case-setup", true]]);
+    // O Mestre escolhe Bram como culpado (segredo). No fim do descanso, o investigador testa: 8 + 3 = 11 contra CD 13
+    // (nível 1) → falha por 2 (sem consequência).
+    r = await resume(r.bank, { [r.pending[0].id]: { culprit: "guarda-1" } }, [8]);
+    expect(r.done).toBe(true);
+    bank = r.bank;
+    expect(bank.cases[0]).toMatchObject({ status: "open", loss: 50, nextEchoAtRest: 12, successes: 0 });
+    expect(bank.staff.filter((s) => s.suspect).map((s) => s.id)).toEqual(["escriba-1", "guarda-1"]);
+    expect(r.events.find((e) => e.type === "case-investigation")).toMatchObject({ by: "investigator", success: false });
+
+    // Descanso 10: 15 + 4 = 19 contra CD 12 → +2 (supera por 5+) → 2/2, concluído: volta 500 − 50 = 450 de
+    // capital + 410 de lucro = 860 → 1.475 + 860 = 2.335 po. Investigador: 7 + 3 = 10 (falha por 3).
+    r = await rest(bank, [15, 7]);
+    bank = r.bank;
+    expect(types(r)).toContain("business-completed");
+    expect(bank.funds.founder).toBe(2335);
+    // Descanso 11: só o investigador: 9 + 3 = 12 (falha por 1). Ainda sem eco (o 1º é no descanso 12 = 9 + 3).
+    r = await rest(bank, [9]);
+    bank = r.bank;
+    expect(types(r)).not.toContain("case-echo-check");
+
+    // Descanso 12: d6 de eco 3 (há culpado: eco com 1–4) → d6 da tabela 1 = Pequeno desvio: uma folha
+    // (15 + 5 + 5 + 10 do investigador = 35 po) sai do saldo do fundador → 2.300 po. Depois, a investigação do
+    // fundador pedida nas opções do descanso (D-302): Int (Investigação) +4: 14 + 4 = 18 contra CD 13 → sucesso
+    // com 2 suspeitos → o Mestre revela um inocente (pendência secreta).
+    r = await rest(bank, [3, 1, 14], { founderInvestigation: { caseId: "caso-1", skill: "inv", founderBonus: 4 } });
+    expect(types(r).slice(1, 4)).toEqual(["case-echo-check", "case-echo", "payment"]);
+    expect(r.bank.funds.founder).toBe(2300);
+    expect(r.pending.map((p) => [p.kind, p.secret])).toEqual([["case-reveal", true]]);
+    // Lia é inocente. Resta só Bram: o investigador testa 12 + 3 = 15 contra CD 13 → sucesso com um suspeito →
+    // a verdade: Bram é o culpado e é preso (vaga de guarda aberta). Recuperação: metade da perda (50 → 25 po); o
+    // negócio já terminou, então os 25 po entram no saldo do fundador → 2.325 po.
+    r = await resume(r.bank, { [r.pending[0].id]: "escriba-1" }, [12]);
+    expect(r.done).toBe(true);
+    bank = r.bank;
+    expect(types(r)).toEqual(expect.arrayContaining(["case-suspect-cleared", "case-truth", "case-closed", "case-recovery"]));
+    expect(bank.cases[0]).toMatchObject({ status: "closed", outcome: "caught", recovery: { loss: 50, amount: 25, toBusiness: 0, toFounder: 25 } });
+    expect(bank.funds.founder).toBe(2325);
+    expect(bank.staff.map((s) => [s.id, s.suspect])).toEqual([["gerente-1", false], ["escriba-1", false], ["investigador", false]]);
+    expect(texts(r)).toContain("Caso 1: Fraude média: a investigação revela a verdade — Bram é o culpado e é preso.");
+    expect(bank.ledger.filter((l) => l.type === "recuperacao").map((l) => l.amount)).toEqual([25]);
+  });
+});

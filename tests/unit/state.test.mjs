@@ -1,8 +1,17 @@
 import { describe, it, expect } from "vitest";
+import { scriptedRoller } from "./helpers.mjs";
 import {
   SCHEMA_VERSION, withDefaults, uniqueId, blankBank, createBank, assertOneBankPerFounder, migrateBank, validateBank
 } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
+import { runLongRest, resumeLongRest } from "../../scripts/rules/engine.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** Banco REAL salvo pela v1.0.0 (gerado com o código da tag v1.0.0: fundação, cofre de ferro (arca) encantado,
+ * fechadura, nível 2, equipe com o gerente marcado suspeito (D-29), Relíquia sob custódia, gema, negócio em
+ * andamento, assalto com dívida e ledger). */
+const BANK_V1 = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "bank-v1.json"), "utf8"));
 
 const ARGS = {
   id: "banco-1",
@@ -86,11 +95,12 @@ describe("state — createBank", () => {
     const { bank } = createBank(ARGS);
     expect(bank.vault).toEqual({ material: "carvalho-reforcado", size: "arca", enchantments: [], credit: null });
   });
-  it("[R-COF-29] o banco nasce sem crédito de cofre incluso; banco antigo sem o campo é lido como sem crédito", () => {
+  it("[R-COF-29] o banco nasce sem crédito de cofre incluso; banco antigo sem o campo ganha null na migração", () => {
     expect(blankBank().vault.credit).toBeNull();
     const { bank } = createBank(ARGS);
     const old = { ...bank, vault: { material: "carvalho-reforcado", size: "arca", enchantments: [] } };
-    expect(validateBank(old).ok).toBe(true);
+    expect(validateBank(old).errors).toEqual(["vault.credit ausente"]);
+    expect(migrateBank({ ...old, schemaVersion: 1 }).vault.credit).toBeNull();
     expect(validateBank({ ...bank, vault: { ...bank.vault, credit: { size: "armario", value: 200 } } }).ok).toBe(true);
     expect(validateBank({ ...bank, vault: { ...bank.vault, credit: { size: "", value: 200 } } }).errors).toEqual(["vault.credit inválido"]);
     expect(validateBank({ ...bank, vault: { ...bank.vault, credit: { size: "armario", value: -1 } } }).errors).toEqual(["vault.credit inválido"]);
@@ -120,10 +130,11 @@ describe("state — migração e validação", () => {
     const old = { id: "b", name: "B", founderActorId: "a", clock: { rest: 3 }, funds: { founder: 10 } };
     const migrated = migrateBank(old);
     expect(old.schemaVersion).toBeUndefined();
-    expect(migrated.schemaVersion).toBe(1);
+    expect(migrated.schemaVersion).toBe(2);
     expect(migrated.clock).toEqual({ rest: 3, openedAtRest: null });
     expect(migrated.funds).toEqual({ founder: 10, items: [] });
-    expect(migrated.deposits).toEqual({ city: 0, debt: 0 });
+    expect(migrated.deposits).toEqual({ city: 0, debt: 0, cityManual: 0 });
+    expect(migrated).toMatchObject({ cases: [], disabledDefenses: [], manualBonuses: [] });
     expect(migrated.vault.size).toBe("arca");
     expect(migrated.staff).toEqual([]);
   });
@@ -153,8 +164,100 @@ describe("state — migração e validação", () => {
       deposits: { city: 1, debt: -1 }, cooldowns: null
     };
     expect(validateBank(bad).errors).toEqual([
-      "level fora de 0..3", "clock.openedAtRest inválido", "vault inválido", "deposits inválido", "cooldowns inválido"
+      "level fora de 0..3", "clock.openedAtRest inválido", "vault inválido", "vault.credit ausente", "deposits inválido",
+      "cooldowns inválido"
     ]);
     expect(validateBank({ ...bank, level: 1.5 }).ok).toBe(false);
+    expect(validateBank({ ...bank, cases: null, disabledDefenses: {}, manualBonuses: undefined }).errors).toEqual([
+      "cases não é lista", "disabledDefenses não é lista", "manualBonuses não é lista"
+    ]);
+    expect(validateBank({ ...bank, deposits: { ...bank.deposits, cityManual: NaN } }).errors).toEqual(["deposits.cityManual inválido"]);
+    const { cityManual, ...oldDeposits } = bank.deposits;
+    expect(validateBank({ ...bank, deposits: oldDeposits }).ok).toBe(true); // subcampo de deposits: tolerante
+    const good = { id: "bonus", name: "Bênção", target: "business", value: 2, mode: null, active: true };
+    expect(validateBank({ ...bank, manualBonuses: [good, { ...good, id: "b2", mode: "advantage", value: 0 }] }).ok).toBe(true);
+    const bads = [null, { ...good, id: "" }, { ...good, name: " " }, { ...good, target: "x" }, { ...good, value: "2" },
+      { ...good, mode: "x" }, { ...good, active: 1 }];
+    expect(validateBank({ ...bank, manualBonuses: bads }).errors).toEqual([
+      "manualBonuses: bônus inválido (sem id)", "manualBonuses: bônus inválido ()", "manualBonuses: bônus inválido (bonus)",
+      "manualBonuses: bônus inválido (bonus)", "manualBonuses: bônus inválido (bonus)", "manualBonuses: bônus inválido (bonus)",
+      "manualBonuses: bônus inválido (bonus)"
+    ]);
+  });
+});
+
+describe("G06 — migração v1.0 → v1.1 (schemaVersion 2)", () => {
+  it("[R-G06-01] o banco v1 real migra sem perder nada e valida no formato 2", () => {
+    expect(BANK_V1.schemaVersion).toBe(1);
+    expect(validateBank(BANK_V1).ok).toBe(false); // formato antigo
+    const before = structuredClone(BANK_V1);
+    const b = migrateBank(BANK_V1);
+    expect(BANK_V1).toEqual(before); // não muta a entrada
+    expect(b.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(2);
+    expect(validateBank(b)).toEqual({ ok: true, errors: [] });
+    expect(b).toMatchObject({ cases: [], disabledDefenses: [], manualBonuses: [] });
+    // nada se perde: mesma equipe, clientes, negócios, itens, defesas, encantamentos, dívida, ledger, recargas
+    for (const key of ["id", "name", "founderActorId", "level", "clock", "clients", "businesses", "defenses", "modules",
+      "construction", "cooldowns", "effects", "overdraft", "offers", "dishonest", "ledger", "restRun", "funds"]) {
+      expect(b[key]).toEqual(before[key]);
+    }
+    expect(b.staff.map(({ suspect, ...rest }) => rest)).toEqual(before.staff.map(({ suspect, ...rest }) => rest));
+    expect(b.vault.enchantments).toEqual(before.vault.enchantments);
+    expect(b.deposits).toMatchObject({ debt: 325, cityManual: 0, normalAtRest: null });
+    expect(b.ledger.map((l) => l.type)).toContain("overflow"); // linhas antigas ficam
+  });
+
+  it("[R-G06-01] marca antiga de suspeito (D-29) zerada; cofre menor que o do nível 2 ganha o crédito (D-321)", () => {
+    expect(BANK_V1.staff.find((s) => s.role === "gerente").suspect).toBe(true);
+    const b = migrateBank(BANK_V1);
+    expect(b.staff.every((s) => s.suspect === false)).toBe(true);
+    // ferro/arca no nível 2 (inclui o armário de carvalho): mantém o cofre e ganha o crédito do carvalho
+    expect(b.vault).toMatchObject({ material: "ferro", size: "arca", credit: { size: "armario", value: 200 } });
+    // carvalho menor vira o carvalho do nível, com os encantamentos
+    const oak = migrateBank({ ...BANK_V1, vault: { ...BANK_V1.vault, material: "carvalho-reforcado" } });
+    expect(oak.vault).toMatchObject({ material: "carvalho-reforcado", size: "armario", credit: null });
+    expect(oak.vault.enchantments.map((e) => e.id)).toEqual(["tempera-ana"]);
+    // nível 1 (ou 0): o cofre não muda
+    const l1 = migrateBank({ ...BANK_V1, level: 1 });
+    expect(l1.vault).toMatchObject({ material: "ferro", size: "arca", credit: null });
+    expect(migrateBank({ ...BANK_V1, level: 0, clock: { rest: 2, openedAtRest: null } }).deposits.city).toBe(975);
+  });
+
+  it("[R-G06-01] os depósitos da cidade que esperavam espaço entram (arca 3.000; ouro do fundador fora do limite)", () => {
+    expect(BANK_V1.deposits.city).toBe(975);
+    expect(migrateBank(BANK_V1).deposits.city).toBe(3000); // 975 + 2.025 de espaço livre na arca da v1.1
+  });
+
+  it("[R-G06-01] descanso parado na v1.0 ganha as opções novas do motor e continua", async () => {
+    const paused = { ...BANK_V1, restRun: {
+      rest: 14, step: "businesses", queue: [], businessIds: null, businessIdx: 0, phase: "test", open: [],
+      opts: { founderSkillBonus: null, remote: false }
+    }, clock: { ...BANK_V1.clock, rest: 14 } };
+    const b = migrateBank(paused);
+    expect(b.restRun.opts).toEqual({
+      businessOpts: null, founderInvestigation: null, investigatorInterrogationCaseId: null, founderSkillBonus: null, remote: false
+    });
+    // gerente (Comum +4): 12 + 4 = 16 contra CD 12: +1 → 2/2, negócio concluído
+    const r = await resumeLongRest(b, {}, { roller: scriptedRoller([12]) });
+    expect(r.done).toBe(true);
+    expect(r.events.map((e) => e.type)).toEqual(expect.arrayContaining(["business-test", "business-completed", "rest-completed"]));
+  });
+
+  it("[R-G06-01] o banco v1 migrado roda descansos longos sem erro (negócio, renda, d6 de assalto)", async () => {
+    let bank = migrateBank(BANK_V1);
+    const roller = scriptedRoller([12, 6]); // 14: teste do negócio (12 + 4 = 16 ≥ 12); 19: d6 de assalto 6 (nada)
+    const seen = [];
+    for (let i = 0; i < 7; i++) {
+      const r = await runLongRest(bank, { roller });
+      expect(r.done).toBe(true);
+      expect(validateBank(r.bank).ok).toBe(true);
+      seen.push(...r.events.map((e) => e.type));
+      bank = r.bank;
+    }
+    expect(roller.remaining()).toBe(0);
+    expect(bank.clock.rest).toBe(20);
+    expect(seen).toEqual(expect.arrayContaining(["business-completed", "cycle-closed", "random-assault-check"]));
+    expect(bank.businesses).toEqual([]);
   });
 });

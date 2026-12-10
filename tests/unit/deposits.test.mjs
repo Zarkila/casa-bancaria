@@ -95,7 +95,7 @@ describe("chegada dos depósitos da cidade", () => {
   it("[R-DEP-05] o total considera o que está emprestado a negócios e a dívida com depositantes (D-160)", () => {
     const b = mkBank({ level: 1, city: 1200, businesses: [{ id: "n1", capitalSources: { founder: 0, city: 500 } }] });
     b.deposits.debt = 300;
-    expect(cityDepositStatus(b)).toEqual({ target: 2000, inVault: 1200, lent: 500, debt: 300, circulating: 2000, waiting: 0 });
+    expect(cityDepositStatus(b)).toEqual({ target: 2000, manual: 0, inVault: 1200, lent: 500, debt: 300, circulating: 2000, waiting: 0 });
     expect(syncCityDeposits(b).added).toBe(0);
     const up = syncCityDeposits({ ...b, level: 2 });
     expect(up.added).toBe(8000);
@@ -234,6 +234,13 @@ describe("renda dos depósitos", () => {
     const open = addEffect(mkBank({ level: 1, city: 2000, rest: 7 }), { kind: PANIC_EFFECT });
     expect(depositBlockers(open).income[0].text).toContain("até o mestre encerrar");
     expect(startPanic(open).bank.effects[0].untilRest).toBe(null);
+  });
+
+  it("[R-EXT-11] duração do pânico pela opção `rests` (Vampiro banqueiro: 28 descansos — D-348)", () => {
+    const b = mkBank({ level: 1, city: 2000, rest: 7 });
+    expect(startPanic(b, undefined, { rests: 28 })).toMatchObject({ untilRest: 35 });
+    expect(startPanic(b, undefined, {}).untilRest).toBe(21);
+    for (const bad of [0, 1.5, "28", -3]) expect(code(() => startPanic(b, undefined, { rests: bad }))).toBe("INVALID_AMOUNT");
   });
 });
 

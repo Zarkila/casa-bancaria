@@ -12,7 +12,7 @@
  *   enchantments ........... [{ id, source: "obra"|"arquimago", clientId }] (D-144; strings antigas = obra)
  *   hp (opcional) .......... PV atuais; ausente = cheio (leitura tolerante `hp ?? maxHp`, D-143)
  *   credit ................. null | { size, value }: crédito do cofre de carvalho incluso no nível ainda não usado
- *                            (D-300, D-321); leitura tolerante `credit ?? null`
+ *                            (D-300, D-321); campo da v2 (G06)
  * Capacidade/conteúdo vêm de funds.mjs (vaultCapacity, vaultContents: a capacidade limita só depósitos e clientes).
  *
  * Tipos de troca (vaultQuote.kind):
@@ -278,7 +278,7 @@ function checkEnchantable(bank, def, catalog, countsLimit = true) {
  * @returns {null|{size:string, sizeName:string, value:number, text:string}}
  */
 export function vaultCredit(bank, ctx) {
-  const credit = bank.vault.credit ?? null;
+  const credit = bank.vault.credit;
   if (credit === null) return null;
   const { catalog } = withDefaults(ctx);
   const size = sizeOf(catalog, credit.size);
@@ -318,7 +318,7 @@ export function vaultQuote(bank, spec, ctx) {
   const fullPrice = grid[material.id][size.id].cost;
   const sameMaterial = material.id === bank.vault.material;
   const bigger = rankOf(size) > rankOf(current);
-  const credit = bank.vault.credit ?? null;
+  const credit = bank.vault.credit;
   const creditApplies = credit !== null && rankOf(size) >= rankOf(sizeOf(c.catalog, credit.size));
   const oakId = c.catalog.vaultRules.startingVault.material;
   let kind = "material-change";
@@ -505,7 +505,7 @@ export function completeVault(bank, item, ctx) {
   const done = { type: "vault-completed", material: material.id, size: size.id, text: `Cofre novo pronto: ${vaultName(material, size)}.` };
   const events = [done, ...applied.events];
   // D-327: um cofre pronto do tamanho do crédito (ou maior) torna o crédito do carvalho incluso inútil.
-  const credit = applied.bank.vault.credit ?? null;
+  const credit = applied.bank.vault.credit;
   if (credit !== null && rankOf(size) >= rankOf(sizeOf(c.catalog, credit.size))) {
     applied.bank.vault.credit = null;
     events.push({ type: "vault-credit-expired", text: "O cofre novo já tem o tamanho do nível: o crédito do cofre de carvalho incluso não é mais necessário." });
@@ -521,7 +521,7 @@ export function completeVault(bank, item, ctx) {
  */
 export function acceptIncludedVault(bank, ctx) {
   const c = withDefaults(ctx);
-  const credit = bank.vault.credit ?? null;
+  const credit = bank.vault.credit;
   if (credit === null) {
     throw new RuleError("NO_VAULT_CREDIT", "O banco não tem crédito de cofre de carvalho incluso no nível.");
   }

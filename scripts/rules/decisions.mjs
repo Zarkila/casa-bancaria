@@ -51,6 +51,9 @@
  *   async applyDecision(bank, pending, answer, ctx, opts?) → { bank, events, pending, ... }
  *       opts = { remote } (business-founder-test). Extras repassados da função de área (result, roll, losses, test…).
  *   dismissPending(bank, pending) → { bank, events, pending }   só pendências que não bloqueiam (NOT_DISMISSABLE)
+ *   async runBusinessTest(bank, entryId, ctx, opts) → { bank, events, pending, test }   businessTest com o eco
+ *       "Clima ruim" (G06, D-361): passa `echoDisadvantage` quando há o efeito e só o gasta se o teste foi rolado.
+ *       Usado pelo motor e pela resposta "business-founder-test".
  *
  * Códigos de erro: UNKNOWN_PENDING, INVALID_ANSWER, NOT_DISMISSABLE (+ os das funções de cada área).
  */
@@ -64,7 +67,7 @@ import { grantClientEnchantment } from "./vault.mjs";
 import { rerollClientBroker } from "./modules.mjs";
 import {
   openCase, openCaseGroups, setupCase, revealInnocent, resignSuspect, useDoppelganger, resolveOffended, payCaseFee,
-  recoverCaseLoss
+  recoverCaseLoss, hasEchoBusinessDisadvantage, consumeEchoBusinessDisadvantage
 } from "./cases.mjs";
 
 /** Tipos de pendência conhecidos: se bloqueiam o motor do descanso (D-262) e o título para a interface. */
@@ -196,6 +199,22 @@ export function dismissPending(bank, pending) {
   };
 }
 
+/**
+ * Teste de negócio com a desvantagem do eco "Clima ruim" (D-354, D-361): se o efeito existe, o teste recebe
+ * `echoDisadvantage` e, se foi de fato rolado, o efeito é gasto (consumeEchoBusinessDisadvantage).
+ * @param {object} bank @param {string} entryId @param {{catalog?:object, roller:Function}} ctx
+ * @param {object} [opts] opções de businessTest (founderPresent, founderSkillBonus, remote, use*)
+ * @returns {Promise<{bank:object, events:object[], pending:object[], test:object}>}
+ */
+export async function runBusinessTest(bank, entryId, ctx, opts = {}) {
+  const c = withDefaults(ctx);
+  const echo = hasEchoBusinessDisadvantage(bank);
+  const t = await businessTest(bank, entryId, c, { ...opts, echoDisadvantage: echo });
+  if (!echo || !t.test.tested) return t;
+  const used = consumeEchoBusinessDisadvantage(t.bank);
+  return { ...t, bank: used.bank, events: [...used.events, ...t.events] };
+}
+
 async function founderTest(bank, pending, answer, c, opts) {
   const entryId = pending.context.entryId;
   const bonus = answer.bonus;
@@ -209,11 +228,27 @@ async function founderTest(bank, pending, answer, c, opts) {
   if (typeof bonus !== "number" || !Number.isFinite(bonus)) {
     throw new RuleError("INVALID_ANSWER", `Bônus inválido: ${bonus}. Informe um número.`);
   }
-  const t = await businessTest(bank, entryId, c, { founderPresent: true, founderSkillBonus: bonus, remote: opts.remote === true });
+  const perks = Object.fromEntries(["useSphinxAdvantage", "useGuildAdvantage", "useDockFavor"]
+    .filter((k) => opts.businessOpts?.[entryId]?.[k] !== undefined)
+    .map((k) => [k, opts.businessOpts[entryId][k]]));
+  const base = { founderPresent: true, founderSkillBonus: bonus, remote: opts.remote === true };
+  const skipped = [];
+  let t;
+  try {
+    t = await runBusinessTest(bank, entryId, c, { ...base, ...perks });
+  } catch (err) {
+    // D-364: opção do negócio indisponível vira aviso e o teste segue sem ela (como no motor).
+    if (!(err instanceof RuleError) || err.code !== "PERK_UNAVAILABLE" || Object.keys(perks).length === 0) throw err;
+    skipped.push({
+      type: "business-option-unavailable", entryId, code: err.code, options: Object.keys(perks),
+      text: `Opção do negócio indisponível (${err.message}); o teste segue sem ela.`
+    });
+    t = await runBusinessTest(bank, entryId, c, base);
+  }
   const comp = await checkAndResolve(t.bank, entryId, t.test, c);
   return {
     bank: comp.bank,
-    events: [...t.events, ...comp.events],
+    events: [...skipped, ...t.events, ...comp.events],
     pending: [...t.pending, ...comp.pending],
     test: t.test,
     complication: comp.complication,

@@ -10,8 +10,10 @@
  * Teste (R-ASS-01..05, R-ASS-10): 1d20 + Segurança contra a CD do nível (+2 do Tesouro de um reino exilado).
  *   Falha: 10%; falha por 5+: 25% (Gárgulas de fachada: 10% — R-EXT-59). Grande assalto (Assalto grave): o
  *   mesmo teste com a CD +2 e QUALQUER falha leva 25%; as Gárgulas não valem nele (D-301).
- *   O d20 vai ao roller com `meta` { kind: "assault", label, dc, bonusParts (partes da Segurança), mode: null,
- *   context } (ARQUITETURA v1.1; a G06 troca por rollCheck). O d6 aleatório leva `meta.table` com as 6 faces.
+ *   O d20 passa por rollCheck (ARQUITETURA v1.1, G06): meta { kind: "check", checkType: "assault", label, dc (já
+ *   com +2 no grande), bonusParts (partes da Segurança, bônus manuais com manual: true e, se passar de +10, a
+ *   parcela negativa "Limite da Segurança"), mode (vantagem/desvantagem dos bônus manuais de Segurança — B5),
+ *   context }. A resposta pode trazer extraBonus (soma ao total). O d6 aleatório leva `meta.table` com as 6 faces.
  *
  * Perdas (D-46, D-223): fração = % do resultado × (1 − proteção) × lossMultiplier, aplicada a cada parte do
  *   cofre: ouro do fundador (funds.founder), depósitos da cidade (deposits.city) e cada cliente
@@ -63,6 +65,7 @@ import { moduleOptions, useModule, offPlaneFraction } from "./modules.mjs";
 import { recordDepositorLoss, recoverDeposits, depositDebt } from "./deposits.mjs";
 import { vaultContents, receive, addItem } from "./funds.mjs";
 import { extraordinaryOf, activeStaff } from "./staff.mjs";
+import { rollCheck } from "./rolls.mjs";
 import {
   extraAssaultFaces, assaultDcBonus, clientPerks, useClientPerk, recordClientLoss, PERKS
 } from "./clients.mjs";
@@ -231,18 +234,22 @@ async function rollTest(bank, c, spec) {
   const base = assaultDc(bank, c).dc;
   const dc = spec.great ? base + rules.great.dcBonus : base;
   const what = spec.great ? "Grande assalto" : "Assalto";
-  const meta = {
-    kind: "assault",
+  // As parcelas mostradas somam a Segurança já limitada a +10 (D-390): o excesso vira uma parcela negativa.
+  const bonusParts = security.parts.map((p) => (p.manual ? { label: p.label, value: p.value, manual: true } : { label: p.label, value: p.value }));
+  if (security.capped) {
+    bonusParts.push({ label: `Limite da Segurança (+${security.cap})`, value: security.cap - security.uncapped });
+  }
+  const check = await rollCheck(c, {
+    checkType: "assault",
     label: `${what}: 1d20 + Segurança contra CD ${dc}`,
     dc,
-    bonusParts: security.parts.map((p) => ({ label: p.label, value: p.value })),
-    mode: null,
+    bonusParts,
+    mode: security.mode,
     context: { great: spec.great, source: spec.source }
-  };
-  const { total: d20 } = await c.roller(rules.roll, meta);
-  const total = d20 + security.total;
-  const margin = total - dc;
-  const success = margin >= 0;
+  });
+  const total = check.total;
+  const margin = check.margin;
+  const success = check.success;
   const failBy = !success && -margin >= rules.failByMargin;
   const table = spec.great ? rules.great : rules;
   const cut = failBy && !spec.great
@@ -250,12 +257,19 @@ async function rollTest(bank, c, spec) {
     : undefined;
   let lossPct = success ? rules.successLossPct : failBy ? table.failByLossPct : table.failLossPct;
   if (cut) lossPct = Math.min(lossPct, cut.effects.assaultFailByLossPct);
-  return { d20, security: security.total, dc, total, margin, success, failBy, lossPct, reducedBy: cut ? cut.name : null };
+  return {
+    d20: check.die, dice: check.dice, mode: check.mode, extraBonus: check.extraBonus, manual: security.manual,
+    manualBonuses: security.manualNames,
+    security: security.total, dc, total, margin, success, failBy, lossPct, reducedBy: cut ? cut.name : null
+  };
 }
 
 function rollText(roll, great) {
   const what = great ? "Grande assalto" : "Assalto";
-  const head = `${what}: 1d20 (${roll.d20}) + Segurança ${roll.security} = ${roll.total} contra CD ${roll.dc}`;
+  const how = roll.mode === "advantage" ? " com vantagem" : roll.mode === "disadvantage" ? " com desvantagem" : "";
+  const extra = roll.extraBonus ? ` ${roll.extraBonus > 0 ? "+" : "−"} ${Math.abs(roll.extraBonus)} (bônus na hora)` : "";
+  const manual = roll.manual ? ` (bônus manuais: ${roll.manualBonuses.join(", ")})` : "";
+  const head = `${what}${how}: 1d20 (${roll.d20}) + Segurança ${roll.security}${manual}${extra} = ${roll.total} contra CD ${roll.dc}`;
   if (roll.success) return `${head}. Sucesso: os ladrões fogem de mãos vazias.`;
   const cut = roll.reducedBy ? ` (${roll.reducedBy}: em vez de 25%)` : "";
   return `${head}. Falha${roll.failBy ? " por 5 ou mais" : ""}: os ladrões levam ${pct(roll.lossPct)} do conteúdo do cofre${cut}.`;

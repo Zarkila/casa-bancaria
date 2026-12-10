@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { runLongRest, resumeLongRest, abortLongRest, restInProgress } from "../../scripts/rules/engine.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
-import { startBusiness, cancelBusiness } from "../../scripts/rules/business.mjs";
+import { startBusiness, cancelBusiness, setBusinessFlag } from "../../scripts/rules/business.mjs";
+import { openCase, setupCase, investigate, hasEchoBusinessDisadvantage } from "../../scripts/rules/cases.mjs";
 import { acceptClient } from "../../scripts/rules/clients.mjs";
 import { buyDefense } from "../../scripts/rules/security.mjs";
 import { buyModule } from "../../scripts/rules/modules.mjs";
@@ -208,7 +209,9 @@ describe("engine — decisões e retomada", () => {
     const r = await runLongRest(bank, ctxR([]), { remote: false });
     expect(r.done).toBe(false);
     expect(r.pending.map((p) => p.kind)).toEqual(["business-founder-test"]);
-    expect(r.bank.restRun.opts).toEqual({ founderSkillBonus: null, remote: false });
+    expect(r.bank.restRun.opts).toEqual({
+      founderSkillBonus: null, remote: false, businessOpts: null, founderInvestigation: null, investigatorInterrogationCaseId: null
+    });
     // Bônus do 1º informado na resposta; o 2º usa os opts novos (his +6).
     const ctx = ctxR([10, 10]);
     const done = await resumeLongRest(r.bank, { [r.pending[0].id]: { bonus: 5 } }, ctx, { founderSkillBonus: { his: 6 } });
@@ -237,7 +240,7 @@ describe("engine — decisões e retomada", () => {
     ({ bank } = await withBusiness(bank, "penhores"));
     const r = await runLongRest(bank, ctxR([1]));
     expect(r.pending.map((p) => p.kind)).toEqual(["resolve-assault"]);
-    expect(r.bank.restRun.step).toBe("businesses");
+    expect(r.bank.restRun.step).toBe("cases"); // G06: os casos (ecos) vêm logo depois do assalto
     expect(types(r)).not.toContain("business-test");
     // Segurança 0 (carvalho, guarda comum) + 1d20 15 = 15 contra CD 13: sucesso; depois o teste (10 + 4).
     const done = await resumeLongRest(r.bank, { [r.pending[0].id]: "roll" }, ctxR([15, 10]));
@@ -253,7 +256,7 @@ describe("engine — decisões e retomada", () => {
     const ab = abortLongRest(r.bank);
     expect(ab.done).toBe(true);
     expect(ab.bank.restRun).toBeNull();
-    expect(ab.events[0]).toMatchObject({ type: "rest-aborted", rest: 7, step: "businesses", discarded: [r.pending[0].id] });
+    expect(ab.events[0]).toMatchObject({ type: "rest-aborted", rest: 7, step: "cases", discarded: [r.pending[0].id] });
     expect(code(() => abortLongRest(ab.bank))).toBe("NO_REST_IN_PROGRESS");
     const again = await runLongRest(ab.bank, ctxR([10]));
     expect(again.bank.clock.rest).toBe(8);
@@ -263,5 +266,156 @@ describe("engine — decisões e retomada", () => {
     const old = mkBank();
     delete old.restRun;
     expect(restInProgress(old)).toBeNull();
+  });
+});
+
+// ------------------------------------------------------------------ G06 (v1.1): casos, opções e acompanhamento
+/** Abre um caso já pronto (d6 secreto 3 = há culpado; o Mestre escolhe `culprit`). */
+async function withCase(bank, { suspects = ["escriba-1", "guarda-1"], culprit = "escriba-1", echoNext = false } = {}) {
+  const context = {
+    complication: { type: "fraude", base: "media", severity: "media" }, businessId: null, businessIds: [], loss: 100,
+    lossPending: false, count: suspects.length, wanted: suspects.length, mustInclude: null, source: "manual",
+    candidates: bank.staff.filter((s) => s.status === "ativo").map((s) => ({ staffId: s.id, name: s.name, role: s.role, extraordinaryId: s.extraordinaryId }))
+  };
+  const r = await openCase(bank, { context, suspects }, ctxR([3]));
+  const s = setupCase(r.bank, r.caseId, { culprit });
+  if (echoNext) s.bank.cases[0].nextEchoAtRest = s.bank.clock.rest + 1;
+  return { bank: s.bank, caseId: r.caseId };
+}
+
+describe("G06 — casos no descanso longo", () => {
+  it("[R-G06-02] os casos (suspeitos que saíram + ecos) vêm depois do assalto e antes dos testes de negócio", async () => {
+    let bank = mkBank({ rest: 8 });
+    ({ bank } = await withBusiness(bank, "penhores"));
+    ({ bank } = await withCase(bank, { echoNext: true }));
+    // d6 de eco 6 (nada, havendo culpado só 1–4); teste 10 + 4 = 14 ≥ 10
+    const ctx = ctxR([6, 10]);
+    const r = await runLongRest(bank, ctx);
+    expect(r.done).toBe(true);
+    const t = types(r);
+    expect(t.indexOf("case-echo-check")).toBeGreaterThan(-1);
+    expect(t.indexOf("case-echo-check")).toBeLessThan(t.indexOf("business-test"));
+    expect(r.bank.cases[0].nextEchoAtRest).toBe(12);
+    // suspeito que saiu da equipe deixa de ser suspeito antes dos testes (refreshCases)
+    let gone = removeStaff(bank, "guarda-1", "saida").bank;
+    gone = structuredClone(gone);
+    const r2 = await runLongRest(gone, ctxR([6, 10]));
+    expect(types(r2).indexOf("case-suspect-left")).toBeLessThan(types(r2).indexOf("business-test"));
+  });
+
+  it("[R-G06-03] eco \"Clima ruim\": desvantagem no próximo teste de negócio ROLADO, e só então é gasto", async () => {
+    let bank = mkBank({ rest: 8 });
+    let id;
+    ({ bank, id } = await withBusiness(bank, "penhores"));
+    bank = setBusinessFlag(bank, id, "skipTestsUntilRest", 9).bank; // Revolta: sem teste no descanso 9
+    ({ bank } = await withCase(bank, { echoNext: true }));
+    // 9: d6 de eco 2 (eco) e d6 da tabela 2 (Clima ruim); o negócio não é testado → o efeito fica
+    const r = await runLongRest(bank, ctxR([2, 2]));
+    expect(types(r)).toEqual(expect.arrayContaining(["case-echo", "business-test-skipped"]));
+    expect(types(r)).not.toContain("echo-disadvantage-used");
+    expect(hasEchoBusinessDisadvantage(r.bank)).toBe(true);
+    // 10: o teste é rolado com desvantagem (15 e 6 → 6; 6 + 4 = 10 ≥ CD 10) e gasta o efeito
+    const r2 = await runLongRest(r.bank, ctxR([15, 6]));
+    const test = r2.events.find((e) => e.type === "business-test");
+    expect(test).toMatchObject({ d20: 6, rolls: [15, 6], mode: "disadvantage" });
+    expect(types(r2).indexOf("echo-disadvantage-used")).toBeLessThan(types(r2).indexOf("business-test"));
+    expect(hasEchoBusinessDisadvantage(r2.bank)).toBe(false);
+  });
+
+  it("[R-G06-04] investigação do fundador no descanso (D-302): não impede o teste de negócio; o investigador testa no fim", async () => {
+    let bank = mkBank({ rest: 8, founderPresent: true });
+    bank.staff.push({ id: "inv-1", role: "investigador", tier: "comum", extraordinaryId: null, name: "Investigadora", status: "ativo", readyAtRest: null, suspect: false, count: 1 });
+    ({ bank } = await withBusiness(bank, "penhores"));
+    let caseId;
+    ({ bank, caseId } = await withCase(bank));
+    // negócio: fundador +5: 10 + 5 = 15; fundador investiga: 4 + 3 = 7 contra CD 13 (falha por 6 → o culpado foge?)
+    // use 12 + 3 = 15 (sucesso, 2 suspeitos → pendência secreta "case-reveal"); depois o investigador (Comum +3): 9 + 3 = 12 (falha por 1)
+    const opts = { founderSkillBonus: { inv: 5 }, founderInvestigation: { caseId, skill: "ins", founderBonus: 3 } };
+    const r = await runLongRest(bank, ctxR([10, 12]), opts);
+    expect(r.done).toBe(false);
+    expect(r.bank.restRun.step).toBe("investigations");
+    expect(r.pending.map((p) => p.kind)).toEqual(["case-reveal"]);
+    const t = types(r);
+    expect(t.indexOf("business-test")).toBeLessThan(t.indexOf("case-investigation"));
+    expect(r.events.find((e) => e.type === "case-investigation")).toMatchObject({ by: "founder", success: true });
+    const done = await resumeLongRest(r.bank, { [r.pending[0].id]: "guarda-1" }, ctxR([9]));
+    expect(done.done).toBe(true);
+    expect(done.events.find((e) => e.type === "case-investigation")).toMatchObject({ by: "investigator", success: false });
+    // a mesma investigação fora do descanso já não pode (um teste do fundador por descanso — D-361)
+    expect(await acode(investigate(done.bank, { caseId, founderBonus: 3 }, ctxR([10])))).toBe("FOUNDER_ALREADY_INVESTIGATED");
+  });
+
+  it("[R-G06-04] investigação do fundador inválida vira aviso; Sala de Interrogatórios do investigador pelas opções", async () => {
+    let bank = mkBank({ level: 2, rest: 8, modules: ["sala-de-interrogatorios"] });
+    bank.staff.push({ id: "inv-1", role: "investigador", tier: "comum", extraordinaryId: null, name: "Investigadora", status: "ativo", readyAtRest: null, suspect: false, count: 1 });
+    let caseId;
+    ({ bank, caseId } = await withCase(bank, { suspects: ["escriba-1", "guarda-1"] }));
+    const ctx = { roller: async (f, meta) => { ctx.metas.push(meta); return { total: 2 }; }, metas: [] };
+    const r = await runLongRest(bank, ctx, { founderInvestigation: { caseId: "caso-x", founderBonus: 3 }, investigatorInterrogationCaseId: caseId });
+    expect(r.events.find((e) => e.type === "founder-investigation-failed")).toMatchObject({ caseId: "caso-x", code: "NOT_FOUND" });
+    expect(ctx.metas[0]).toMatchObject({ kind: "check", checkType: "investigation", mode: "advantage" });
+    expect(r.bank.restRun).toBeNull();
+    // erro inesperado sobe
+    const boom = { roller: async () => { throw new Error("boom"); } };
+    expect(await acode(runLongRest(bank, boom, { founderInvestigation: { caseId, founderBonus: 3 } }))).toBe("Error");
+  });
+
+  it("[R-SUS-01] open-case respondida no descanso encadeia a pendência secreta case-setup; o descanso segue depois", async () => {
+    let bank = mkBank({ rest: 8 });
+    ({ bank } = await withBusiness(bank, "emprestimo-a-artesaos"));
+    // teste 4 + 4 = 8 contra CD 12 (risco médio): falha por 4 → média; d8 6 = Fraude média → abre caso (2 suspeitos)
+    const r = await runLongRest(bank, ctxR([4, 6]));
+    expect(r.pending.map((p) => p.kind)).toEqual(["open-case"]);
+    const setup = await resumeLongRest(r.bank, { [r.pending[0].id]: { suspects: ["escriba-1", "guarda-1"] } }, ctxR([4])); // d6 secreto 4
+    expect(setup.done).toBe(false);
+    expect(setup.pending.map((p) => [p.kind, p.secret])).toEqual([["case-setup", true]]);
+    const done = await resumeLongRest(setup.bank, { [setup.pending[0].id]: { culprit: "guarda-1" } }, ctxR([]));
+    expect(done.done).toBe(true);
+    expect(done.bank.cases[0]).toMatchObject({ status: "open", setupDone: true });
+  });
+});
+
+describe("G06 — opções por negócio e acompanhamento (onStep)", () => {
+  it("[R-G06-07] useSphinxAdvantage pelas opções do negócio; opção indisponível vira aviso e o teste segue sem ela", async () => {
+    let bank = mkBank({ rest: 8 });
+    bank.staff = bank.staff.map((s) => (s.role === "gerente" ? { ...s, tier: null, extraordinaryId: "esfinge-aposentada", name: "Esfinge" } : s));
+    let id;
+    ({ bank, id } = await withBusiness(bank, "reforma-de-uma-taverna")); // CD 13, 3 pontos
+    // Esfinge +8, com vantagem: 3 e 15 → 15 + 8 = 23 (+2)
+    const r = await runLongRest(bank, ctxR([3, 15]), { businessOpts: { [id]: { useSphinxAdvantage: true } } });
+    expect(r.events.find((e) => e.type === "business-test")).toMatchObject({ d20: 15, mode: "advantage", progress: 2 });
+    expect(r.bank.restRun).toBeNull();
+    // descanso seguinte (mesma janela de 7): a vantagem não está disponível → aviso, teste normal (5 + 8 = 13: +1)
+    const r2 = await runLongRest(r.bank, ctxR([5]), { businessOpts: { [id]: { useSphinxAdvantage: true, useGuildAdvantage: undefined } } });
+    expect(r2.events.find((e) => e.type === "business-option-unavailable")).toMatchObject({ entryId: id, options: ["useSphinxAdvantage"] });
+    expect(r2.events.find((e) => e.type === "business-test")).toMatchObject({ d20: 5, mode: null });
+    // sem opção pedida, um erro de regra do teste sobe (não é engolido)
+    const broken = structuredClone(r.bank);
+    broken.businesses[0].lastTestedAtRest = broken.clock.rest + 1;
+    expect(await acode(runLongRest(broken, ctxR([3])))).toBe("ALREADY_TESTED");
+    expect(await acode(runLongRest(broken, ctxR([3]), { businessOpts: { [id]: { useSphinxAdvantage: true } } }))).toBe("ALREADY_TESTED");
+  });
+
+  it("[R-G06-06] ctx.onStep recebe cada etapa com os eventos e pendências dela (janela B6)", async () => {
+    let bank = mkBank({ rest: 6, city: 2000 });
+    ({ bank } = await withBusiness(bank, "penhores", 1));
+    const steps = [];
+    const onStep = async (info) => { steps.push({ step: info.step, types: info.events.map((e) => e.type), pending: info.pending.map((p) => p.kind), rest: info.rest, entryId: info.entryId, open: info.bank.restRun?.open.length ?? null }); };
+    // 7: fim de ciclo (renda), d6 de assalto 1 → pendência "resolve-assault"
+    const r = await runLongRest(bank, { roller: scriptedRoller([1]), onStep });
+    expect(steps.map((s) => s.step)).toEqual(["income", "assault"]); // o avanço do relógio só vem no retorno
+    expect(steps[0]).toMatchObject({ types: ["cycle-closed", "receipt"], rest: 7 });
+    expect(steps[1]).toMatchObject({ types: ["random-assault-check"], pending: ["resolve-assault"], open: 1 });
+    expect(r.events[0].type).toBe("rest-advanced");
+    steps.length = 0;
+    const done = await resumeLongRest(r.bank, { [r.pending[0].id]: "roll" }, { roller: scriptedRoller([15, 10]), onStep });
+    expect(done.done).toBe(true);
+    expect(steps.map((s) => s.step)).toEqual(["decisions", "businesses", "businesses", "done"]);
+    expect(steps[0].types).toContain("assault-roll");
+    expect(steps[1]).toMatchObject({ types: ["business-test"], entryId: bank.businesses[0].id });
+    expect(steps[2].types).toEqual(expect.arrayContaining(["business-completed"]));
+    expect(steps[3]).toMatchObject({ types: ["rest-completed"], open: null });
+    // sem onStep (ou não-função) nada muda
+    expect((await runLongRest(bank, { roller: scriptedRoller([1]), onStep: "x" })).done).toBe(false);
   });
 });

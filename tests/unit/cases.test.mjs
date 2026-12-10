@@ -14,6 +14,7 @@ import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
 import { scriptedRoller } from "./helpers.mjs";
+import { addManualBonus } from "../../scripts/rules/manual.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -60,7 +61,6 @@ function mkBank({ level = 2, founder = 10000, extraStaff = [], modules = [], bus
   b.funds = { founder, items: [] };
   b.modules = modules;
   b.businesses = businesses;
-  delete b.cases; // a G06 cria o campo; aqui testamos a leitura tolerante
   const req = defaultCatalog().levels[level].requiredStaff;
   for (const [role, n] of Object.entries(req)) {
     for (let i = 0; i < n; i++) b.staff.push(st(role, "comum", { id: `${role}-${i + 1}` }));
@@ -94,6 +94,32 @@ async function opened(bank, suspects, { roll = 1, culprit, answer, ctxOpts = {} 
 const kase = (bank, id = "caso-1") => casesOf(bank).find((k) => k.id === id);
 const staffIds = (bank) => bank.staff.map((s) => s.id);
 const isSecret = (events, type) => events.filter((e) => e.type === type).every((e) => e.secret === true);
+
+describe("B5 — bônus manuais nos testes de investigação", () => {
+  it("[R-B5-03] [R-B5-04] bônus manuais ligados de investigação valem para o fundador e o investigador (D-391)", async () => {
+    const b = mkBank({ extraStaff: [st("investigador", "comum", { id: "inv-1" })] });
+    const r = await opened(b, ["gerente-1", "escriba-1", "guarda-1"], { roll: 3, culprit: "gerente-1" });
+    let bank = addManualBonus(r.bank, { name: "Informante da guilda", target: "investigation", value: 2 }).bank;
+    bank = addManualBonus(bank, { name: "Pista quente", target: "investigation", mode: "advantage" }).bank;
+    bank = addManualBonus(bank, { name: "Desligado", target: "investigation", value: 9, active: false }).bank;
+    const ctx = ctxR([4, 9]);
+    const t = await investigate(bank, { caseId: "caso-1", founderBonus: 4 }, ctx);
+    expect(ctx.roller.calls[0].meta).toMatchObject({
+      mode: "advantage",
+      bonusParts: [{ label: "Fundador: Inteligência (Investigação)", value: 4 }, { label: "Informante da guilda", value: 2, manual: true }]
+    });
+    expect(t.roll).toMatchObject({ die: 9, total: 15, success: true });
+    expect(t.events.find((e) => e.type === "case-investigation")).toMatchObject({ manualBonuses: ["Informante da guilda", "Pista quente"] });
+    expect(t.events.find((e) => e.type === "case-investigation").text).toMatch(/\(bônus manuais: Informante da guilda, Pista quente\)\.$/);
+    // investigador: mesmo bônus manual; desvantagem manual anula a vantagem manual
+    const dis = addManualBonus(bank, { name: "Testemunhas caladas", target: "investigation", mode: "disadvantage" }).bank;
+    const c2 = ctxR([5]);
+    const inv = await investigate(dis, { caseId: "caso-1", by: "investigator" }, c2);
+    expect(c2.roller.calls[0].meta.mode).toBeNull();
+    expect(c2.roller.calls[0].meta.bonusParts.at(-1)).toEqual({ label: "Informante da guilda", value: 2, manual: true });
+    expect(inv.roll.total).toBe(5 + 3 + 2);
+  });
+});
 
 describe("G05 — abrir o caso (suspeitos)", () => {
   it("[R-SUS-01] [R-COM-31] Fraude grave: o Mestre escolhe exatamente 2 suspeitos, um deles o gerente", async () => {

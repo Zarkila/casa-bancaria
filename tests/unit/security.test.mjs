@@ -438,6 +438,14 @@ describe("security — compra e instalação de defesas", () => {
     expect(b.defenses).toEqual(["sinos-e-fios", "mastins-de-guarda"]); // entrada não mutada
     expect(code(() => removeDefense(b, "fechadura-ana"))).toBe("NOT_FOUND");
   });
+
+  it("[R-COM-40] defesa inutilizada retirada (ou trocada por outra fechadura) sai da lista de inutilizadas (D-363)", () => {
+    const b = { ...bankWith({ defenses: ["sinos-e-fios", "fechadura-de-ferro"] }), disabledDefenses: ["sinos-e-fios", "fechadura-de-ferro"] };
+    expect(removeDefense(b, "sinos-e-fios").bank.disabledDefenses).toEqual(["fechadura-de-ferro"]);
+    const swap = completeDefense({ ...b, level: 2 }, { id: "o", kind: "defense", targetId: "fechadura-ana" });
+    expect(swap.replaced).toBe("fechadura-de-ferro");
+    expect(swap.bank.disabledDefenses).toEqual(["sinos-e-fios"]);
+  });
 });
 
 describe("security — exibição e etapas do assalto narrado", () => {
@@ -465,6 +473,9 @@ describe("security — exibição e etapas do assalto narrado", () => {
     expect(stages[2]).toMatchObject({ name: "Porta do cofre", minutesPerAttempt: 1 });
     expect(stages[2].defenses.map((d) => [d.id, d.lockDc])).toEqual([["fechadura-ana", 20]]);
     expect(defensesByStage(bankWith()).every((s) => s.defenses.length === 0)).toBe(true);
+    // [R-COM-40] defesa inutilizada pela Sabotagem grave não aparece na ficha do assalto narrado (D-363)
+    const off = defensesByStage({ ...b, disabledDefenses: ["mastins-de-guarda", "fechadura-ana"] });
+    expect(off.map((st) => st.defenses.map((d) => d.id))).toEqual([["circulo-de-alarm"], ["glyph-of-warding"], []]);
   });
 
   it("[R-DEF-17] defesa personalizada no catálogo: categoria sem limite/desconhecida e sem nota", () => {

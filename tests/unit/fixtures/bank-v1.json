@@ -1,0 +1,297 @@
+{
+  "schemaVersion": 1,
+  "id": "casa-ferro",
+  "name": "Casa de Ferro",
+  "founderActorId": "actor-tobias",
+  "founderName": "Tobias",
+  "settlement": "Vila Ribeira",
+  "authorized": true,
+  "level": 2,
+  "founderPresent": false,
+  "clock": {
+    "rest": 13,
+    "openedAtRest": 5
+  },
+  "vault": {
+    "material": "ferro",
+    "size": "arca",
+    "enchantments": [
+      {
+        "id": "tempera-ana",
+        "source": "obra",
+        "clientId": null
+      }
+    ]
+  },
+  "funds": {
+    "founder": 400,
+    "items": [
+      {
+        "id": "rubi",
+        "name": "Rubi",
+        "value": 500
+      }
+    ]
+  },
+  "deposits": {
+    "city": 975,
+    "debt": 325,
+    "normalAtRest": null
+  },
+  "staff": [
+    {
+      "id": "gerente",
+      "role": "gerente",
+      "tier": "comum",
+      "extraordinaryId": null,
+      "name": "Gerente comum",
+      "status": "ativo",
+      "readyAtRest": null,
+      "suspect": true,
+      "count": 1
+    },
+    {
+      "id": "escriba",
+      "role": "escriba",
+      "tier": "comum",
+      "extraordinaryId": null,
+      "name": "Escriba comum",
+      "status": "ativo",
+      "readyAtRest": null,
+      "suspect": false,
+      "count": 1
+    },
+    {
+      "id": "guarda",
+      "role": "guarda",
+      "tier": "comum",
+      "extraordinaryId": null,
+      "name": "Guarda comum",
+      "status": "ativo",
+      "readyAtRest": null,
+      "suspect": false,
+      "count": 1
+    },
+    {
+      "id": "avaliador",
+      "role": "avaliador",
+      "tier": "comum",
+      "extraordinaryId": null,
+      "name": "Avaliador comum",
+      "status": "ativo",
+      "readyAtRest": null,
+      "suspect": false,
+      "count": 1
+    },
+    {
+      "id": "guarda-2",
+      "role": "guarda",
+      "tier": "comum",
+      "extraordinaryId": null,
+      "name": "Guarda comum",
+      "status": "ativo",
+      "readyAtRest": null,
+      "suspect": false,
+      "count": 1
+    },
+    {
+      "id": "guarda-3",
+      "role": "guarda",
+      "tier": "comum",
+      "extraordinaryId": null,
+      "name": "Guarda comum",
+      "status": "ativo",
+      "readyAtRest": null,
+      "suspect": false,
+      "count": 1
+    }
+  ],
+  "defenses": [
+    "fechadura-de-ferro"
+  ],
+  "modules": [],
+  "clients": [
+    {
+      "id": "reliquia-sob-custodia",
+      "clientId": "reliquia-sob-custodia",
+      "name": "Relíquia sob custódia",
+      "level": 2,
+      "deposit": 0,
+      "income": 150,
+      "amount": 0,
+      "item": {
+        "name": "Coroa de Ossos"
+      },
+      "acceptedAtRest": 12,
+      "returnAtRest": 32,
+      "flags": {
+        "returnNotified": false,
+        "warningUsed": false,
+        "dockFavorUsedIn": []
+      }
+    }
+  ],
+  "businesses": [
+    {
+      "id": "emprestimo-a-artesaos-12",
+      "businessId": "emprestimo-a-artesaos",
+      "name": "Empréstimo a artesãos",
+      "level": 1,
+      "risk": "medio",
+      "skill": "ins",
+      "skillText": "Sabedoria (Intuição)",
+      "dc": 12,
+      "required": 2,
+      "profit": 450,
+      "capital": 500,
+      "capitalSources": {
+        "founder": 300,
+        "city": 200,
+        "clients": {}
+      },
+      "progress": 1,
+      "startedAtRest": 12,
+      "lastTestedAtRest": 13,
+      "losses": {
+        "accrued": 0,
+        "paid": 0
+      },
+      "noProfit": false,
+      "flags": {
+        "firstTestDisadvantage": false,
+        "nextTestDisadvantage": false,
+        "skipTestsUntilRest": null
+      }
+    }
+  ],
+  "construction": [],
+  "cooldowns": {
+    "deposit-income": 12,
+    "random-assault": 12
+  },
+  "effects": [],
+  "overdraft": 0,
+  "offers": [],
+  "dishonest": [
+    "mercadoria-sem-procedencia"
+  ],
+  "ledger": [
+    {
+      "rest": 0,
+      "type": "fundacao",
+      "amount": -4000,
+      "source": "external",
+      "text": "Fundação: Casa de Câmbio: 4000 po pagos das fichas do fundador e aliados.",
+      "contributors": [
+        {
+          "actorId": "actor-tobias",
+          "amount": 4000
+        }
+      ]
+    },
+    {
+      "rest": 0,
+      "type": "cofre",
+      "amount": -600,
+      "source": "external",
+      "text": "Cofre novo: Arca de ferro: 600 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 0,
+      "type": "defesa",
+      "amount": -100,
+      "source": "external",
+      "text": "Defesa: Fechadura de ferro: 100 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 0,
+      "type": "deposito-fundador",
+      "amount": 1200,
+      "source": "external",
+      "text": "Depósito do fundador: 1200 po guardados no cofre."
+    },
+    {
+      "rest": 5,
+      "type": "overflow",
+      "amount": -1200,
+      "source": "vault",
+      "text": "Cofre cheio: 1200 po do fundador saem do cofre e vão para a ficha dele, para dar lugar aos depósitos."
+    },
+    {
+      "rest": 5,
+      "type": "encantamento",
+      "amount": -800,
+      "source": "external",
+      "text": "Encantamento: Têmpera Anã: 800 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 5,
+      "type": "ampliacao",
+      "amount": -6500,
+      "source": "external",
+      "text": "Ampliação: Casa Bancária: 6500 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 5,
+      "type": "contratacao",
+      "amount": -100,
+      "source": "external",
+      "text": "Contratação: Avaliador comum: 100 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 5,
+      "type": "contratacao",
+      "amount": -50,
+      "source": "external",
+      "text": "Contratação: Guarda comum: 50 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 5,
+      "type": "contratacao",
+      "amount": -50,
+      "source": "external",
+      "text": "Contratação: Guarda comum: 50 po pagos das fichas do fundador e aliados."
+    },
+    {
+      "rest": 12,
+      "type": "overflow",
+      "amount": 75,
+      "source": "external",
+      "text": "Cofre cheio: 75 po de \"Renda dos depósitos da cidade\" vão para a ficha do fundador."
+    },
+    {
+      "rest": 12,
+      "type": "capital-negocio",
+      "amount": -300,
+      "source": "external",
+      "text": "Capital de Empréstimo a artesãos: 300 po pagos das fichas do fundador e aliados.",
+      "contributors": [
+        {
+          "actorId": "actor-tobias",
+          "amount": 300
+        }
+      ]
+    },
+    {
+      "rest": 12,
+      "type": "folha",
+      "amount": -45,
+      "source": "external",
+      "text": "Folha (Empréstimo a artesãos): 45 po pagos das fichas do fundador e aliados.",
+      "contributors": [
+        {
+          "actorId": "actor-tobias",
+          "amount": 45
+        }
+      ]
+    },
+    {
+      "rest": 13,
+      "type": "deposito-fundador",
+      "amount": 400,
+      "source": "external",
+      "text": "Depósito do fundador: 400 po guardados no cofre."
+    }
+  ],
+  "restRun": null
+}

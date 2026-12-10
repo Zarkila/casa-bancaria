@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
-  PENDING_KINDS, isBlockingPending, describePending, applyDecision, dismissPending
+  PENDING_KINDS, isBlockingPending, describePending, applyDecision, dismissPending, runBusinessTest
 } from "../../scripts/rules/decisions.mjs";
+import { addEffect } from "../../scripts/rules/clock.mjs";
+import { ECHO_BUSINESS_DISADVANTAGE } from "../../scripts/rules/cases.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
 import { startBusiness, businessTest } from "../../scripts/rules/business.mjs";
@@ -188,6 +190,12 @@ describe("decisions — applyDecision", () => {
     expect(await acode(applyDecision(bank, p, { bonus: "5" }, ctxR([])))).toBe("INVALID_ANSWER");
     expect(await acode(applyDecision(bank, p, { bonus: Number.NaN }, ctxR([])))).toBe("INVALID_ANSWER");
     expect(await acode(applyDecision(bank, p, { bonus: 5 }, ctxR([]), { remote: true }))).toBe("REMOTE_TEST_UNAVAILABLE");
+    // D-364: as opções do negócio (businessOpts) chegam ao teste do fundador; indisponível vira aviso.
+    const op = await applyDecision(bank, p, { bonus: 5 }, ctxR([3, 1]), { businessOpts: { [id]: { useSphinxAdvantage: true } } });
+    expect(op.events[0]).toMatchObject({ type: "business-option-unavailable", options: ["useSphinxAdvantage"] });
+    expect(op.test).toMatchObject({ roller: "fundador", total: 8 });
+    const other = await applyDecision(bank, p, { bonus: 5 }, ctxR([3, 1]), { businessOpts: { outro: { useSphinxAdvantage: true } } });
+    expect(other.events.some((e) => e.type === "business-option-unavailable")).toBe(false);
   });
 
   it("[R-REQ-11] clientes: aceitar/recusar oferta, encantamento do arquimago e devolução na data", async () => {
@@ -237,5 +245,24 @@ describe("decisions — dismissPending", () => {
     expect(r.events[0]).toEqual({ type: "pending-dismissed", pendingId: "f", kind: "client-favor", text: "Visto: Favor." });
     expect(dismissPending(bank, {}).events[0]).toEqual({ type: "pending-dismissed", pendingId: null, kind: null, text: "Visto: aviso" });
     expect(code(() => dismissPending(bank, assaultPrompt(bank, {})))).toBe("NOT_DISMISSABLE");
+  });
+});
+
+describe("G06 — runBusinessTest (eco \"Clima ruim\")", () => {
+  it("[R-G06-03] o teste do fundador pedido na pendência também recebe a desvantagem do eco e a gasta", async () => {
+    let { bank, id } = await withBusiness(mkBank({ founderPresent: true }), "penhores");
+    bank = removeStaff(bank, "gerente-1", "saida").bank;
+    bank = addEffect(later(bank), { kind: ECHO_BUSINESS_DISADVANTAGE, untilRest: null });
+    const t = await businessTest(bank, id, ctxR([]), { founderPresent: true });
+    const p = t.pending[0];
+    expect(p.kind).toBe("business-founder-test");
+    const r = await applyDecision(t.bank, p, { bonus: 5 }, ctxR([18, 6]));
+    expect(r.test).toMatchObject({ disadvantage: true, d20: 6, total: 11 });
+    expect(r.test.disadvantageSources).toContain("eco-clima-ruim");
+    expect(r.events[0].type).toBe("echo-disadvantage-used");
+    expect(r.bank.effects).toEqual([]);
+    // sem o efeito: teste comum (só a vaga de gerente não dá desvantagem)
+    const clean = { ...later(bank, 1), effects: [] };
+    expect((await runBusinessTest(clean, id, ctxR([10]), { founderPresent: true, founderSkillBonus: 5 })).test.disadvantageSources).toEqual([]);
   });
 });

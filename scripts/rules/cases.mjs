@@ -6,7 +6,7 @@
  * ("Investigador", "Investigador (opcional)"), p.3 (Sentinela, Sabujo, Doppelgänger, Oráculo), p.8 (Sala de
  * Interrogatórios); D-302, D-316, D-338, D-343, D-350..D-358.
  *
- * Estado: `bank.cases` (lido com `?? []`; o campo de topo é criado pela G06 em createBank/migração).
+ * Estado: `bank.cases` (campo de topo da v2, criado em createBank/migração — G06).
  * Caso: { id, name, status "open"|"closed", outcome null|"caught"|"no-culprit"|"fled"|"dropped",
  *   openedAtRest, closedAtRest, pendingId, complication {type, base, severity}, source, businessId, businessIds,
  *   loss, lossPending, suspects:[{ staffId, name, role, extraordinaryId, status "suspect"|"cleared"|"left",
@@ -33,7 +33,7 @@
  *   Acusar cria a pendência "complication-choice" da Revolta leve (complications.mjs).
  *
  * API — consultas
- *   casesOf(bank) → bank.cases ?? []          openCases(bank) → casos abertos
+ *   casesOf(bank) → bank.cases               openCases(bank) → casos abertos
  *   remainingSuspects(kase) → suspeitos restantes
  *   investigationDc(bank, ctx) → CD do nível (13/15/17)
  *   openCaseGroups(context, ctx) → grupos da pendência "open-case" (key "suspects", multiple, count)
@@ -76,6 +76,7 @@ import { activeStaff, investigatorInfo, extraordinaryOf, removeStaff, payroll } 
 import { interrogationRoomStatus, useModule } from "./modules.mjs";
 import { resolvePendingComplication } from "./complications.mjs";
 import { rollCheck, combineMode } from "./rolls.mjs";
+import { manualBonusEffects } from "./manual.mjs";
 
 /** Módulo Sala de Interrogatórios (R-MOD-30). */
 export const INTERROGATION_ROOM_ID = "sala-de-interrogatorios";
@@ -91,9 +92,9 @@ export function oracleCooldownKey(staffId) {
   return `extra-oracle:${staffId}`;
 }
 
-/** Casos do banco (lê `bank.cases ?? []`). @param {object} bank @returns {object[]} */
+/** Casos do banco. @param {object} bank @returns {object[]} */
 export function casesOf(bank) {
-  return bank.cases ?? [];
+  return bank.cases;
 }
 
 /** Casos em aberto. @param {object} bank @returns {object[]} */
@@ -141,7 +142,6 @@ function readyCase(bank, caseId) {
 /** Sessão de trabalho: banco novo + eventos/pendências acumulados. */
 function session(bank) {
   const s = { bank: clone(bank), events: [], pending: [] };
-  s.bank.cases = s.bank.cases ?? [];
   s.merge = (r) => {
     s.bank = r.bank;
     s.events.push(...r.events);
@@ -594,8 +594,10 @@ function requestOffended(s, caseId, c) {
  * Teste de investigação (R-SUS-10..R-SUS-13, R-SUS-17, R-INV-04..R-INV-07, R-INV-09, R-MOD-30): o fundador
  * (Int (Investigação) ou Sab (Intuição) + `founderBonus`; um teste por descanso, além de testar negócios — D-302)
  * ou o investigador (bônus da função, sem os suspeitos do caso) contra a CD do nível, via rollCheck
- * (meta.kind "investigation"). Vantagem: Sala de Interrogatórios (`useInterrogationRoom`, gasta a recarga) ou o
- * eco "Uma pista"; `advantage`/`disadvantage`/`extraBonusParts` = bônus manuais (B5).
+ * (meta.kind "check", checkType "investigation"). Vantagem: Sala de Interrogatórios (`useInterrogationRoom`, gasta
+ * a recarga) ou o eco "Uma pista". Bônus manuais LIGADOS do Mestre com alvo "investigation" (B5, manual.mjs) valem
+ * em todo teste, do fundador ou do investigador (D-391): parcelas `manual: true` e vantagem/desvantagem;
+ * `advantage`/`disadvantage`/`extraBonusParts` acrescentam bônus de uma rolagem só.
  * Sucesso: o Mestre revela um inocente (pendência secreta "case-reveal"; automática com um só inocente); com um
  * só suspeito, a verdade. Falha por 5+: o culpado foge (não se vigiado pela Sentinela) ou, sem culpado, um
  * suspeito se ofende ("case-offended"); investigador Mestre: conta como falha comum.
@@ -647,17 +649,21 @@ export async function investigate(bank, spec, ctx) {
   const k = s.kase(caseId);
   const clue = k.nextAdvantage;
   k.nextAdvantage = false;
-  const mode = combineMode(useInterrogationRoom || clue || advantage === true, disadvantage === true);
+  const manual = manualBonusEffects(s.bank, "investigation");
+  const mode = combineMode(
+    useInterrogationRoom || clue || advantage === true || manual.advantage, disadvantage === true || manual.disadvantage
+  );
   const dc = investigationDc(bank, c);
   const roll = await rollCheck(c, {
-    checkType: "investigation", label: `${k.name}: investigação ${who.replace(/^o /, "do ")} contra CD ${dc}`, dc, bonusParts: parts,
-    extraBonusParts, mode, context: { caseId, by }
+    checkType: "investigation", label: `${k.name}: investigação ${who.replace(/^o /, "do ")} contra CD ${dc}`, dc,
+    bonusParts: [...parts, ...manual.parts], extraBonusParts, mode, context: { caseId, by }
   });
   k.tests.push({ rest, by, skill: by === "founder" ? skill : null, dice: roll.dice, die: roll.die, total: roll.total, dc, margin: roll.margin, success: roll.success, mode: roll.mode });
   const how = roll.mode === "advantage" ? " com vantagem" : roll.mode === "disadvantage" ? " com desvantagem" : "";
+  const manualText = manual.names.length > 0 ? ` (bônus manuais: ${manual.names.join(", ")})` : "";
   s.push({
-    type: "case-investigation", caseId, by, roll, success: roll.success,
-    text: `${k.name}: ${who} investiga${how} — ${roll.total} contra CD ${dc}: ${roll.success ? "sucesso" : `falha por ${-roll.margin}`}.`
+    type: "case-investigation", caseId, by, roll, success: roll.success, manualBonuses: manual.names,
+    text: `${k.name}: ${who} investiga${how} — ${roll.total} contra CD ${dc}: ${roll.success ? "sucesso" : `falha por ${-roll.margin}`}${manualText}.`
   });
   if (roll.success) {
     k.successes += 1;

@@ -7,6 +7,7 @@ import {
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog, mergeCustom } from "../../scripts/rules/data/index.mjs";
 import { scriptedRoller } from "./helpers.mjs";
+import { addManualBonus, updateManualBonus } from "../../scripts/rules/manual.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -293,11 +294,11 @@ describe("iniciar um negócio", () => {
     expect(miss.r.pending).toEqual([]);
   });
 
-  it("[R-EXT-30] Bruxa: cobra um objeto de valor sentimental a cada negócio (lembrete)", async () => {
+  it("[R-EXT-30] Bruxa (v1.1): NÃO cobra objeto ao iniciar negócio — só nas complicações médias/graves (D-347)", async () => {
     const b = mkBank({ extraStaff: [xo("avaliador", "bruxa")] });
     const r = await started(b, "penhores");
-    expect(r.r.pending[0]).toMatchObject({ kind: "sentimental-object", context: { entryId: r.entry.id } });
-    expect(r.r.events.some((e) => e.type === "sentimental-object")).toBe(true);
+    expect(r.r.pending).toEqual([]);
+    expect(r.r.events.some((e) => e.type === "sentimental-object")).toBe(false);
   });
 
   it("[R-CLI-26] o id do negócio não repete um id já usado pelo favor da doca", async () => {
@@ -432,7 +433,10 @@ describe("teste de negócio", () => {
     const { bank, id } = await running({ extraStaff: [xo("avaliador", "automato-das-lentes")] });
     const r = await businessTest(bank, id, ctxR([5]));
     expect(r.test).toMatchObject({ bonus: 5, total: 10, progressGained: 1 });
-    expect(r.test.bonuses).toEqual([{ source: "gerente", value: 4 }, { source: "automato-das-lentes", value: 1 }]);
+    expect(r.test.bonuses).toEqual([
+      { source: "gerente", value: 4, label: "Gerente: Inteligência (Investigação)" },
+      { source: "automato-das-lentes", value: 1, label: "automato-das-lentes" } // rótulo = nome do funcionário
+    ]);
     const f = await businessTest(bank, id, ctxR([5]), { founderPresent: true, founderSkillBonus: 2 });
     expect(f.test.bonus).toBe(3);
   });
@@ -801,3 +805,94 @@ describe("B1/B2 — perícia com atributo escolhido e negócios personalizados",
   });
 });
 
+
+describe("G06/B5 — teste de negócio pelo contrato de rolagem v2 e bônus manuais", () => {
+  /** Roller que guarda (fórmula, meta) e devolve as respostas dadas (número = { total }). */
+  function metaRoller(answers) {
+    const queue = [...answers];
+    const calls = [];
+    const roller = async (formula, meta) => {
+      calls.push({ formula, meta });
+      const a = queue.shift();
+      return typeof a === "number" ? { total: a } : a;
+    };
+    roller.calls = calls;
+    return roller;
+  }
+  async function running(opts = {}) {
+    const s = await started(mkBank(opts), "penhores");
+    return { bank: at(s.bank, 6), id: s.entry.id };
+  }
+
+  it("[R-G06-05] o d20 passa por rollCheck: meta kind \"check\", checkType \"business\", CD, parcelas e modo", async () => {
+    const { bank, id } = await running({ extraStaff: [xo("avaliador", "automato-das-lentes")], clients: [cl("p", "caixa-dos-pescadores", 400)] });
+    const roller = metaRoller([12]);
+    const r = await businessTest(bank, id, { roller }, { useDockFavor: true });
+    expect(roller.calls).toHaveLength(1);
+    expect(roller.calls[0]).toEqual({
+      formula: "1d20",
+      meta: {
+        kind: "check", checkType: "business", label: "Penhores: gerente testa Inteligência (Investigação) contra CD 10", secret: false,
+        dc: 10, mode: null, context: { entryId: id, businessId: "penhores", roller: "gerente" },
+        bonusParts: [
+          { label: "Gerente: Inteligência (Investigação)", value: 4 }, { label: "automato-das-lentes", value: 1 },
+          { label: "Favor da doca (Caixa dos pescadores)", value: 2 }
+        ]
+      }
+    });
+    expect(r.test).toMatchObject({ d20: 12, bonus: 7, total: 19, roll: { die: 12, total: 19, success: true } });
+  });
+
+  it("[R-G06-05] a interface pode mudar o modo, mandar os dados e um bônus na hora (extraBonus)", async () => {
+    const { bank, id } = await running();
+    const r = await businessTest(bank, id, { roller: metaRoller([{ total: 0, dice: [3, 9], mode: "advantage", extraBonus: -2 }]) });
+    expect(r.test).toMatchObject({ advantage: true, disadvantage: false, d20: 9, rolls: [3, 9], bonus: 2, total: 11, progressGained: 1 });
+    expect(r.test.bonuses.at(-1)).toEqual({ source: "extra", value: -2, label: "Bônus na hora (Mestre)" });
+    expect(r.events.at(-1).text).toBe("Penhores: O gerente testa Inteligência (Investigação) com vantagem — d20 9 + 2 = 11 contra CD 10 (+1 de progresso; progresso 1/2).");
+  });
+
+  it("[R-B5-03] [R-B5-04] bônus manuais de negócio: parcelas manuais, vantagem/desvantagem, nomes no evento", async () => {
+    const { bank, id } = await running();
+    let b = addManualBonus(bank, { name: "Bênção do templo", target: "business", value: 2 }).bank;
+    b = addManualBonus(b, { name: "Investigação manual", target: "investigation", value: 5 }).bank; // outro alvo: não vale
+    const roller = metaRoller([3]);
+    const r = await businessTest(b, id, { roller });
+    expect(roller.calls[0].meta.bonusParts.at(-1)).toEqual({ label: "Bênção do templo", value: 2, manual: true });
+    expect(r.test).toMatchObject({ bonus: 6, total: 9, manualBonuses: ["Bênção do templo"] });
+    expect(r.test.bonuses.at(-1)).toEqual({ source: "manual", value: 2, label: "Bênção do templo", bonusId: "bonus" });
+    expect(r.events.at(-1)).toMatchObject({ manualBonuses: ["Bênção do templo"], mode: null });
+    expect(r.events.at(-1).text).toMatch(/Bônus manuais: Bênção do templo\.$/);
+    // vantagem manual: dois d20
+    const adv = addManualBonus(bank, { name: "Sorte", target: "business", mode: "advantage" }).bank;
+    expect((await businessTest(adv, id, ctxR([2, 14]))).test).toMatchObject({ advantage: true, d20: 14, bonus: 4, manualBonuses: ["Sorte"] });
+    // desligado: não vale
+    const off = updateManualBonus(adv, "bonus", { active: false }).bank;
+    expect((await businessTest(off, id, ctxR([2]))).test).toMatchObject({ advantage: false, manualBonuses: [] });
+  });
+
+  it("[R-B5-03] desvantagem manual: a Esfinge não a ignora; vantagem e desvantagem de origens diferentes se anulam (D-391)", async () => {
+    const sphinx = await running({ staff: [xo("gerente", "esfinge-aposentada"), st("guarda")] }); // vaga de escriba
+    const dis = addManualBonus(sphinx.bank, { name: "Fiscal na porta", target: "business", mode: "disadvantage" }).bank;
+    expect((await businessTest(dis, sphinx.id, ctxR([15, 4]))).test).toMatchObject({ disadvantage: true, d20: 4, ignoredDisadvantage: true });
+    const both = await businessTest(dis, sphinx.id, ctxR([15]), { useSphinxAdvantage: true });
+    expect(both.test).toMatchObject({ advantage: false, disadvantage: false, rolls: [15] });
+  });
+
+  it("[R-G06-03] desvantagem do eco \"Clima ruim\" (opção echoDisadvantage) — vira mais uma fonte de desvantagem", async () => {
+    const { bank, id } = await running();
+    const r = await businessTest(bank, id, ctxR([15, 4]), { echoDisadvantage: true });
+    expect(r.test).toMatchObject({ disadvantage: true, d20: 4, disadvantageSources: ["eco-clima-ruim"] });
+  });
+
+  it("[R-EXT-18] [R-G06-05] o d6 ao iniciar um negócio (Diabrete, Mímico) leva a tabela das 6 faces no meta", async () => {
+    const roller = metaRoller([1]);
+    const r = await startBusiness(mkBank({ extraStaff: [xo("tesoureiro", "mimico-domesticado")] }), { businessId: "penhores", gmApproved: true }, { roller });
+    expect(r.pending[0].kind).toBe("complication");
+    const { formula, meta } = roller.calls[0];
+    expect(formula).toBe("1d6");
+    expect(meta).toMatchObject({ kind: "business-start-d6", label: "mimico-domesticado: d6 (Penhores)", context: { entryId: r.entry.id } });
+    expect(meta.table.rows.map((x) => x.range[0])).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(meta.table.rows[0].label).not.toBe("Nada acontece");
+    expect(meta.table.rows[5].label).toBe("Nada acontece");
+  });
+});

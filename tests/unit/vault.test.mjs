@@ -504,11 +504,8 @@ describe("vault — cofre de carvalho incluso por nível e crédito (D-300)", ()
     expect(cancelled.funds.founder).toBe(0);
   });
 
-  it("[R-COF-30] vaultCredit descreve o crédito guardado (leitura tolerante: sem campo = sem crédito)", () => {
+  it("[R-COF-30] vaultCredit descreve o crédito guardado (null = sem crédito)", () => {
     expect(vaultCredit(bankWith())).toBeNull();
-    const b = bankWith();
-    delete b.vault.credit;
-    expect(vaultCredit(b)).toBeNull();
     expect(vaultCredit(withCredit({ material: "ferro" }))).toEqual({
       size: "armario", sizeName: "Armário", value: 200,
       text: "Crédito do armário de carvalho reforçado incluso no nível: 200 po, abatidos de um cofre do tamanho Armário ou maior."

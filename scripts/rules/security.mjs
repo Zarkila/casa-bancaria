@@ -16,17 +16,23 @@
  *   assalto), passe `extraBonus` a computeSecurity em vez de criar efeito.
  *
  * API — consultas
- *   computeSecurity(bank, ctx, { extraBonus, extraLabel }={}) → { total, uncapped, cap, capped, parts }
- *       parts: [{ source, label, value }] — source ∈ "material" | "encantamentos" | "defesa" | "guardas" |
- *       "extraordinario" | "vagas" | "efeito" | "extra". total = min(uncapped, cap); sem piso (D-153).
+ *   computeSecurity(bank, ctx, { extraBonus, extraLabel }={}) → { total, uncapped, cap, capped, parts, mode,
+ *       manual }
+ *       parts: [{ source, label, value, manual? }] — source ∈ "material" | "encantamentos" | "defesa" | "guardas" |
+ *       "extraordinario" | "vagas" | "efeito" | "manual" (bônus manuais ligados do Mestre, B5, `manual: true`) |
+ *       "extra". total = min(uncapped, cap) — o limite +10 vale também com os bônus manuais (D-390); sem piso
+ *       (D-153). mode = vantagem/desvantagem manual para o teste de assalto (combineMode); manual = há bônus
+ *       manual de Segurança ligado; manualNames = nomes desses bônus (para o texto do assalto — R-B5-04).
  *   installedDefenses(bank, ctx) → dados de exibição de cada defesa instalada (ver defenseView)
  *   defensesByStage(bank, ctx) → etapas do assalto narrado com defesas: Aproximação, Interior, Porta do cofre
+ *       (sem as defesas inutilizadas pela Sabotagem grave — elas não funcionam até o reparo, D-362)
  *   defenseQuote(bank, defenseId, ctx) → { ok, code, reason, defense, replaces } (pode comprar agora?)
  *
  * API — operações ({ bank, events, pending, ... })
  *   buyDefense(bank, defenseId, ctx, payOpts={source:"vault"}) → { ..., item }   obra "defense"
  *   completeDefense(bank, item, ctx) → { ..., replaced }   instala; fechadura nova substitui a antiga (D-151)
- *   removeDefense(bank, defenseId, ctx) → { ..., defense }  defesa destruída/desmontada, sem reembolso
+ *   removeDefense(bank, defenseId, ctx) → { ..., defense }  defesa destruída/desmontada, sem reembolso (sai também
+ *       da lista de inutilizadas)
  *   addSecurityBonus(bank, { value, name, untilRest, source, id }) → { ..., effect }
  *
  * Códigos de erro: UNKNOWN_DEFENSE, LEVEL_TOO_LOW, DEFENSE_ALREADY_INSTALLED, DEFENSE_IN_PROGRESS,
@@ -38,6 +44,8 @@ import { startConstruction, constructionsOf } from "./construction.mjs";
 import { addEffect, activeEffects } from "./clock.mjs";
 import { vaultStats } from "./vault.mjs";
 import { roleBenefit, vacancyEffects } from "./staff.mjs";
+import { manualBonusEffects } from "./manual.mjs";
+import { combineMode } from "./rolls.mjs";
 
 /** Tipo do efeito temporário de bônus de Segurança (D-152). */
 export const SECURITY_EFFECT_KIND = "security-bonus";
@@ -103,13 +111,15 @@ export function installedDefenses(bank, ctx) {
  * defesas instaladas (os guardiões da tabela somam com os guardas da equipe) + UM bônus por função da equipe
  * (guardas: o maior entre a categoria mais baixa dos normais e os guardas extraordinários — R-EXT-74, D-138;
  * outras funções: extraordinário com Segurança, ex.: Naga +1) + penalidade das vagas de guarda + bônus
- * temporários ativos + extraBonus. O limite +10 vale para a soma de tudo; não há piso (D-153).
+ * temporários ativos + bônus manuais ligados do Mestre (B5) + extraBonus. O limite +10 vale para a soma de tudo,
+ * inclusive os bônus manuais (D-390); não há piso (D-153).
  * Defesas inutilizadas pela Sabotagem grave (`bank.disabledDefenses`, G04 — R-COM-40) não somam até o reparo.
  * Partes: "guardas" (função guarda, mostrada mesmo com +0) e "extraordinario" (outras funções).
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @param {{extraBonus?:number, extraLabel?:string}} [opts] bônus de uma rolagem só (ex.: Mendigo +3)
  * @returns {{total:number, uncapped:number, cap:number, capped:boolean,
- *   parts:{source:string, label:string, value:number}[]}}
+ *   parts:{source:string, label:string, value:number, manual?:boolean}[],
+ *   mode:"advantage"|"disadvantage"|null, manual:boolean, manualNames:string[]}}
  */
 export function computeSecurity(bank, ctx, opts = {}) {
   const c = withDefaults(ctx);
@@ -124,7 +134,7 @@ export function computeSecurity(bank, ctx, opts = {}) {
     parts.push({ source: "encantamentos", label: "Encantamentos do cofre", value: stats.enchantmentSecurity });
   }
   for (const d of installedDefenses(bank, c)) {
-    if ((bank.disabledDefenses ?? []).includes(d.id)) continue; // G04: inutilizada pela Sabotagem grave até o reparo
+    if (bank.disabledDefenses.includes(d.id)) continue; // G04: inutilizada pela Sabotagem grave até o reparo
     parts.push({ source: "defesa", label: `${d.categoryName}: ${d.name}`, value: d.security });
   }
   // R-EXT-74, R-FUN-11, D-138: um bônus de Segurança só por função — o maior entre a categoria mais baixa dos
@@ -150,11 +160,17 @@ export function computeSecurity(bank, ctx, opts = {}) {
     const value = Number(e.data.value) || 0;
     parts.push({ source: "efeito", label: e.data.name ?? "Bônus temporário", value });
   }
+  const manual = manualBonusEffects(bank, "security");
+  for (const p of manual.parts) parts.push({ source: "manual", label: p.label, value: p.value, manual: true });
   if (extraBonus !== 0) parts.push({ source: "extra", label: extraLabel, value: extraBonus });
   const cap = c.catalog.security.cap;
   const uncapped = parts.reduce((sum, p) => sum + p.value, 0);
   const total = Math.min(uncapped, cap);
-  return { total, uncapped, cap, capped: uncapped > cap, parts };
+  return {
+    total, uncapped, cap, capped: uncapped > cap, parts,
+    mode: combineMode(manual.advantage, manual.disadvantage), manual: manual.names.length > 0,
+    manualNames: manual.names
+  };
 }
 
 /**
@@ -167,7 +183,7 @@ export function computeSecurity(bank, ctx, opts = {}) {
  */
 export function defensesByStage(bank, ctx) {
   const c = withDefaults(ctx);
-  const installed = installedDefenses(bank, c);
+  const installed = installedDefenses(bank, c).filter((d) => !bank.disabledDefenses.includes(d.id));
   return c.catalog.narratedSteps
     .filter((step) => step.defenseCategories.length > 0)
     .map((step) => ({
@@ -198,7 +214,8 @@ export function defenseQuote(bank, defenseId, ctx) {
   if (bank.defenses.includes(def.id)) {
     return fail("DEFENSE_ALREADY_INSTALLED", `${def.name} já está instalada; cada defesa é instalada uma vez.`);
   }
-  const building = constructionsOf(bank, "defense");
+  // O reparo de uma defesa inutilizada (G04) não é uma defesa nova: não ocupa a vaga de fechadura em obra (D-363).
+  const building = constructionsOf(bank, "defense").filter((w) => w.data?.repair !== true);
   if (building.some((w) => w.targetId === def.id)) {
     return fail("DEFENSE_IN_PROGRESS", `${def.name} já está em obra.`);
   }
@@ -272,6 +289,7 @@ export function completeDefense(bank, item, ctx) {
     if (same.length >= max) {
       replaced = same[0];
       next.defenses = next.defenses.filter((id) => id !== replaced);
+      next.disabledDefenses = next.disabledDefenses.filter((id) => id !== replaced);
       const oldName = catalog.defenses[replaced].name;
       events.push({
         type: "defense-removed",
@@ -302,6 +320,7 @@ export function removeDefense(bank, defenseId, ctx) {
   const defense = defenseView(catalog, defenseOf(catalog, defenseId));
   const next = clone(bank);
   next.defenses = next.defenses.filter((id) => id !== defenseId);
+  next.disabledDefenses = next.disabledDefenses.filter((id) => id !== defenseId);
   return {
     bank: next,
     events: [{ type: "defense-removed", defenseId, text: `Defesa retirada: ${defense.name}.` }],

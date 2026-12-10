@@ -13,22 +13,25 @@
  *                           (a parte da cidade = debt − soma de clientDebt) — D-163.
  *   deposits.normalAtRest . descanso do "próximo pagamento" depois de quitar a dívida; até ele os
  *                           depósitos ainda não servem de capital (R-DEP-15, D-164). null = normal.
+ *   deposits.cityManual ... soma dos ajustes manuais do Mestre nos depósitos da cidade (B4, manual.mjs — D-393):
+ *                           desloca o alvo da tabela, para a chegada automática não desfazer o ajuste.
  * Capital emprestado a negócios: cada entrada de bank.businesses (negócios EM ANDAMENTO) pode ter
  *   capitalSources: { founder, city, clients: { [clientEntryId]: po } }. O dinheiro dos depositantes
  *   usado como capital sai do cofre (deposits.city / clients[i].amount diminuem) até o fim do negócio.
  * O que falta chegar dos depósitos da cidade NÃO é guardado: é calculado (D-160):
- *   em circulação = no cofre + emprestado a negócios + dívida da cidade; pendente = alvo − circulação.
+ *   em circulação = no cofre + emprestado a negócios + dívida da cidade; pendente = alvo + ajustes manuais −
+ *   circulação (D-393).
  *
  * API (consultas devolvem valores; operações devolvem { bank, events, pending, ... }):
  *   cityDepositTarget(level, ctx) → po da tabela do nível (0 no nível 0)
- *   cityDepositStatus(bank, ctx) → { target, inVault, lent, debt, circulating, waiting }
+ *   cityDepositStatus(bank, ctx) → { target, manual, inVault, lent, debt, circulating, waiting }
  *   syncCityDeposits(bank, ctx) → { ..., added, waiting }   chama após "level-completed" e troca de cofre
  *   depositDebt(bank) → { total, city, clients }
  *   nextPaymentRest(bank, ctx) → descanso do próximo pagamento de renda (null antes da abertura)
  *   depositBlockers(bank, ctx) → { income: [{code,text}], capital: [{code,text}] }
  *   depositIncome(bank, ctx) → po (0 se bloqueado)
  *   collectDepositIncome(bank, ctx) → { ..., amount, overflow }   seguro chamar a cada descanso
- *   startPanic(bank, ctx) → { ..., untilRest }                     Corrida ao balcão grave (F09)
+ *   startPanic(bank, ctx, { rests }?) → { ..., untilRest }         Corrida ao balcão grave (F09; Vampiro: 28)
  *   capitalPoolLimit({ inVault, lent, own, fraction }) → po disponível de um "pool" (cidade ou cliente)
  *   clientCapitalFraction(entry, ctx) → 0 | 0,5 | 1 (notCapital / padrão / fullyCapital)
  *   capitalLent(bank, { excludeBusinessId }) → { city, clients, own: { city, clients } }
@@ -119,18 +122,20 @@ export function capitalLent(bank, { excludeBusinessId } = {}) {
 }
 
 /**
- * Situação dos depósitos da cidade (D-160): alvo da tabela, no cofre, emprestado como capital, dívida
- * da cidade e quanto ainda espera um cofre maior (`waiting`).
+ * Situação dos depósitos da cidade (D-160): alvo da tabela, ajustes manuais do Mestre (D-393), no cofre,
+ * emprestado como capital, dívida da cidade e quanto ainda espera um cofre maior (`waiting`).
  * @param {object} bank @param {{catalog?:object}} [ctx]
- * @returns {{target:number, inVault:number, lent:number, debt:number, circulating:number, waiting:number}}
+ * @returns {{target:number, manual:number, inVault:number, lent:number, debt:number, circulating:number,
+ *   waiting:number}}
  */
 export function cityDepositStatus(bank, ctx) {
   const target = cityDepositTarget(bank.level, ctx);
+  const manual = bank.deposits.cityManual ?? 0;
   const inVault = bank.deposits.city;
   const lent = capitalLent(bank).city;
   const debt = depositDebt(bank).city;
   const circulating = inVault + lent + debt;
-  return { target, inVault, lent, debt, circulating, waiting: Math.max(0, target - circulating) };
+  return { target, manual, inVault, lent, debt, circulating, waiting: Math.max(0, target + manual - circulating) };
 }
 
 /**
@@ -316,12 +321,17 @@ export function collectDepositIncome(bank, ctx) {
 /**
  * Pânico (Corrida ao balcão grave): os depósitos não rendem pelos próximos 14 descansos longos
  * (efeito PANIC_EFFECT até rest + 14, inclusivo — D-121). Um novo pânico estende o prazo (D-165).
- * @param {object} bank @param {{catalog?:object}} [ctx]
+ * `rests` muda a duração (Vampiro banqueiro: 28 — R-EXT-11, D-348); padrão = a do catálogo.
+ * @param {object} bank @param {{catalog?:object}} [ctx] @param {{rests?:number}} [opts]
  * @returns {{bank:object, events:object[], pending:object[], untilRest:number}}
  */
-export function startPanic(bank, ctx) {
+export function startPanic(bank, ctx, opts = {}) {
   const c = withDefaults(ctx);
-  const untilRest = bank.clock.rest + c.catalog.deposits.panicNoIncomeRests;
+  const rests = opts.rests ?? c.catalog.deposits.panicNoIncomeRests;
+  if (!Number.isInteger(rests) || rests < 1) {
+    throw new RuleError("INVALID_AMOUNT", `Duração do pânico inválida: ${rests} (descansos longos, 1 ou mais).`);
+  }
+  const untilRest = bank.clock.rest + rests;
   const current = activeEffects(bank, PANIC_EFFECT)[0];
   let next;
   if (current) {

@@ -37,8 +37,11 @@
  *       → { ..., started, entry }. Folha não paga → started false, evento "payroll-unpaid" e pendência
  *       "complication" (Revolta média nos negócios em andamento — D-34) para a F09 aplicar.
  *   async businessTest(bank, entryId, ctx, { founderPresent, founderSkillBonus, remote, useDockFavor,
- *       useGuildAdvantage, useSphinxAdvantage }) → { ..., test }   NÃO conclui o negócio: `test.complete` avisa; o motor (F13)
- *       chama completeBusiness DEPOIS de a F09 aplicar a complicação deste teste (D-206).
+ *       useGuildAdvantage, useSphinxAdvantage, echoDisadvantage }) → { ..., test }   NÃO conclui o negócio:
+ *       `test.complete` avisa; o motor (F13) chama completeBusiness DEPOIS de a F09 aplicar a complicação deste
+ *       teste (D-206). O d20 passa por rollCheck (meta.kind "check", checkType "business"; bonusParts = quem testa,
+ *       Automato, favor da doca pedido; bônus manuais do Mestre com manual: true — B5). `test.roll` = resultado
+ *       do rollCheck; `test.manualBonuses` = nomes dos bônus manuais usados.
  *   completeBusiness(bank, entryId, ctx) → { ..., result }   capital volta com o lucro (R-NEG-26)
  *   cancelBusiness(bank, entryId, { reason }, ctx) → { ..., result }   capital menos perdas, sem lucro (D-43)
  *   addBusinessLoss(bank, entryId, amount, { payNow, source }, ctx) → { ..., applied, capped }
@@ -50,8 +53,9 @@
  *   customBusinessUsage(banks, businessId) → [{ bankId, bankName, entryId, progress, required }]
  *
  * Pendências criadas (kind): "complication" (context: { complication:{type, severity}, businessIds, source } — mesmo formato
- *   de modules.mjs/F11),
- *   "sentimental-object" (Bruxa), "business-founder-test" (gerente vago, fundador presente sem bônus informado).
+ *   de modules.mjs/F11), "business-founder-test" (gerente vago, fundador presente sem bônus informado).
+ *   (v1.1: a Bruxa não cobra mais objeto a cada negócio iniciado — só nas complicações médias/graves, D-347.)
+ * d6 ao iniciar um negócio (Diabrete, Mímico): roller("1d6", { kind: "business-start-d6", label, table }).
  * Códigos de erro: UNKNOWN_BUSINESS, NOT_FOUND, NOT_OPEN, LEVEL_TOO_LOW, NOT_OFFERED, MAX_BUSINESSES,
  *   ALREADY_RUNNING, HIGH_RISK_REFUSED, DISHONEST_REFUSED, APPROVAL_REQUIRED, INVALID_CAPITAL,
  *   INSUFFICIENT_FUNDS, ALREADY_TESTED, REMOTE_TEST_UNAVAILABLE, PERK_UNAVAILABLE, NOT_COMPLETE,
@@ -68,6 +72,8 @@ import { canRemoteTest } from "./modules.mjs";
 import { PERKS, clientPerks, fishermenBonusAvailable, useClientPerk, recordClientLoss } from "./clients.mjs";
 import { checkAbility, checkLabel, checkKey, BUSINESSES } from "./data/businesses.mjs";
 import { defaultCatalog, mergeCustom } from "./data/index.mjs";
+import { rollCheck, combineMode } from "./rolls.mjs";
+import { manualBonusEffects } from "./manual.mjs";
 
 const sum = (values) => values.reduce((a, b) => a + b, 0);
 
@@ -363,35 +369,27 @@ export async function startBusiness(bank, args, ctx) {
     text: `${def.name} começou: capital ${def.capital} po (${quote.founderPart} po do fundador, ` +
       `${quote.fromDeposits} po dos depósitos) e folha de ${quote.payroll} po. Progresso 0/${def.progress}.`
   });
-  for (const extra of extraordinaryOf(next, c)) {
+  for (const extra of extraordinaryOf(next, c).filter((e) => e.effects.onBusinessStartD6)) {
     const d6 = extra.effects.onBusinessStartD6;
-    if (d6) {
-      const roll = (await c.roller("1d6")).total;
-      const hit = d6.faces.includes(roll);
-      events.push({
-        type: "business-start-d6",
-        entryId: entry.id,
-        source: extra.id,
-        roll,
-        hit,
-        text: hit ? `${extra.name} (d6 = ${roll}): ${d6.text}.` : `${extra.name} (d6 = ${roll}): nada acontece.`
-      });
-      if (hit && d6.firstTestDisadvantage) entry.flags.firstTestDisadvantage = true;
-      if (hit && d6.complication) {
-        pending.push(complicationPending(`start-${extra.id}-${entry.id}`, { type: d6.complication.id, severity: d6.complication.severity }, [entry.id], extra.id,
-          `${extra.name}: ${d6.text}. Aplique a complicação em ${def.name}.`));
-      }
-    }
-    if (extra.effects.sentimentalObjectPerBusiness) {
-      const text = `${extra.name} cobra um objeto de valor sentimental por ${def.name}.`;
-      events.push({ type: "sentimental-object", entryId: entry.id, source: extra.id, text });
-      pending.push({
-        id: `sentimental-${entry.id}`,
-        kind: "sentimental-object",
-        prompt: `${text} O fundador entrega o objeto (a critério do Mestre).`,
-        options: [{ id: "ok", label: "Entendido" }],
-        context: { entryId: entry.id, staffId: extra.staffId }
-      });
+    const table = {
+      title: `${extra.name}: d6 ao iniciar um negócio`,
+      rows: [1, 2, 3, 4, 5, 6].map((f) => ({ range: [f, f], label: d6.faces.includes(f) ? d6.text : "Nada acontece" }))
+    };
+    const meta = { kind: "business-start-d6", label: `${extra.name}: d6 (${def.name})`, table, context: { entryId: entry.id, staffId: extra.staffId } };
+    const roll = (await c.roller("1d6", meta)).total;
+    const hit = d6.faces.includes(roll);
+    events.push({
+      type: "business-start-d6",
+      entryId: entry.id,
+      source: extra.id,
+      roll,
+      hit,
+      text: hit ? `${extra.name} (d6 = ${roll}): ${d6.text}.` : `${extra.name} (d6 = ${roll}): nada acontece.`
+    });
+    if (hit && d6.firstTestDisadvantage) entry.flags.firstTestDisadvantage = true;
+    if (hit && d6.complication) {
+      pending.push(complicationPending(`start-${extra.id}-${entry.id}`, { type: d6.complication.id, severity: d6.complication.severity }, [entry.id], extra.id,
+        `${extra.name}: ${d6.text}. Aplique a complicação em ${def.name}.`));
     }
   }
   next.businesses.push(entry);
@@ -434,11 +432,15 @@ function founderBonusFor(founderSkillBonus, entry) {
  * `flags.skipTestsUntilRest`. Caixa dos pescadores (+2, R-CLI-26) e Tesouro da guilda (vantagem, R-CLI-28):
  * ver D-200/D-201. Esfinge aposentada (R-EXT-54, D-336): `useSphinxAdvantage` — uma vez a cada 7 descansos,
  * vantagem no teste em que ela (gerente) testa; gasta a recarga (staff.useExtraAdvantage); PERK_UNAVAILABLE se
- * não houver. Progresso: margem = total − CD (D-113); ≥ 0 → 1; ≥ 5 → 2. Não decide complicações (G04 usa
+ * não houver. `echoDisadvantage` (eco "Clima ruim", D-354): mais uma fonte de desvantagem — o motor a passa e
+ * gasta o efeito só se o teste foi rolado (D-361). Bônus manuais ligados do Mestre (B5, D-391) somam e trazem
+ * vantagem/desvantagem (a Esfinge não ignora a desvantagem manual); vantagem e desvantagem se anulam.
+ * Progresso: margem = total − CD (D-113); ≥ 0 → 1; ≥ 5 → 2. Não decide complicações (G04 usa
  * `test.margin`) e não conclui o negócio (`test.complete` — D-206).
  * @param {object} bank @param {string} entryId @param {{catalog?:object, roller:Function}} ctx
  * @param {{founderPresent?:boolean, founderSkillBonus?:number|Record<string,number>, remote?:boolean,
- *   useDockFavor?:boolean|"auto", useGuildAdvantage?:boolean, useSphinxAdvantage?:boolean}} [opts]
+ *   useDockFavor?:boolean|"auto", useGuildAdvantage?:boolean, useSphinxAdvantage?:boolean,
+ *   echoDisadvantage?:boolean}} [opts]
  * @returns {Promise<{bank:object, events:object[], pending:object[], test:object}>}
  */
 export async function businessTest(bank, entryId, ctx, opts = {}) {
@@ -485,20 +487,22 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     return noTest(bank, entry, "manager-vacant", `Gerente vago e fundador ausente: ${entry.name} não é testado.`);
   }
   const extras = extraordinaryOf(bank, c);
-  const bonuses = [{ source: roller, value: base }];
+  const whoName = roller === "gerente" ? "Gerente" : "Fundador";
+  const bonuses = [{ source: roller, value: base, label: `${whoName}: ${label}` }];
   for (const e of extras) {
-    if (e.effects.businessTestBonus) bonuses.push({ source: e.id, value: e.effects.businessTestBonus });
+    if (e.effects.businessTestBonus) bonuses.push({ source: e.id, value: e.effects.businessTestBonus, label: e.name });
   }
   const disadvantageSources = [];
   if (vac.businessTestDisadvantage) disadvantageSources.push("vaga-escriba");
   if (entry.flags.firstTestDisadvantage) disadvantageSources.push("primeiro-teste");
   if (entry.flags.nextTestDisadvantage) disadvantageSources.push("proximo-teste");
+  if (opts.echoDisadvantage === true) disadvantageSources.push("eco-clima-ruim");
   const ignores = roller === "gerente" && extras.some((e) => e.role === "gerente" && e.effects.ignoreDisadvantage);
   let next = clone(bank);
   const events = [];
   const pending = [];
   const perksUsed = [];
-  let advantage = false;
+  let ruleAdvantage = false;
   if (useGuildAdvantage) {
     const perk = clientPerks(next, c).find((p) => p.perk === PERKS.GUILD_ADVANTAGE && p.available);
     if (!perk) throw new RuleError("PERK_UNAVAILABLE", "Não há vantagem da guilda disponível agora.");
@@ -506,7 +510,7 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     next = r.bank;
     events.push(...r.events);
     perksUsed.push({ perk: PERKS.GUILD_ADVANTAGE, entryId: perk.entryId });
-    advantage = true;
+    ruleAdvantage = true;
   }
   if (useSphinxAdvantage) {
     // R-EXT-54, D-336: a vantagem 1×/7 da Esfinge vale quando é ela (gerente) quem testa.
@@ -516,32 +520,46 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     next = r.bank;
     events.push(...r.events);
     perksUsed.push({ perk: "sphinx-advantage", staffId: adv.staffId });
-    advantage = true;
+    ruleAdvantage = true;
   }
-  let disadvantage = disadvantageSources.length > 0 && !ignores;
-  if (advantage && disadvantage) {
-    advantage = false;
-    disadvantage = false;
-  }
-  const rolls = [(await c.roller("1d20")).total];
-  if (advantage || disadvantage) rolls.push((await c.roller("1d20")).total);
-  const d20 = advantage ? Math.max(...rolls) : disadvantage ? Math.min(...rolls) : rolls[0];
-  let bonus = sum(bonuses.map((b) => b.value));
   const dock = fishermenBonusAvailable(next, entry.id, c);
   if (useDockFavor === true && !dock) {
     throw new RuleError("PERK_UNAVAILABLE", "Não há favor da doca disponível para este negócio.");
   }
-  const helps = dock !== null &&
-    progressFor(d20 + bonus + dock.value - entry.dc, c) > progressFor(d20 + bonus - entry.dc, c);
-  if (useDockFavor === true || (useDockFavor === "auto" && helps)) {
+  const useDock = (n) => {
     const r = useClientPerk(next, dock.entryId, PERKS.DOCK_FAVOR, c, { businessId: entry.id });
     next = r.bank;
     events.push(...r.events);
     perksUsed.push({ perk: PERKS.DOCK_FAVOR, entryId: dock.entryId });
-    bonuses.push({ source: PERKS.DOCK_FAVOR, value: dock.value });
-    bonus += dock.value;
+    bonuses.push({ source: PERKS.DOCK_FAVOR, value: n, label: "Favor da doca (Caixa dos pescadores)" });
+  };
+  if (useDockFavor === true) useDock(dock.value);
+  // B5 (D-391): bônus manuais ligados do Mestre; a Esfinge não ignora a desvantagem manual.
+  const manual = manualBonusEffects(next, "business");
+  const mode = combineMode(
+    ruleAdvantage || manual.advantage, (disadvantageSources.length > 0 && !ignores) || manual.disadvantage
+  );
+  const roll = await rollCheck(c, {
+    checkType: "business",
+    label: `${entry.name}: ${whoName.toLowerCase()} testa ${label} contra CD ${entry.dc}`,
+    dc: entry.dc,
+    bonusParts: bonuses.map((b) => ({ label: b.label, value: b.value })),
+    extraBonusParts: manual.parts.map((p) => ({ label: p.label, value: p.value })),
+    mode,
+    context: { entryId: entry.id, businessId: entry.businessId, roller }
+  });
+  for (const p of manual.parts) bonuses.push({ source: "manual", value: p.value, label: p.label, bonusId: p.bonusId });
+  if (roll.extraBonus !== 0) bonuses.push({ source: "extra", value: roll.extraBonus, label: "Bônus na hora (Mestre)" });
+  let total = roll.total;
+  // Favor da doca "auto": só é gasto se mudar o progresso deste teste (D-200).
+  if (useDockFavor === "auto" && dock !== null && progressFor(total + dock.value - entry.dc, c) > progressFor(total - entry.dc, c)) {
+    useDock(dock.value);
+    total += dock.value;
   }
-  const total = d20 + bonus;
+  const d20 = roll.die;
+  const bonus = total - d20;
+  const advantage = roll.mode === "advantage";
+  const disadvantage = roll.mode === "disadvantage";
   const margin = total - entry.dc;
   const gained = progressFor(margin, c);
   const target = findBusiness(next, entry.id);
@@ -551,14 +569,15 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   target.flags.nextTestDisadvantage = false;
   const complete = target.progress >= target.required;
   const who = roller === "gerente" ? "O gerente" : "O fundador";
-  const mode = advantage ? " com vantagem" : disadvantage ? " com desvantagem" : "";
+  const modeText = advantage ? " com vantagem" : disadvantage ? " com desvantagem" : "";
   const sign = bonus >= 0 ? "+" : "−";
+  const manualText = manual.names.length > 0 ? ` Bônus manuais: ${manual.names.join(", ")}.` : "";
   events.push({
     type: "business-test",
     entryId: entry.id,
     roller,
     d20,
-    rolls: [...rolls],
+    rolls: [...roll.dice],
     bonus,
     total,
     dc: entry.dc,
@@ -568,18 +587,21 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     required: target.required,
     complete,
     skillText: label,
-    text: `${entry.name}: ${who} testa ${label}${mode} — d20 ${d20} ${sign} ${Math.abs(bonus)} = ${total} contra CD ${entry.dc}` +
+    mode: roll.mode,
+    manualBonuses: manual.names,
+    text: `${entry.name}: ${who} testa ${label}${modeText} — d20 ${d20} ${sign} ${Math.abs(bonus)} = ${total} contra CD ${entry.dc}` +
       ` (${gained > 0 ? `+${gained} de progresso` : "falha"}; progresso ${target.progress}/${target.required})` +
-      `${complete ? ". Negócio completo!" : "."}`
+      `${complete ? ". Negócio completo!" : "."}${manualText}`
   });
   return {
     bank: next,
     events,
     pending,
     test: {
-      tested: true, reason: null, roller, bonus, d20, rolls, total, dc: entry.dc, margin, advantage, disadvantage,
+      tested: true, reason: null, roller, bonus, d20, rolls: [...roll.dice], total, dc: entry.dc, margin, advantage, disadvantage,
       progressGained: gained, progress: target.progress, required: target.required, complete, bonuses,
-      disadvantageSources, ignoredDisadvantage: ignores && disadvantageSources.length > 0, perksUsed
+      disadvantageSources, ignoredDisadvantage: ignores && disadvantageSources.length > 0, perksUsed,
+      manualBonuses: manual.names, roll
     }
   };
 }

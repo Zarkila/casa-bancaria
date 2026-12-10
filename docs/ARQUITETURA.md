@@ -56,14 +56,14 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
 
 ```js
 {
-  schemaVersion: 1,
+  schemaVersion: 2,            // v1.1 (G06); migrateBank leva bancos v1 → v2
   id, name, founderActorId, founderName, settlement, authorized: true,
   level: 0,                    // 0 = nível 1 em montagem; 1..3
   founderPresent: false,
   clock: { rest: 0, openedAtRest: null },
-  vault: { material: "carvalho-reforcado", size: "arca", enchantments: [] },
+  vault: { material: "carvalho-reforcado", size: "arca", enchantments: [], credit: null },
   funds: { founder: 0, items: [] },          // ouro do fundador no cofre; itens {id,name,value}
-  deposits: { city: 0, debt: 0 },           // depósitos da cidade no cofre; dívida com depositantes
+  deposits: { city: 0, debt: 0, cityManual: 0 }, // cidade no cofre; dívida; soma dos ajustes manuais (B4, D-393)
   staff: [],                                 // {id, role, tier, extraordinaryId, name, status, readyAtRest, suspect, count}
   defenses: [],                              // ids instalados
   modules: [],                               // ids instalados
@@ -76,7 +76,10 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
   offers: [],                                // negócios marcados "em oferta" (D-44)
   dishonest: ["mercadoria-sem-procedencia"], // D-28
   ledger: [],                                // {rest, type, amount, text}
-  restRun: null                              // cursor do descanso em andamento (engine.mjs, D-260); ler com ?? null
+  restRun: null,                             // cursor do descanso em andamento (engine.mjs, D-260)
+  cases: [],                                 // casos de suspeitos (G05)
+  disabledDefenses: [],                      // defesas inutilizadas pela Sabotagem grave (G04)
+  manualBonuses: []                          // bônus manuais do Mestre (B5, manual.mjs)
 }
 ```
 
@@ -107,8 +110,27 @@ sem registrar em `docs/DECISOES.md` e atualizar `createBank` + migração.
   `meta.table` com TODAS as linhas; rolagens secretas mandam `meta.secret = true`.
 - Roller que só devolve `{ total }` continua válido (compatibilidade com os testes).
 
-### Estado do banco v2 (schemaVersion 2; `migrateBank` leva v1 → v2 sem perder nada)
-Campos novos (todos existem desde `createBank`; leitura tolerante com `?? valor-padrão`):
+### Motor do descanso v1.1 (G06 — engine.mjs)
+- Etapas: obras → renda → clientes → d6 de assalto → casos (refreshCases + caseEchoes) → negócios (com o eco "Clima
+  ruim" e as escolhas por negócio) → investigação do fundador → investigador (D-361).
+- Opções (`runLongRest(bank, ctx, opts)` / `resumeLongRest(bank, answers, ctx, opts)`): `founderSkillBonus`, `remote`,
+  `businessOpts: { [entryId]: { useSphinxAdvantage, useGuildAdvantage, useDockFavor } }` (D-364),
+  `founderInvestigation: { caseId, skill: "inv"|"ins", founderBonus, useInterrogationRoom }` (D-302, D-361),
+  `investigatorInterrogationCaseId` (Sala de Interrogatórios no teste do investigador).
+- Acompanhamento (D-362): `ctx.onStep?.(info)` depois de cada etapa que produziu algo, com
+  `info = { step, rest, entryId?, events, pending, bank }`; step ∈ constructions | income | clients | assault | cases |
+  businesses | founder-investigation | investigations | decisions (`pendingId`) | done. O avanço do relógio só vem no
+  retorno da chamada.
+
+### Ferramentas do Mestre (B4/B5 — manual.mjs)
+- Bônus manuais: `addManualBonus(bank, { name, target, value?, mode?, active? })`, `updateManualBonus(bank, id, changes)`,
+  `removeManualBonus(bank, id)`, `manualBonuses(bank, { target?, active? })`, `manualBonusEffects(bank, target)`.
+  Aplicados pelo próprio núcleo: computeSecurity (dentro do +10 — D-390), businessTest e investigate (D-391).
+- Ajustes de depósitos: `adjustDeposit(bank, { kind: "city"|"client"|"item"|"founder", id?, delta, by, at, note? }, ctx)` e
+  `depositAdjustments(bank)` (ledger `type: "ajuste-manual"` — D-392..D-394).
+
+### Estado do banco v2 (schemaVersion 2; `migrateBank(bank, ctx?)` leva v1 → v2 sem perder nada — D-360)
+Campos novos (todos existem desde `createBank` e são criados pela migração; o núcleo os lê direto, sem `?? valor`):
 - `cases: []` — casos de suspeitos (G05).
 - `disabledDefenses: []` — defesas inutilizadas pela Sabotagem grave até o reparo (G04).
 - `vault.credit: null | { size, value }` — crédito do cofre de carvalho incluso no nível (G02, D-300).

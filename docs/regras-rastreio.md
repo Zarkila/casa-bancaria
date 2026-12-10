@@ -449,7 +449,21 @@ se um R-ID de uma funcionalidade concluída (lista em `tests/unit/rastreio-featu
 | R-MOD-30 | Sala de Interrogatórios: uma vez a cada 7 descansos longos, o fundador ou o investigador faz um teste de investigação com vantagem. | 8 | G05 |
 | R-MOD-31 | Os módulos existem para lidar com complicações e com clientes especiais; os módulos "contra Qualquer" valem para os 8 tipos do d8. | 8 | G01 |
 
-## Pedidos do usuário na v1.1 (B1, B2)
+## Motor e migração na v1.1 (G06)
+
+Regras do motor e do formato dos dados que vêm do PDF novo (casos no descanso, D-302) e da arquitetura v1.1.
+
+| R-ID | Regra | Página | Funcionalidade |
+|---|---|---|---|
+| R-G06-01 | Bancos salvos pela v1.0 (formato 1) migram sozinhos para o formato 2 sem perder nada: campos novos (casos, defesas inutilizadas, bônus manuais, crédito do cofre), marca antiga de suspeito zerada, cofre incluso nos níveis 2/3 e depósitos da cidade que esperavam espaço. | D-305, D-360 | G06 |
+| R-G06-02 | No descanso longo, os casos vêm antes dos testes de negócio: suspeitos que deixaram a equipe são atualizados e os ecos são rolados. | 7, D-361 | G06 |
+| R-G06-03 | O eco "Clima ruim" dá desvantagem ao próximo teste de negócio que for de fato rolado, e só então é gasto. | 7, D-354, D-361 | G06 |
+| R-G06-04 | O fundador pode dedicar o descanso a uma investigação e ainda testar os negócios; o investigador testa sozinho no fim do descanso. | 2, 7, D-302, D-361 | G06 |
+| R-G06-05 | Todo teste d20 (negócio, assalto, investigação) passa pelo contrato de rolagem v2 (tipo do teste, CD, parcelas de bônus e modo); toda rolagem de tabela leva a tabela inteira. | D-359, D-365 | G06 |
+| R-G06-06 | O motor avisa a interface a cada etapa do descanso, com os eventos e as decisões daquela etapa. | D-362 | G06 |
+| R-G06-07 | Escolhas por negócio (vantagem da Esfinge, vantagem da guilda, favor da doca) chegam ao teste do descanso; se não estiverem disponíveis, o teste segue sem elas, com aviso. | D-336, D-364 | G06 |
+
+## Pedidos do usuário na v1.1 (B1, B2, B4, B5)
 
 Regras que vêm de pedidos do usuário (não do PDF). Página = "pedido v1.1".
 
@@ -464,6 +478,16 @@ Regras que vêm de pedidos do usuário (não do PDF). Página = "pedido v1.1".
 | R-B2-01 | Negócio personalizado pode ser criado, editado e excluído (com confirmação); negócios do livro não podem ser editados nem excluídos. | pedido v1.1 | B2 |
 | R-B2-02 | Excluir ou editar um negócio personalizado não mexe nos que já estão em andamento: eles vão até o fim com os dados guardados na entrada do banco. | pedido v1.1, D-382 | B2 |
 | R-B2-03 | Antes de excluir um negócio em andamento, o aviso lista os bancos em que ele está e pede confirmação extra. | pedido v1.1, D-383 | B2 |
+| R-B4-01 | O Mestre ajusta à mão o valor de cada depósito — cidade, cada cliente, cada gema/objeto (e o ouro do fundador no cofre) —, somando ou subtraindo, sem mexer nas fichas. | pedido v1.1, D-394 | B4 |
+| R-B4-02 | O ajuste manual nunca deixa um valor negativo. | pedido v1.1 | B4 |
+| R-B4-03 | Cada ajuste fica no histórico com a data, o valor (antes e depois) e quem fez. | pedido v1.1 | B4 |
+| R-B4-04 | Passar da capacidade do cofre com um ajuste é permitido, com aviso. | pedido v1.1, D-392 | B4 |
+| R-B4-05 | O ajuste dos depósitos da cidade não é desfeito pela chegada automática dos depósitos. | pedido v1.1, D-393 | B4 |
+| R-B5-01 | Bônus manual: nome, alvo (Segurança, testes de negócio ou de investigação), valor e/ou vantagem/desvantagem; pode ser criado, editado, ligado/desligado e removido. | pedido v1.1, D-395 | B5 |
+| R-B5-02 | Bônus manuais de Segurança ligados somam à Segurança, dentro do limite +10; a vantagem/desvantagem deles vale no teste de assalto. | pedido v1.1, D-390 | B5 |
+| R-B5-03 | Bônus manuais de negócio e de investigação ligados somam a todo teste desse tipo e trazem vantagem/desvantagem, que se anula com a de outras fontes. | pedido v1.1, D-391 | B5 |
+| R-B5-04 | As rolagens e os eventos mostram os bônus manuais usados (marcados como manuais). | pedido v1.1 | B5 |
+| R-B5-05 | Bônus manuais desligados ficam guardados e não valem. | pedido v1.1 | B5 |
 
 ## Removidas na v1.1
 

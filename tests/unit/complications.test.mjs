@@ -10,7 +10,7 @@ import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
 import { PANIC_EFFECT } from "../../scripts/rules/deposits.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
-import { computeSecurity } from "../../scripts/rules/security.mjs";
+import { computeSecurity, defenseQuote, buyDefense } from "../../scripts/rules/security.mjs";
 import { runLongRest, resumeLongRest } from "../../scripts/rules/engine.mjs";
 import { isBlockingPending, describePending, applyDecision } from "../../scripts/rules/decisions.mjs";
 import { scriptedRoller } from "./helpers.mjs";
@@ -859,6 +859,28 @@ describe("G04 — Sabotagem e Vazamento", () => {
     expect(fixed.events[0].text).toBe("Defesa reparada: Sinos e fios volta a somar Segurança.");
   });
 
+  it("[R-COM-40] fechadura inutilizada: o reparo não bloqueia comprar outra fechadura; a troca tira a antiga da lista (D-363)", () => {
+    const b = { ...mkBank({ businesses: [] }), defenses: ["fechadura-de-ferro"], disabledDefenses: ["fechadura-de-ferro"] };
+    const repairing = repairDefense(b, "fechadura-de-ferro").bank;
+    expect(defenseQuote(repairing, "fechadura-ana")).toMatchObject({ ok: true, replaces: "fechadura-de-ferro" });
+    const buying = buyDefense(repairing, "fechadura-ana").bank;
+    expect(defenseQuote(buying, "selo-de-arcane-lock")).toMatchObject({ ok: false, code: "CATEGORY_IN_PROGRESS" });
+    // a nova fechadura fica pronta: a antiga sai e deixa de estar inutilizada
+    const lockItem = buying.construction.find((x) => x.targetId === "fechadura-ana");
+    const swapped = completeDefenseWork(buying, lockItem);
+    expect(swapped.bank.defenses).toEqual(["fechadura-ana"]);
+    expect(swapped.bank.disabledDefenses).toEqual([]);
+    // o reparo da antiga termina sem efeito (sem reembolso)
+    const repairItem = swapped.bank.construction.find((x) => x.data.repair);
+    const moot = completeDefenseWork(swapped.bank, repairItem);
+    expect(moot.events).toEqual([{
+      type: "defense-repair-moot", defenseId: "fechadura-de-ferro",
+      text: "Reparo concluído, mas Fechadura de ferro não está mais instalada (sem reembolso)."
+    }]);
+    expect(moot.bank.defenses).toEqual(["fechadura-ana"]);
+    expect(moot.bank.construction).toEqual([]);
+  });
+
   it("[R-COM-41] Vazamento leve: perde-se 1 ponto de progresso", async () => {
     const r = await apply(mkBank(), { type: "vazamento", severity: "leve" });
     expect(entry(r.bank)).toMatchObject({ progress: 0, losses: { accrued: 0 } });
@@ -895,7 +917,7 @@ describe("G04 — Fraude e Assalto grave com suspeitos", () => {
     const b = mkBank({ founder: 1000, city: 2000 });
     const roller = metaRoller([1]);
     const real = await applyComplication(b, { businessId: "a", type: "assalto", severity: "grave", choices: { assault: "roll" } }, { roller });
-    expect(roller.calls[0].meta).toMatchObject({ kind: "assault", dc: 17, mode: null });
+    expect(roller.calls[0].meta).toMatchObject({ kind: "check", checkType: "assault", dc: 17, mode: null });
     expect(real.result.assault.roll).toMatchObject({ dc: 17, lossPct: 0.25 });
     expect(real.result.suspects).toEqual({ count: 2, mustInclude: ["guarda", "escriba"] });
     const p = openCase(real);
