@@ -3,7 +3,7 @@ import {
   CLIENT_INCOME_COOLDOWN, PERKS, maxClients, clientAcceptBlockers, presentClient, declineClient, acceptClient,
   removeClient, ownerWithdraw, setClientReturnDate, clientRestCheck, clientIncomeDetails, clientIncome,
   collectClientIncome, clientCapitalAvailable, clientLossMultiplier, recordClientLoss, clientSeverityShifts,
-  extraAssaultFaces, assaultDcBonus, clientPerks, fishermenBonusAvailable, useClientPerk, clientReminders,
+  extraAssaultFaces, assaultDcBonus, clientPerks, fishermenBonusAvailable, useClientPerk, queueClientPerk, clientReminders,
   clientEffects, clientLimitBonus, clientRoom, clientRefusedBy
 } from "../../scripts/rules/clients.mjs";
 import { blankBank } from "../../scripts/rules/state.mjs";
@@ -453,6 +453,36 @@ describe("particularidades para outras áreas", () => {
     expect(code(() => useClientPerk(b, "fundos-do-templo", "voar"))).toBe("UNKNOWN_PERK");
     expect(code(() => useClientPerk(b, "fundos-do-templo", PERKS.GUILD_ADVANTAGE))).toBe("NOT_ELIGIBLE");
     expect(code(() => useClientPerk(b, "x", PERKS.GUILD_ADVANTAGE))).toBe("NOT_FOUND");
+  });
+
+  it("[R-CLI-26] só reserva para um negócio existente e mantém um único favor por negócio", async () => {
+    const b = await accept(mkBank(), "caixa-dos-pescadores");
+    const id = b.clients[0].id;
+    const perk = PERKS.DOCK_FAVOR;
+    expect(code(() => queueClientPerk(b, id, perk, undefined, { businessId: "n1" }))).toBe("NOT_FOUND");
+    delete b.clients[0].flags; // dados antigos sem flags também aceitam reserva
+    b.businesses = [{ id: "n1", name: "Penhores" }, { id: "n2", name: "Guarda de colheitas" }];
+    const r = queueClientPerk(b, id, perk, undefined, { businessId: "n1" });
+    expect(r.events[0]).toMatchObject({ type: "client-perk-queued", businessId: "n1" });
+    expect(clientPerks(r.bank, undefined, { businessId: "n1" })[0]).toMatchObject({ queued: true, available: true });
+    expect(clientPerks(r.bank, undefined, { businessId: "n2" })[0]).toMatchObject({ queued: false, available: true });
+    expect(code(() => queueClientPerk(r.bank, id, perk, undefined, { businessId: "n1" }))).toBe("PERK_QUEUED");
+    expect(clientPerks(b, undefined, { businessId: "n1" })[0].queued).toBe(false);
+    const used = useClientPerk(r.bank, id, perk, undefined, { businessId: "n1" });
+    expect(clientPerks(used.bank, undefined, { businessId: "n1" })[0]).toMatchObject({ queued: false, available: false });
+  });
+
+  it("[R-CLI-28] [R-CLI-27] [R-CLI-32] a reserva não gasta a recarga e não pode ser duplicada", async () => {
+    let b = await accept(mkBank({ level: 3 }), "tesouro-da-guilda");
+    b = await accept(b, "moedas-do-mendigo");
+    b = await accept(b, "companhia-de-bardos");
+    for (const { entryId, perk } of clientPerks(b)) {
+      b = queueClientPerk(b, entryId, perk).bank;
+      expect(code(() => queueClientPerk(b, entryId, perk))).toBe("PERK_QUEUED");
+      expect(clientPerks(b).find((p) => p.perk === perk)).toMatchObject({ queued: true, available: true });
+    }
+    expect(b.cooldowns).toEqual({});
+    expect(b.clients.find((c) => c.clientId === "moedas-do-mendigo").flags.warningUsed).toBe(false);
   });
 
   it("[R-CLI-38] efeitos guardados na entrada valem; cliente fora do catálogo não tem efeitos", async () => {

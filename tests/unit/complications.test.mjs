@@ -14,6 +14,7 @@ import { computeSecurity, defenseQuote, buyDefense } from "../../scripts/rules/s
 import { runLongRest, resumeLongRest } from "../../scripts/rules/engine.mjs";
 import { isBlockingPending, describePending, applyDecision } from "../../scripts/rules/decisions.mjs";
 import { scriptedRoller } from "./helpers.mjs";
+import { clientPerks, queueClientPerk, PERKS } from "../../scripts/rules/clients.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -37,6 +38,22 @@ const cl = (id, clientId, amount = 0, extra = {}) => {
   const def = defaultCatalog().clients[clientId];
   return { id, clientId, name: def.name, amount, item: null, flags: {}, ...extra };
 };
+
+it("[R-CLI-32] as canções reservadas anulam a próxima Corrida sem consumir outro módulo", async () => {
+  const b = mkBank({ clients: [cl("b", "companhia-de-bardos", 2000)], modules: ["arauto-da-praca"] });
+  const queued = queueClientPerk(b, "b", PERKS.BARDS_CANCEL_CORRIDA).bank;
+  const unrelated = await applyComplication(queued, { type: "calote", severity: "leve", businessId: "a" });
+  expect(clientPerks(unrelated.bank)[0].queued).toBe(true);
+  expect(complicationOptions(unrelated.bank, { type: "corrida", severity: "media", businessId: "a" })).toMatchObject({
+    groups: [], needsDecision: false
+  });
+  const r = await applyComplication(unrelated.bank, { type: "corrida", severity: "media", businessId: "a" });
+  expect(r.pending).toEqual([]);
+  expect(r.events).toContainEqual(expect.objectContaining({ type: "client-perk-used", perk: PERKS.BARDS_CANCEL_CORRIDA }));
+  expect(r.result).toMatchObject({ ignored: true });
+  expect(r.bank.cooldowns[moduleCooldownKey("arauto-da-praca")]).toBeUndefined();
+  expect(clientPerks(r.bank)[0]).toMatchObject({ queued: false, available: false });
+});
 
 /** Entrada de negócio em andamento. */
 function biz(id, { risk = "medio", capital = 1000, progress = 1, required = 3, sources, flags = {} } = {}) {

@@ -155,7 +155,8 @@ function assaultReminders(bank, c) {
 }
 
 function beggarPerk(bank, c) {
-  return clientPerks(bank, c).find((p) => p.perk === PERKS.BEGGAR_WARNING && p.available) ?? null;
+  const warnings = clientPerks(bank, c).filter((p) => p.perk === PERKS.BEGGAR_WARNING && p.available);
+  return warnings.find((p) => p.queued) ?? warnings[0] ?? null;
 }
 
 /**
@@ -169,8 +170,9 @@ export function assaultPrompt(bank, spec = {}, ctx) {
   const { great = false, source = "random" } = spec;
   const beggar = beggarPerk(bank, c);
   const what = great ? "um grande assalto" : "um assalto";
-  const options = [{ id: "roll", label: "Rolar o assalto (1d20 + Segurança)" }];
-  if (beggar) options.push({ id: "roll-beggar", label: `Rolar com o aviso do mendigo (Segurança +${beggar.value})` });
+  const warningLabel = beggar && `Rolar com o aviso do mendigo (Segurança +${beggar.value})`;
+  const options = [{ id: "roll", label: beggar?.queued ? warningLabel : "Rolar o assalto (1d20 + Segurança)" }];
+  if (beggar && !beggar.queued) options.push({ id: "roll-beggar", label: warningLabel });
   options.push({ id: "narrate", label: "Transformar em cena (assalto narrado, sem rolar a Segurança)" });
   return {
     id: `resolve-assault-${bank.clock.rest}-${bank.ledger.length}`,
@@ -480,8 +482,9 @@ export async function resolveAssault(bank, opts = {}, ctx) {
   let next = bank;
   const pre = [];
   spec.extraBonus = 0;
-  if (opts.useBeggarWarning) {
-    const entryId = typeof opts.useBeggarWarning === "string" ? opts.useBeggarWarning : beggarPerk(bank, c)?.entryId;
+  const warning = beggarPerk(bank, c);
+  if (warning?.queued || opts.useBeggarWarning) {
+    const entryId = !warning?.queued && typeof opts.useBeggarWarning === "string" ? opts.useBeggarWarning : warning?.entryId;
     if (!entryId) throw new RuleError("PERK_UNAVAILABLE", "Não há aviso do mendigo disponível.");
     const used = useClientPerk(bank, entryId, PERKS.BEGGAR_WARNING, c);
     next = used.bank;

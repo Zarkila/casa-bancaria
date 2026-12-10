@@ -14,7 +14,8 @@
  *     item ........... { name } quando o depósito é um item (Relíquia sob custódia), senão null
  *     acceptedAtRest . descanso do aceite
  *     returnAtRest ... descanso em que precisa ser devolvido (Dote: data do casamento, informada pelo mestre)
- *     flags .......... { returnNotified, warningUsed, dockFavorUsedIn: [businessId] } }
+ *     flags .......... { returnNotified, warningUsed, dockFavorUsedIn: [businessId],
+ *                       queuedDockFavorIn?: [businessId], queuedPerks?: [perk] } }
  *
  * API (consultas devolvem valores; operações devolvem { bank, events, pending, ... }):
  *   clientLimitBonus(bank, ctx) → number                    +1 com a Sala de Audiências (R-MOD-28)
@@ -39,9 +40,10 @@
  *   clientSeverityShifts(bank, ctx) → { corridaGraveToMedia, fiscal, sources }
  *   extraAssaultFaces(bank, ctx) → number                   faces a mais no d6 de assalto aleatório
  *   assaultDcBonus(bank, ctx) → number                      soma na CD dos assaltos
- *   clientPerks(bank, ctx, { businessId }) → [{ entryId, clientId, name, perk, value, available, text }]
+ *   clientPerks(bank, ctx, { businessId }) → [{ entryId, clientId, name, perk, value, available, queued, text }]
  *   fishermenBonusAvailable(bank, businessId, ctx) → { entryId, value } | null
- *   useClientPerk(bank, entryId, perk, ctx, { businessId }) → { ..., value }
+ *   queueClientPerk(bank, entryId, perk, ctx, { businessId }) → reserva para o próximo uso elegível
+ *   useClientPerk(bank, entryId, perk, ctx, { businessId }) → { ..., value } aplica e gasta a particularidade
  *   clientReminders(bank, ctx) → [{ entryId, kind, text }]
  *   clientEffects(bank, ctx) → { severityShifts, extraAssaultFaces, assaultDcBonus, perks, reminders }
  *
@@ -658,6 +660,7 @@ function perksOfEntry(bank, entry, catalog, businessId) {
   const flags = entry.flags ?? {};
   const base = { entryId: entry.id, clientId: entry.clientId, name: entry.name };
   const out = [];
+  const queued = flags.queuedPerks ?? [];
   if (effects.businessTestBonusOncePerBusiness) {
     const used = flags.dockFavorUsedIn ?? [];
     out.push({
@@ -665,6 +668,7 @@ function perksOfEntry(bank, entry, catalog, businessId) {
       perk: PERKS.DOCK_FAVOR,
       value: effects.businessTestBonusOncePerBusiness,
       available: businessId !== undefined && !used.includes(businessId),
+      queued: (flags.queuedDockFavorIn ?? []).includes(businessId),
       text: `${entry.name}: +${effects.businessTestBonusOncePerBusiness} em um teste, uma vez por negócio.`
     });
   }
@@ -674,6 +678,7 @@ function perksOfEntry(bank, entry, catalog, businessId) {
       perk: PERKS.GUILD_ADVANTAGE,
       value: null,
       available: canUse(bank, cooldownKey(PERKS.GUILD_ADVANTAGE, entry.id), effects.advantageOncePer),
+      queued: queued.includes(PERKS.GUILD_ADVANTAGE),
       text: `${entry.name}: vantagem em um teste, uma vez a cada ${effects.advantageOncePer} descansos longos.`
     });
   }
@@ -683,6 +688,7 @@ function perksOfEntry(bank, entry, catalog, businessId) {
       perk: PERKS.BEGGAR_WARNING,
       value: effects.warnsAssaultOnce.securityBonus,
       available: !flags.warningUsed,
+      queued: queued.includes(PERKS.BEGGAR_WARNING),
       text: `${entry.name}: uma única vez, avisa de um assalto (Segurança +${effects.warnsAssaultOnce.securityBonus}).`
     });
   }
@@ -692,6 +698,7 @@ function perksOfEntry(bank, entry, catalog, businessId) {
       perk: PERKS.BARDS_CANCEL_CORRIDA,
       value: null,
       available: canUse(bank, cooldownKey(PERKS.BARDS_CANCEL_CORRIDA, entry.id), effects.cancelCorridaOncePer),
+      queued: queued.includes(PERKS.BARDS_CANCEL_CORRIDA),
       text: `${entry.name}: anula uma Corrida ao balcão, uma vez a cada ${effects.cancelCorridaOncePer} descansos longos.`
     });
   }
@@ -702,7 +709,7 @@ function perksOfEntry(bank, entry, catalog, businessId) {
  * Particularidades de uso controlado dos clientes, com disponibilidade (R-CLI-26, R-CLI-27, R-CLI-28,
  * R-CLI-32; D-196). "dock-favor" só fica disponível quando `businessId` é informado.
  * @param {object} bank @param {{catalog?:object}} [ctx] @param {{businessId?:string}} [opts]
- * @returns {{entryId:string, clientId:string, name:string, perk:string, value:number|null, available:boolean, text:string}[]}
+ * @returns {{entryId:string, clientId:string, name:string, perk:string, value:number|null, available:boolean, queued:boolean, text:string}[]}
  */
 export function clientPerks(bank, ctx, { businessId } = {}) {
   const c = withDefaults(ctx);
@@ -719,6 +726,47 @@ export function fishermenBonusAvailable(bank, businessId, ctx) {
   return perk ? { entryId: perk.entryId, value: perk.value } : null;
 }
 
+const PERK_TARGETS = {
+  [PERKS.GUILD_ADVANTAGE]: "o próximo teste de negócio",
+  [PERKS.BEGGAR_WARNING]: "o próximo teste de Segurança contra um assalto",
+  [PERKS.BARDS_CANCEL_CORRIDA]: "a próxima Corrida ao balcão"
+};
+
+function requireClientPerk(bank, entryId, perk, c, businessId) {
+  if (!Object.values(PERKS).includes(perk)) throw new RuleError("UNKNOWN_PERK", `Particularidade desconhecida: ${perk}.`);
+  const entry = findEntry(bank, entryId);
+  const info = perksOfEntry(bank, entry, c.catalog, businessId).find((p) => p.perk === perk);
+  if (!info) throw new RuleError("NOT_ELIGIBLE", `${entry.name} não tem essa particularidade.`);
+  if (!info.available) {
+    const why = perk === PERKS.DOCK_FAVOR && businessId === undefined ? " (informe o negócio)" : "";
+    throw new RuleError("PERK_UNAVAILABLE", `${info.text} Não está disponível agora${why}.`);
+  }
+  return info;
+}
+
+/** Reserva o favor para a próxima ocasião em que se aplica. O uso só é gasto quando ele produz seu efeito. */
+export function queueClientPerk(bank, entryId, perk, ctx, { businessId } = {}) {
+  const info = requireClientPerk(bank, entryId, perk, withDefaults(ctx), businessId);
+  if (info.queued) throw new RuleError("PERK_QUEUED", "Este favor já está preparado.");
+  const next = clone(bank);
+  const entry = findEntry(next, entryId);
+  const flags = entry.flags ??= {};
+  let target = PERK_TARGETS[perk];
+  if (perk === PERKS.DOCK_FAVOR) {
+    const business = next.businesses.find((b) => b.id === businessId);
+    if (!business) throw new RuleError("NOT_FOUND", "Negócio em andamento não encontrado.");
+    (flags.queuedDockFavorIn ??= []).push(business.id);
+    target = `o próximo teste de ${business.name}`;
+  } else {
+    (flags.queuedPerks ??= []).push(perk);
+  }
+  return {
+    bank: next,
+    events: [{ type: "client-perk-queued", entryId, perk, businessId, text: `${entry.name}: favor preparado para ${target}.` }],
+    pending: []
+  };
+}
+
 /**
  * Usa uma particularidade de um cliente (marca o uso). Devolve `value`: +2 do favor da doca, +3 de Segurança
  * do aviso do mendigo (passe a computeSecurity como extraBonus — D-152), null para vantagem/anular Corrida.
@@ -728,18 +776,14 @@ export function fishermenBonusAvailable(bank, businessId, ctx) {
  * @returns {{bank:object, events:object[], pending:object[], value:number|null}}
  */
 export function useClientPerk(bank, entryId, perk, ctx, { businessId } = {}) {
-  const c = withDefaults(ctx);
-  if (!Object.values(PERKS).includes(perk)) throw new RuleError("UNKNOWN_PERK", `Particularidade desconhecida: ${perk}.`);
-  const entry = findEntry(bank, entryId);
-  const info = perksOfEntry(bank, entry, c.catalog, businessId).find((p) => p.perk === perk);
-  if (!info) throw new RuleError("NOT_ELIGIBLE", `${entry.name} não tem essa particularidade.`);
-  if (!info.available) {
-    const why = perk === PERKS.DOCK_FAVOR && businessId === undefined ? " (informe o negócio)" : "";
-    throw new RuleError("PERK_UNAVAILABLE", `${info.text} Não está disponível agora${why}.`);
-  }
+  const info = requireClientPerk(bank, entryId, perk, withDefaults(ctx), businessId);
   const next = clone(bank);
-  const target = findEntry(next, entryId);
-  const flags = { ...(target.flags ?? {}) };
+  const entry = findEntry(next, entryId);
+  const flags = entry.flags ??= {};
+  if (info.queued) {
+    if (perk === PERKS.DOCK_FAVOR) flags.queuedDockFavorIn = flags.queuedDockFavorIn.filter((id) => id !== businessId);
+    else flags.queuedPerks = flags.queuedPerks.filter((p) => p !== perk);
+  }
   let text;
   if (perk === PERKS.DOCK_FAVOR) {
     flags.dockFavorUsedIn = [...(flags.dockFavorUsedIn ?? []), businessId];
@@ -753,7 +797,6 @@ export function useClientPerk(bank, entryId, perk, ctx, { businessId } = {}) {
       ? `${entry.name}: a guilda concede vantagem em um teste.`
       : `${entry.name}: as canções anulam uma Corrida ao balcão.`;
   }
-  target.flags = flags;
   return {
     bank: next,
     events: [{ type: "client-perk-used", entryId, perk, businessId, value: info.value, text }],

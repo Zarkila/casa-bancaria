@@ -12,6 +12,8 @@ import { moduleCooldownKey } from "../../scripts/rules/modules.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
 import { scriptedRoller } from "./helpers.mjs";
 import { addManualBonus } from "../../scripts/rules/manual.mjs";
+import { clientPerks, queueClientPerk, PERKS } from "../../scripts/rules/clients.mjs";
+import { applyDecision } from "../../scripts/rules/decisions.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -62,6 +64,22 @@ const d20For = (bank, margin, opts) => assaultDc(bank).dc + margin - sec(bank, o
 const ctxWith = (values) => ({ roller: scriptedRoller(values) });
 
 describe("CD e d6 do assalto", () => {
+  it("[R-CLI-27] o aviso reservado aguarda o próximo teste de Segurança e soma antes do d20", async () => {
+    const b = mkBank({ clients: [cl("m", "moedas-do-mendigo", 300)] });
+    const queued = queueClientPerk(b, "m", PERKS.BEGGAR_WARNING).bank;
+    const pending = assaultPrompt(queued);
+    expect(pending.options.map((o) => o.id)).toEqual(["roll", "narrate"]);
+    expect(pending.options[0].label).toContain("aviso do mendigo");
+    const scene = await applyDecision(queued, pending, "narrate", ctxWith([]));
+    expect(clientPerks(scene.bank)[0].queued).toBe(true);
+    const metas = [];
+    const ctx = { roller: async (_, meta) => { metas.push(meta); return { total: d20For(b, -3) }; } };
+    const resolved = await applyDecision(scene.bank, pending, "roll", ctx);
+    expect(metas[0].bonusParts).toContainEqual(expect.objectContaining({ label: "Aviso do mendigo", value: 3 }));
+    expect(resolved.roll).toMatchObject({ success: true, total: assaultDc(b).dc });
+    expect(clientPerks(resolved.bank)[0]).toMatchObject({ queued: false, available: false });
+  });
+
   it("[R-ASS-01] [R-ASS-02] CD do nível: 13, 15, 17", () => {
     expect(assaultDc(mkBank({ level: 1 })).dc).toBe(13);
     expect(assaultDc(mkBank({ level: 2 })).dc).toBe(15);

@@ -4,7 +4,7 @@ import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
 import { startBusiness, cancelBusiness, setBusinessFlag } from "../../scripts/rules/business.mjs";
 import { openCase, setupCase, investigate, hasEchoBusinessDisadvantage } from "../../scripts/rules/cases.mjs";
-import { acceptClient } from "../../scripts/rules/clients.mjs";
+import { acceptClient, queueClientPerk, clientPerks, PERKS } from "../../scripts/rules/clients.mjs";
 import { buyDefense } from "../../scripts/rules/security.mjs";
 import { buyModule } from "../../scripts/rules/modules.mjs";
 import { buyVault, buyEnchantment } from "../../scripts/rules/vault.mjs";
@@ -376,6 +376,32 @@ describe("G06 — casos no descanso longo", () => {
 });
 
 describe("G06 — opções por negócio e acompanhamento (onStep)", () => {
+  it("[R-CLI-26] [R-CLI-28] favores reservados aguardam um teste e entram na rolagem mesmo com opção indisponível", async () => {
+    let bank = (await acceptClient(mkBank({ level: 2, rest: 8 }), "tesouro-da-guilda")).bank;
+    bank = (await acceptClient(bank, "caixa-dos-pescadores")).bank;
+    let id;
+    ({ bank, id } = await withBusiness(bank, "reforma-de-uma-taverna"));
+    bank = queueClientPerk(bank, "caixa-dos-pescadores", PERKS.DOCK_FAVOR, undefined, { businessId: id }).bank;
+    bank = queueClientPerk(bank, "tesouro-da-guilda", PERKS.GUILD_ADVANTAGE).bank;
+    bank = setBusinessFlag(bank, id, "skipTestsUntilRest", 9).bank;
+
+    const skipped = await runLongRest(bank, ctxR([]));
+    expect(skipped.events.some((e) => e.type === "client-perk-used")).toBe(false);
+    expect(clientPerks(skipped.bank, undefined, { businessId: id }).every((p) => p.queued)).toBe(true);
+    const metas = [];
+    const dice = [2, 11]; // 11 + 4 do gerente + 2 da doca = 17 contra CD 13 (+1 progresso)
+    const ctx = { roller: async (_, meta) => { metas.push(meta); return { total: dice.shift() }; } };
+    const tested = await runLongRest(skipped.bank, ctx, {
+      businessOpts: { [id]: { useSphinxAdvantage: true, useDockFavor: false } }
+    });
+    expect(types(tested)).toContain("business-option-unavailable");
+    expect(metas[0]).toMatchObject({
+      kind: "check", mode: "advantage", bonusParts: expect.arrayContaining([{ label: "Favor da doca (Caixa dos pescadores)", value: 2 }])
+    });
+    expect(tested.events.find((e) => e.type === "business-test")).toMatchObject({ mode: "advantage", bonus: 6, total: 17 });
+    expect(clientPerks(tested.bank, undefined, { businessId: id }).every((p) => !p.queued && !p.available)).toBe(true);
+  });
+
   it("[R-G06-07] useSphinxAdvantage pelas opções do negócio; opção indisponível vira aviso e o teste segue sem ela", async () => {
     let bank = mkBank({ rest: 8 });
     bank.staff = bank.staff.map((s) => (s.role === "gerente" ? { ...s, tier: null, extraordinaryId: "esfinge-aposentada", name: "Esfinge" } : s));

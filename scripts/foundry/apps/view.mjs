@@ -27,7 +27,7 @@ import {
   cityDepositStatus, depositDebt, nextPaymentRest, depositBlockers, depositIncome, depositCapitalAvailable
 } from "../../rules/deposits.mjs";
 import {
-  maxClients, clientAcceptBlockers, clientIncomeDetails, clientPerks, clientReminders
+  maxClients, clientAcceptBlockers, clientIncomeDetails, clientPerks, clientReminders, PERKS
 } from "../../rules/clients.mjs";
 import { creditLetterStatus, overdraftStatus } from "../../rules/perks.mjs";
 import { moduleQuote, installedModules, clientBrokerStatus, interrogationRoomStatus } from "../../rules/modules.mjs";
@@ -533,6 +533,8 @@ function clientView(bank, ctx) {
   const top = Math.max(1, bank.level);
   const details = new Map(clientIncomeDetails(bank, ctx).map((d) => [d.entryId, d]));
   const perks = clientPerks(bank, ctx);
+  const dockBusinessPerks = bank.businesses.flatMap((business) => clientPerks(bank, ctx, { businessId: business.id })
+    .filter((p) => p.perk === PERKS.DOCK_FAVOR).map((p) => ({ ...p, businessName: business.name })));
   const reminders = clientReminders(bank, ctx);
   const levels = [...new Set(Object.values(cat.clients).map((c) => c.level))].filter((l) => l <= top).sort();
   const catalog = levels.map((level) => ({
@@ -573,11 +575,16 @@ function clientView(bank, ctx) {
       returnAtRest: cl.returnAtRest ?? null,
       hasReturnDate: !!effects.returnByDate,
       ownerCanWithdraw: !!effects.ownerCanWithdraw,
-      perks: perks.filter((p) => p.entryId === cl.id).map((p) => ({
-        perk: p.perk,
-        text: p.text,
-        available: p.perk === "dock-favor" ? bank.businesses.length > 0 : p.available
-      })),
+      perks: perks.filter((p) => p.entryId === cl.id).map((p) => {
+        const dock = p.perk === PERKS.DOCK_FAVOR ? dockBusinessPerks.filter((d) => d.entryId === cl.id) : null;
+        const queuedBusinesses = dock?.filter((d) => d.queued).map((d) => d.businessName).join(", ");
+        return {
+          perk: p.perk,
+          text: p.text,
+          available: dock ? dock.some((d) => d.available && !d.queued) : p.available && !p.queued,
+          queuedText: queuedBusinesses ? `Favor preparado para ${queuedBusinesses}.` : p.queued ? "Favor preparado." : ""
+        };
+      }),
       reminders: reminders.filter((r) => r.entryId === cl.id).map((r) => r.text)
     };
   });

@@ -48,7 +48,8 @@ import { addManualBonus, updateManualBonus, removeManualBonus, manualBonuses, ad
 import { buyDefense, removeDefense, defenseQuote } from "../../rules/security.mjs";
 import { repayDepositDebt, depositCapitalAvailable, depositDebt, setDepositIncomeCap } from "../../rules/deposits.mjs";
 import {
-  acceptClient, declineClient, removeClient, ownerWithdraw, setClientReturnDate, useClientPerk, clientAcceptBlockers
+  acceptClient, declineClient, removeClient, ownerWithdraw, setClientReturnDate, queueClientPerk, clientPerks,
+  clientAcceptBlockers, PERKS
 } from "../../rules/clients.mjs";
 import { creditLetterStatus, issueCreditLetter, overdraftStatus, overdraftWithdraw, repayOverdraft } from "../../rules/perks.mjs";
 import { buyModule, moduleQuote, useClientBroker, clientBrokerStatus, interrogationRoomStatus } from "../../rules/modules.mjs";
@@ -238,7 +239,7 @@ export const EXEC = Object.freeze({
     const sheet = out.fromSheet > 0 ? [{ actorId: b.founderActorId, amount: out.fromSheet, kind: "debit" }] : [];
     return { ...out, sheet };
   },
-  usePerk: (b, c, a) => useClientPerk(b, str(a.entryId), str(a.perk), c, { businessId: str(a.businessId) || undefined }),
+  usePerk: (b, c, a) => queueClientPerk(b, str(a.entryId), str(a.perk), c, { businessId: str(a.businessId) || undefined }),
   buyModule: async (b, c, a, info) => {
     const quote = moduleQuote(b, str(a.moduleId), c);
     if (!quote.ok) throw new RuleError(quote.code, quote.reason);
@@ -1158,10 +1159,15 @@ async function usePerk(bankId, dataset) {
   const bank = bankOf(bankId);
   if (!bank) return;
   let businessId;
-  if (dataset.perk === "dock-favor") {
-    const opts = bank.businesses.map((b) => ({ value: b.id, label: b.name }));
-    if (!opts.length) return ui.notifications.warn("Não há negócio em andamento.");
-    const r = await formDialog({ title: "Favor da doca", html: field("Negócio", select("businessId", opts)), okLabel: "Usar" });
+  if (dataset.perk === PERKS.DOCK_FAVOR) {
+    const ctx = makeCtx();
+    const opts = bank.businesses.filter((b) => clientPerks(bank, ctx, { businessId: b.id }).some((p) =>
+      p.entryId === dataset.entryId && p.perk === PERKS.DOCK_FAVOR && p.available && !p.queued
+    )).map((b) => ({ value: b.id, label: b.name }));
+    if (!opts.length) return ui.notifications.warn("Não há negócio em andamento com favor da doca disponível.");
+    const r = await formDialog({
+      title: "Favor da doca", html: field("Negócio que recebe +2 no próximo teste", select("businessId", opts)), okLabel: "Preparar favor"
+    });
     if (!r) return;
     businessId = r.businessId;
   }

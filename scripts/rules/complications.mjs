@@ -359,6 +359,8 @@ function usableDefenses(bank, c) {
 function choiceGroups(bank, req, adj, c) {
   const groups = [];
   if (adj.ignored) return { groups, preview: null };
+  const bards = req.type === "corrida" ? bardsOf(bank, c) : [];
+  if (bards.some((p) => p.queued)) return { groups, preview: null };
   const severity = adj.severity;
   const effects = effectsOf(c, req.type, severity);
   const preview = req.affected.length > 0 ? previewLoss(bank, req, severity, c) : null;
@@ -371,14 +373,11 @@ function choiceGroups(bank, req, adj, c) {
       options: mods.map((o) => ({ id: `${o.moduleId}:${o.action}`, label: o.label, value: { moduleId: o.moduleId, action: o.action } }))
     });
   }
-  if (req.type === "corrida") {
-    const bards = bardsOf(bank, c);
-    if (bards.length > 0) {
-      groups.push({
-        key: "bards", label: "Companhia de bardos", multiple: false, required: false,
-        options: bards.map((p) => ({ id: p.entryId, label: `${p.name}: anular a Corrida ao balcão`, value: p.entryId }))
-      });
-    }
+  if (bards.length > 0) {
+    groups.push({
+      key: "bards", label: "Companhia de bardos", multiple: false, required: false,
+      options: bards.map((p) => ({ id: p.entryId, label: `${p.name}: anular a Corrida ao balcão`, value: p.entryId }))
+    });
   }
   const skeletons = skeletonsOf(bank, req.type, severity, c);
   if (skeletons.length > 0) {
@@ -516,14 +515,15 @@ function applyChoicesBefore(bank, req, severity, choices, c) {
   if (chosen(choices.bards) && req.type !== "corrida") {
     throw new RuleError("INVALID_CHOICE", "Os bardos só anulam uma Corrida ao balcão.");
   }
+  const queuedBards = req.type === "corrida" ? bardsOf(next, c).find((p) => p.queued) : null;
   const ignores = mods.filter((m) => m.action === "ignore");
-  if (ignores.length > 0) {
+  if (!queuedBards && ignores.length > 0) {
     use(ignores[0], severity);
     skip(mods.filter((m) => m !== ignores[0]));
     return { bank: next, events, severity, lossMultiplier: 1, cancelled: ignores[0].moduleId };
   }
-  if (chosen(choices.bards)) {
-    const entryId = typeof choices.bards === "string" ? choices.bards : bardsOf(next, c)[0]?.entryId;
+  if (queuedBards || chosen(choices.bards)) {
+    const entryId = queuedBards?.entryId ?? (typeof choices.bards === "string" ? choices.bards : bardsOf(next, c)[0]?.entryId);
     if (!entryId) throw new RuleError("PERK_UNAVAILABLE", "Não há canções dos bardos disponíveis agora.");
     const r = useClientPerk(next, entryId, PERKS.BARDS_CANCEL_CORRIDA, c);
     next = r.bank;

@@ -8,6 +8,7 @@ import { blankBank } from "../../scripts/rules/state.mjs";
 import { defaultCatalog, mergeCustom } from "../../scripts/rules/data/index.mjs";
 import { scriptedRoller } from "./helpers.mjs";
 import { addManualBonus, updateManualBonus } from "../../scripts/rules/manual.mjs";
+import { clientPerks, queueClientPerk, PERKS } from "../../scripts/rules/clients.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -496,6 +497,16 @@ describe("teste de negócio", () => {
 });
 
 describe("conclusão e cancelamento", () => {
+  it("[R-CLI-26] cancelar um negócio antes de testar limpa o favor reservado, mesmo se o id for reutilizado", async () => {
+    const b = mkBank({ clients: [cl("p", "caixa-dos-pescadores", 400)] });
+    const { bank, entry } = await started(b, "penhores");
+    const queued = queueClientPerk(bank, "p", PERKS.DOCK_FAVOR, undefined, { businessId: entry.id }).bank;
+    const cancelled = cancelBusiness(queued, entry.id).bank;
+    const { bank: restarted, entry: newEntry } = await started(setOffer(cancelled, "penhores", true).bank, "penhores");
+    expect(newEntry.id).toBe(entry.id);
+    expect(clientPerks(restarted, undefined, { businessId: newEntry.id })[0]).toMatchObject({ queued: false, available: true });
+  });
+
   it("[R-NEG-26] ao completar o progresso, o capital volta ao cofre com o lucro", async () => {
     const s = await started(mkBank({ founder: 1000 }), "penhores");
     expect(code(() => completeBusiness(s.bank, s.entry.id))).toBe("NOT_COMPLETE");
@@ -651,6 +662,58 @@ describe("conclusão e cancelamento", () => {
     const extraStaff = [xo("tesoureiro", "dao-contador-de-gemas")];
     const dao = await started(mkBank({ founder: 1000, extraStaff }), "penhores");
     expect(cancelBusiness(dao.bank, dao.entry.id).result.cuts).toEqual([]);
+  });
+});
+
+describe("favores durante o descanso", () => {
+  it("[R-CLI-26] [R-CLI-28] [R-EXT-54] oferece os favores que se aplicam antes de rolar", async () => {
+    let { bank, entry } = await started(mkBank({
+      level: 2, extraStaff: [xo("gerente", "esfinge-aposentada")],
+      clients: [cl("p", "caixa-dos-pescadores", 400), cl("g", "tesouro-da-guilda", 5000)]
+    }), "reforma-de-uma-taverna");
+    bank = at(bank, 6);
+    const roller = scriptedRoller([1, 11]);
+    const ctx = { roller, chooseBusinessPerks: async ({ entry: requested, options }) => {
+      expect(requested.id).toBe(entry.id);
+      expect(roller.calls).toEqual([]);
+      expect(options.map((o) => o.key)).toEqual(["useDockFavor", "useGuildAdvantage", "useSphinxAdvantage"]);
+      expect(options[0].defaultValue).toBe("auto");
+      return { useDockFavor: true, useGuildAdvantage: true };
+    } };
+    const rolled = await businessTest(bank, entry.id, ctx);
+    expect(rolled.test).toMatchObject({ total: 21, advantage: true });
+    expect(rolled.test.perksUsed.map((p) => p.perk)).toEqual([PERKS.GUILD_ADVANTAGE, PERKS.DOCK_FAVOR]);
+  });
+
+  it("[R-CLI-26] [R-CLI-28] reserva e plano já definidos permanecem aplicados", async () => {
+    let { bank, entry } = await started(mkBank({
+      level: 2, extraStaff: [xo("gerente", "esfinge-aposentada")],
+      clients: [cl("p", "caixa-dos-pescadores", 400), cl("g", "tesouro-da-guilda", 5000)]
+    }), "reforma-de-uma-taverna");
+    bank = queueClientPerk(at(bank, 6), "p", PERKS.DOCK_FAVOR, undefined, { businessId: entry.id }).bank;
+    let offered = false;
+    const ctx = { roller: scriptedRoller([1, 11]), chooseBusinessPerks: async ({ options }) => {
+      offered = true;
+      expect(options.map((o) => o.key)).toEqual(["useSphinxAdvantage"]);
+      return { useDockFavor: false, useGuildAdvantage: false };
+    } };
+    const rolled = await businessTest(bank, entry.id, ctx, { useGuildAdvantage: true });
+    expect(offered).toBe(true);
+    expect(rolled.test).toMatchObject({ total: 21, advantage: true });
+    expect(rolled.test.perksUsed.map((p) => p.perk)).toEqual([PERKS.GUILD_ADVANTAGE, PERKS.DOCK_FAVOR]);
+
+    const allPlanned = await businessTest(bank, entry.id, {
+      roller: scriptedRoller([1, 11]), chooseBusinessPerks: async () => { throw new Error("Já está tudo decidido"); }
+    }, { useGuildAdvantage: true, useSphinxAdvantage: false });
+    expect(allPlanned.test).toMatchObject({ total: 21, advantage: true });
+  });
+
+  it("[R-CLI-28] pode guardar o favor para outro teste", async () => {
+    const { bank, entry } = await started(mkBank({ level: 2, clients: [cl("g", "tesouro-da-guilda", 5000)] }), "penhores");
+    const ctx = { roller: scriptedRoller([11]), chooseBusinessPerks: async () => undefined };
+    const rolled = await businessTest(at(bank, 6), entry.id, ctx);
+    expect(rolled.test).toMatchObject({ total: 15, advantage: false, perksUsed: [] });
+    expect(clientPerks(rolled.bank)[0].available).toBe(true);
   });
 });
 

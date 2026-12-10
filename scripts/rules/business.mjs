@@ -69,7 +69,7 @@ import { managerTestBonus, vacancyEffects, payroll, extraordinaryOf, extraAdvant
 import { takeDepositCapital, returnDepositCapital, recordDepositorLoss } from "./deposits.mjs";
 import { applyToOverdraft } from "./perks.mjs";
 import { canRemoteTest } from "./modules.mjs";
-import { PERKS, clientPerks, fishermenBonusAvailable, useClientPerk, recordClientLoss } from "./clients.mjs";
+import { PERKS, clientPerks, useClientPerk, recordClientLoss } from "./clients.mjs";
 import { checkAbility, checkLabel, checkKey, BUSINESSES } from "./data/businesses.mjs";
 import { defaultCatalog, mergeCustom } from "./data/index.mjs";
 import { rollCheck, combineMode } from "./rolls.mjs";
@@ -422,6 +422,31 @@ function founderBonusFor(founderSkillBonus, entry) {
   return typeof value === "number" ? value : null;
 }
 
+const PERK_TOGGLE = [
+  { id: "no", label: "Guardar para depois", value: false },
+  { id: "yes", label: "Usar neste teste", value: true }
+];
+
+/** Pede apenas escolhas ainda em aberto para o teste que será feito agora. */
+async function chooseTestPerks(c, entry, opts, { dock, guild, sphinx }) {
+  if (!c.chooseBusinessPerks) return {};
+  const options = [];
+  if (dock && !dock.queued && opts.useDockFavor === undefined) {
+    options.push({ key: "useDockFavor", label: `Favor da doca (+${dock.value})`, defaultValue: "auto", options: [
+      { id: "auto", label: "Usar se aumentar o progresso", value: "auto" }, ...PERK_TOGGLE
+    ] });
+  }
+  if (guild && !guild.queued && opts.useGuildAdvantage === undefined) {
+    options.push({ key: "useGuildAdvantage", label: "Vantagem do Tesouro da guilda", defaultValue: false, options: PERK_TOGGLE });
+  }
+  if (sphinx && opts.useSphinxAdvantage === undefined) {
+    options.push({ key: "useSphinxAdvantage", label: `Vantagem da ${sphinx.name}`, defaultValue: false, options: PERK_TOGGLE });
+  }
+  if (!options.length) return {};
+  const answers = await c.chooseBusinessPerks({ entry, options });
+  return Object.fromEntries(options.map((o) => [o.key, answers?.[o.key]]));
+}
+
 /**
  * Teste de um negócio no fim do descanso longo (R-NEG-22..25). Quem testa: o fundador, se `founderSkillBonus`
  * (número ou mapa {perícia: bônus}, D-32) for informado e ele estiver presente (`founderPresent`, padrão
@@ -457,7 +482,7 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   if (skip !== null && rest <= skip) {
     return noTest(bank, entry, "skipped", `${entry.name}: não há teste neste descanso (Revolta da equipe).`);
   }
-  const { remote = false, useDockFavor = "auto", useGuildAdvantage = false, useSphinxAdvantage = false } = opts;
+  const { remote = false } = opts;
   if (remote && !canRemoteTest(bank, c)) {
     throw new RuleError("REMOTE_TEST_UNAVAILABLE", "Testar à distância exige os Corvos Mensageiros.");
   }
@@ -503,29 +528,41 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   const pending = [];
   const perksUsed = [];
   let ruleAdvantage = false;
-  if (useGuildAdvantage) {
-    const perk = clientPerks(next, c).find((p) => p.perk === PERKS.GUILD_ADVANTAGE && p.available);
-    if (!perk) throw new RuleError("PERK_UNAVAILABLE", "Não há vantagem da guilda disponível agora.");
-    const r = useClientPerk(next, perk.entryId, PERKS.GUILD_ADVANTAGE, c);
-    next = r.bank;
-    events.push(...r.events);
-    perksUsed.push({ perk: PERKS.GUILD_ADVANTAGE, entryId: perk.entryId });
-    ruleAdvantage = true;
+  const perks = clientPerks(next, c, { businessId: entry.id }).filter((p) => p.available);
+  const guildPerks = perks.filter((p) => p.perk === PERKS.GUILD_ADVANTAGE);
+  const guild = guildPerks.find((p) => p.queued) ?? guildPerks[0];
+  const dockPerks = perks.filter((p) => p.perk === PERKS.DOCK_FAVOR);
+  const dock = dockPerks.find((p) => p.queued) ?? dockPerks[0];
+  // R-EXT-54, D-336: a vantagem 1×/7 da Esfinge vale quando é ela (gerente) quem testa.
+  const sphinx = roller === "gerente" && extraAdvantages(next, c).find((x) => x.role === "gerente" && x.available);
+  if (opts.useGuildAdvantage === true && !guild) {
+    throw new RuleError("PERK_UNAVAILABLE", "Não há vantagem da guilda disponível agora.");
   }
-  if (useSphinxAdvantage) {
-    // R-EXT-54, D-336: a vantagem 1×/7 da Esfinge vale quando é ela (gerente) quem testa.
-    const adv = roller === "gerente" && extraAdvantages(next, c).find((x) => x.role === "gerente" && x.available);
-    if (!adv) throw new RuleError("PERK_UNAVAILABLE", "Não há vantagem da Esfinge disponível neste teste.");
-    const r = useExtraAdvantage(next, adv.staffId, c);
-    next = r.bank;
-    events.push(...r.events);
-    perksUsed.push({ perk: "sphinx-advantage", staffId: adv.staffId });
-    ruleAdvantage = true;
+  if (opts.useSphinxAdvantage === true && !sphinx) {
+    throw new RuleError("PERK_UNAVAILABLE", "Não há vantagem da Esfinge disponível neste teste.");
   }
-  const dock = fishermenBonusAvailable(next, entry.id, c);
-  if (useDockFavor === true && !dock) {
+  if (opts.useDockFavor === true && !dock) {
     throw new RuleError("PERK_UNAVAILABLE", "Não há favor da doca disponível para este negócio.");
   }
+  const choices = await chooseTestPerks(c, entry, opts, { dock, guild, sphinx });
+  const useDockFavor = opts.useDockFavor ?? choices.useDockFavor ?? "auto";
+  const useGuildAdvantage = opts.useGuildAdvantage ?? choices.useGuildAdvantage;
+  const useSphinxAdvantage = opts.useSphinxAdvantage ?? choices.useSphinxAdvantage;
+  if (guild?.queued || useGuildAdvantage === true) {
+    const r = useClientPerk(next, guild.entryId, PERKS.GUILD_ADVANTAGE, c);
+    next = r.bank;
+    events.push(...r.events);
+    perksUsed.push({ perk: PERKS.GUILD_ADVANTAGE, entryId: guild.entryId });
+    ruleAdvantage = true;
+  }
+  if (useSphinxAdvantage === true) {
+    const r = useExtraAdvantage(next, sphinx.staffId, c);
+    next = r.bank;
+    events.push(...r.events);
+    perksUsed.push({ perk: "sphinx-advantage", staffId: sphinx.staffId });
+    ruleAdvantage = true;
+  }
+  const forceDock = dock?.queued || useDockFavor === true;
   const useDock = (n) => {
     const r = useClientPerk(next, dock.entryId, PERKS.DOCK_FAVOR, c, { businessId: entry.id });
     next = r.bank;
@@ -533,7 +570,7 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
     perksUsed.push({ perk: PERKS.DOCK_FAVOR, entryId: dock.entryId });
     bonuses.push({ source: PERKS.DOCK_FAVOR, value: n, label: "Favor da doca (Caixa dos pescadores)" });
   };
-  if (useDockFavor === true) useDock(dock.value);
+  if (forceDock) useDock(dock.value);
   // B5 (D-391): bônus manuais ligados do Mestre; a Esfinge não ignora a desvantagem manual.
   const manual = manualBonusEffects(next, "business");
   const mode = combineMode(
@@ -552,7 +589,7 @@ export async function businessTest(bank, entryId, ctx, opts = {}) {
   if (roll.extraBonus !== 0) bonuses.push({ source: "extra", value: roll.extraBonus, label: "Bônus na hora (Mestre)" });
   let total = roll.total;
   // Favor da doca "auto": só é gasto se mudar o progresso deste teste (D-200).
-  if (useDockFavor === "auto" && dock !== null && progressFor(total + dock.value - entry.dc, c) > progressFor(total - entry.dc, c)) {
+  if (!forceDock && useDockFavor === "auto" && dock && progressFor(total + dock.value - entry.dc, c) > progressFor(total - entry.dc, c)) {
     useDock(dock.value);
     total += dock.value;
   }
@@ -615,6 +652,11 @@ function closeBusiness(bank, entryId, ctx, { withProfit, reason, type }) {
   const fraction = entry.capital > 0 ? unpaid / entry.capital : 0;
   let next = clone(bank);
   next.businesses = next.businesses.filter((b) => b.id !== entryId);
+  for (const client of next.clients) {
+    if (client.flags?.queuedDockFavorIn) {
+      client.flags.queuedDockFavorIn = client.flags.queuedDockFavorIn.filter((id) => id !== entryId);
+    }
+  }
   const cityLoss = roundPo(src.city * fraction);
   const clientLoss = {};
   const clientBack = {};
