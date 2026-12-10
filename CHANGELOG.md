@@ -1,5 +1,13 @@
 # Mudanças
 
+## 1.1.1
+
+- No descanso, o dono do banco pode rolar os dados públicos, escolher quem testa cada negócio quando gerente e fundador estão disponíveis e decidir quais módulos e favores usar. O mestre confirma os bônus, vantagens e desvantagens propostos pelo jogador. A janela aplica os efeitos obrigatórios.
+- Os favores da Caixa dos Pescadores, do Tesouro da Guilda, do Mendigo e dos Bardos aguardam o próximo teste ou evento aplicável. O uso só é gasto quando o efeito acontece.
+- O dono do banco pode dar nomes aos funcionários comuns na aba **Equipe**. O mestre pode elevar o teto de 8% da renda dos depósitos da cidade na aba **Mestre**.
+- O **Histórico** mostra o total de moedas roubadas do fundador, da cidade e dos clientes em cada novo assalto.
+- Investigadores ficam fora da lista de suspeitos e culpados, inclusive nos casos antigos ainda abertos. O suspeito ofendido cobra o próprio salário. O dono do banco pode acusar e prender o culpado revelado.
+
 ## 1.1.0
 
 Regras atualizadas para [A Casa Bancaria2.pdf](A%20Casa%20Bancaria2.pdf).

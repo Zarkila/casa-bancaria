@@ -53,8 +53,8 @@ O jogador que é **dono da ficha do fundador** também vê o botão **Casa Banc�
 
 - O jogador pode contratar, comprar melhorias, iniciar negócios em oferta e transferir ouro com as próprias fichas. O mestre ativo recebe o pedido, e o jogador recebe a confirmação ou o motivo da recusa. Sem mestre conectado, o jogador ainda pode consultar o banco e mostrar o resumo no chat.
 - O dono pode consultar o **Oráculo** e escolher quem a **Sentinela** vigia. A resposta específica do Oráculo aparece na aba **Casos**.
-- Só o mestre apresenta ou aceita clientes, oferece e aprova negócios, escolhe suspeitos e culpado, usa a aba **Mestre** e responde às decisões do descanso. Também cabe a ele confirmar o item exigido por um módulo ou a condição narrativa de uma contratação.
-- **Pedir descanso longo ao Mestre**: o mestre recebe o pedido e confirma. A janela do descanso abre para o mestre e uma cópia abre para o jogador, que pode clicar em **Rolar** nos testes que são dele (os do fundador). Vantagem, desvantagem e bônus na hora ficam com o mestre, e só o mestre confirma o resumo e o envia ao chat.
+- O mestre apresenta clientes, oferece e aprova negócios, escolhe suspeitos e culpado e usa a aba **Mestre**. O dono pode aceitar uma oferta de cliente que apareça na janela do descanso. Também cabe a ele confirmar o item exigido por um módulo ou a condição narrativa de uma contratação.
+- **Pedir descanso longo ao Mestre**: o mestre recebe o pedido e confirma. A janela abre para os dois. O jogador pode clicar em **Rolar** nos dados públicos e escolher módulos e favores. Se acrescentar bônus, vantagem ou desvantagem, clique em **Enviar ajustes ao Mestre**. O mestre revisa e clica em **Confirmar e rolar**. O mestre confirma e envia o resumo ao chat.
 - Os dados secretos e a escolha do culpado ficam na visão do mestre. Pistas e revelações do caso aparecem para o jogador conforme as regras.
 
 ## 5. Fundar um banco
@@ -92,8 +92,8 @@ Mostra quantos funcionários cada função exige e quantos o banco tem, além da
 - **Contratar**: um funcionário comum, experiente ou mestre.
 - **Contratar extraordinário**: só aparecem os que servem para a função.
 - **Funcionário personalizado**: um funcionário criado por você.
-- Em cada funcionário: **promover/trocar** e **remover** (morte, prisão, saída). Suspeitos aparecem marcados quando há um caso aberto.
-- Cartões do **Investigador** (bônus e o que ele faz) e da **Taxa de renda** (cada parcela e o teto de 8%).
+- Use **Editar nome** para nomear funcionários comuns, incluindo os que ainda estão sendo contratados. A equipe também tem opções de promoção e remoção. Suspeitos aparecem marcados quando há um caso aberto.
+- Cartões do **Investigador** (bônus e o que ele faz) e da **Taxa de renda** (cada parcela e o teto atual, que começa em 8%).
 - Contratações em andamento aparecem com o botão de cancelar.
 
 ### Cofre e Defesas
@@ -119,7 +119,7 @@ Mostra a ficha do cofre (material, tamanho, CA, PV, resistências), o que está 
 - O limite de clientes é 1, 2 ou 3 conforme o nível, com mais uma vaga se houver **Sala de Audiências**. O Arquimago ocupa uma vaga de cliente. O encantamento que ele concede fica fora do limite de encantamentos do cofre.
 - Cada cliente mostra a renda base e a renda extra do tesoureiro.
 - **Corretor de Clientes**: se o banco tem esse módulo, sorteia um cliente do nível que você escolher.
-- Nos clientes atuais: **Saque do baú**, **Data do dote**, **Usar favor** e o botão de saída do cliente.
+- Nos clientes atuais: **Saque do baú**, **Data do dote**, **Preparar favor** e o botão de saída do cliente. Um favor preparado entra no próximo teste ou evento em que se aplica e só então gasta o uso.
 - **Cliente personalizado**.
 
 ### Módulos
@@ -133,15 +133,16 @@ A aba **Casos** mostra os casos abertos e encerrados, os suspeitos restantes, os
 
 Botões de cada caso:
 - **Investigar**: o fundador testa Inteligência (Investigação) ou Sabedoria (Intuição) contra a CD do nível. O bônus é lido da ficha. Dá para usar a **Sala de Interrogatórios** (vantagem, 1 vez a cada 7 descansos).
-- **Acusar**: o acusado sai do banco e há uma Revolta da equipe leve.
+- **Acusar**: o dono escolhe o suspeito. O acusado sai do banco e há uma Revolta da equipe leve.
 - **Oráculo**, **Doppelgänger** e **Vigiar (Sentinela)**, se o banco tiver esses funcionários.
-- **Informar perda**, **Culpado preso**, **Culpado recapturado** e **Encerrar caso**.
+- **Prender culpado** aparece para o dono quando a investigação revela o culpado. Se o culpado fugiu, o dono pode registrar a recaptura em aventura com confirmação do mestre. **Informar perda** e **Encerrar caso** ficam com o mestre.
 - **Preparar o próximo descanso**: escolhas que valem no próximo descanso (vantagem da Esfinge, da guilda, favor da doca, investigação do fundador e Sala de Interrogatórios).
 
 ### Mestre
 Ferramentas só do mestre, que **não mexem nas fichas** dos personagens:
 - **Bônus do Mestre**: bônus fixo (positivo ou negativo) e/ou vantagem ou desvantagem na **Segurança**, nos **testes de negócio** ou na **investigação**. Cada um tem nome, pode ser ligado, desligado, editado e removido. Quando há algum ativo, o Resumo mostra o selo **⚑ N bônus manuais ativos**, e as rolagens mostram a linha **⚑ Bônus manuais do Mestre aplicados**.
 - **Ajustar depósitos**: para os depósitos da cidade, o ouro do fundador, cada cliente e cada gema ou objeto. Digite o valor e clique em **+** ou **−**. Cada ajuste fica no **histórico** com data, valor, antes → depois e quem fez.
+- **Alterar teto** ajusta o máximo da renda dos depósitos da cidade. O padrão é 8%. A renda extra dos clientes especiais continua limitada a três pontos percentuais.
 
 ### Histórico
 O livro-razão mostra as entradas e saídas de ouro e permite filtrar por tipo. O motivo anotado pelo mestre em um ajuste manual fica na visão dele.
@@ -152,7 +153,7 @@ O livro-razão mostra as entradas e saídas de ouro e permite filtrar por tipo. 
 
 Quando o fundador faz um descanso longo pela ficha, o módulo pergunta ao mestre se o banco deve avançar. Esse aviso pode ser desligado nas configurações do módulo. Na janela do banco, o mestre pode clicar em **Avançar descanso longo**, e o jogador dono pode pedir a confirmação do mestre.
 
-Abre-se a **janela do descanso**, que guia você passo a passo. **Nada rola sozinho**: cada rolagem mostra antes o que vai ser rolado (bônus, CD e a tabela inteira, quando houver) e espera você clicar em **Rolar**. Nos testes com d20 você pode escolher **vantagem** ou **desvantagem** e somar um **bônus na hora**, com o motivo. Depois de rolar, a janela mostra o dado, o total, a CD, sucesso ou falha, a **linha da tabela destacada** e o efeito aplicado.
+Abre-se a **janela do descanso**, que guia você passo a passo. **Nada rola sozinho**: cada rolagem mostra antes o que vai ser rolado (bônus, CD e a tabela inteira, quando houver) e espera você clicar em **Rolar**. Nos testes de d20, os efeitos obrigatórios aparecem no cartão. Você pode acrescentar **vantagem**, **desvantagem** e um **bônus**, com motivo opcional. Se o jogador propuser ajustes, o mestre confirma antes de rolar. Vantagem e desvantagem juntas resultam em uma rolagem normal. Depois de rolar, a janela mostra o dado, o total, a CD, sucesso ou falha, a **linha da tabela destacada** e o efeito aplicado.
 
 O módulo faz, nesta ordem:
 1. Avança as **obras** e aplica as que ficaram prontas.
@@ -160,16 +161,16 @@ O módulo faz, nesta ordem:
 3. Confere os prazos e os lembretes dos **clientes**.
 4. Rola o **d6 de assalto** ao fim de cada ciclo de 7 descansos.
 5. Cuida dos **casos**: a cada 3 descansos com um caso aberto, rola o d6 secreto do **eco**.
-6. Faz o **teste de cada negócio** com o bônus da ficha do fundador ou com o bônus do gerente. Só numa **falha** pode haver **complicação**: o d8 escolhe o tipo, e a margem da falha decide a gravidade (falha por 1–2 leve, 3–4 média, 5+ grave, limitada pelo risco do negócio). Por fim, conclui os negócios prontos e paga o lucro.
+6. Faz o **teste de cada negócio** com o bônus do gerente ou do fundador, conforme a escolha no cartão. O fundador pode testar se estiver presente ou à distância com os **Corvos Mensageiros**. Só numa **falha** pode haver **complicação**: o d8 escolhe o tipo, e a margem da falha decide a gravidade (falha por 1–2 leve, 3–4 média, 5+ grave, limitada pelo risco do negócio). Por fim, conclui os negócios prontos e paga o lucro.
 7. Faz a **investigação** do fundador (se você preparou) e a do **investigador**.
 
-Quando algo precisa de você (escolher suspeitos, usar um módulo contra a complicação, resolver um assalto…), a escolha aparece **dentro da janela**. As rolagens e escolhas **secretas** aparecem só para o mestre.
+Quando um módulo ou favor pode ajudar, o dono pode escolher **dentro da janela**. O mestre pode responder se o jogador estiver ausente. O mestre escolhe os suspeitos e decide se um assalto vira cena. As rolagens e escolhas secretas aparecem só para o mestre.
 
 No fim, a janela mostra um **resumo** do que mudou (ouro, depósitos, progresso, casos e suspeitos, vagas abertas). Clique em **Confirmar e enviar ao chat** para postar um cartão visível ao mestre ou em **Fechar sem enviar**. Se fechar antes da primeira gravação, o descanso começa de novo mais tarde. Se já houver uma decisão gravada, o botão **Continuar descanso** retoma a partir dela. Uma rolagem feita depois da última gravação será refeita.
 
 ## 8. Suspeitos e casos
 
-Algumas complicações indicam **suspeitos**. O mestre escolhe os funcionários conforme a complicação e o nível do banco. No nível 1 são dois, ou todos se a equipe for menor. O d6 secreto determina o próximo passo. Em 1 ou 2, o caso começa sem culpado. Em 3 a 6, o mestre escolhe um suspeito elegível, se houver. O Diabo contratual e o Vampiro banqueiro podem ser suspeitos, mas nunca culpados. Os suspeitos continuam trabalhando normalmente.
+Algumas complicações indicam **suspeitos**. O mestre escolhe os funcionários conforme a complicação e o nível do banco. No nível 1 são dois, ou todos se a equipe for menor. O d6 secreto determina o próximo passo. Em 1 ou 2, o caso começa sem culpado. Em 3 a 6, o mestre escolhe um suspeito elegível, se houver. O Diabo contratual e o Vampiro banqueiro podem ser suspeitos, mas nunca culpados. Investigadores ficam fora da lista de suspeitos. Os suspeitos continuam trabalhando normalmente. Se um suspeito se ofender, ele cobra o próprio salário para ficar.
 
 A partir daí:
 - a cada 3 descansos pode haver um **eco** (pequeno desvio, clima ruim, um suspeito pede demissão, uma pista…);
@@ -180,7 +181,7 @@ A partir daí:
 ## 9. Assaltos
 
 - **Assalto do d6** (ou de uma complicação). O teste usa 1d20 + Segurança contra a CD do nível. Em um grande assalto, a CD aumenta em 2 e qualquer falha tem uma perda base de 25% do cofre, sujeita às proteções e reduções aplicáveis.
-- **Assalto narrado**: quando os ladrões entram de verdade na história, abra **Assalto narrado** para ver a ficha do cofre e das defesas. No fim, informe **quanto foi levado**. Se os personagens recuperarem o ouro, use **Recuperar ouro**.
+- **Assalto narrado**: quando os ladrões entram de verdade na história, abra **Assalto narrado** para ver a ficha do cofre e das defesas. No fim, informe **quanto foi levado**. O **Histórico** mostra o total de moedas roubadas do fundador, da cidade e dos clientes. Se os personagens recuperarem o ouro, use **Recuperar ouro**.
 
 ## 10. Conteúdo personalizado
 
