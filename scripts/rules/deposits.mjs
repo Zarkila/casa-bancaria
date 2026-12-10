@@ -15,6 +15,7 @@
  *                           depósitos ainda não servem de capital (R-DEP-15, D-164). null = normal.
  *   deposits.cityManual ... soma dos ajustes manuais do Mestre nos depósitos da cidade (B4, manual.mjs — D-393):
  *                           desloca o alvo da tabela, para a chegada automática não desfazer o ajuste.
+ *   deposits.incomeCap .... teto acima do padrão, escolhido pelo Mestre para esse banco (opcional).
  * Capital emprestado a negócios: cada entrada de bank.businesses (negócios EM ANDAMENTO) pode ter
  *   capitalSources: { founder, city, clients: { [clientEntryId]: po } }. O dinheiro dos depositantes
  *   usado como capital sai do cofre (deposits.city / clients[i].amount diminuem) até o fim do negócio.
@@ -57,6 +58,18 @@ import { applyToOverdraft } from "./perks.mjs";
 export const PANIC_EFFECT = "deposits-no-income";
 /** Chave em bank.cooldowns com o descanso da última renda paga (evita pagar duas vezes no mesmo descanso). */
 export const INCOME_COOLDOWN = "deposit-income";
+
+/** Define o teto da taxa de renda da cidade. `cap` é uma fração (0,08 = 8%, o padrão do livro). */
+export function setDepositIncomeCap(bank, cap, ctx) {
+  const minimum = withDefaults(ctx).catalog.deposits.maxIncomeRate;
+  if (!Number.isFinite(cap) || cap < minimum) {
+    throw new RuleError("INVALID_INCOME_CAP", `Informe um teto de pelo menos ${minimum * 100}%.`);
+  }
+  const next = clone(bank);
+  if (cap === minimum) delete next.deposits.incomeCap;
+  else next.deposits.incomeCap = cap;
+  return { bank: next, events: [], pending: [] };
+}
 
 function checkPositive(amount) {
   checkAmount(amount);
@@ -271,8 +284,9 @@ export function depositBlockers(bank, ctx) {
 /**
  * Renda dos depósitos da cidade guardados no cofre: roundPo(depósitos × taxa) (R-DEP-07, R-FUN-08,
  * R-DEP-17, R-DEP-18). Taxa = staff.incomeRate: tesoureiro (5/6/7%; extraordinário 5% + bônus, Modron 7%)
- * + aumentos de outras funções (Vampiro +2%), até 8% (R-EXT-75). Só a parte da cidade (os clientes ganham
- * os pontos acima de 5% sobre o depósito deles — clients.mjs, R-CLI-39). 0 se houver bloqueio.
+ * + aumentos de outras funções (Vampiro +2%), até o teto (8% por padrão; R-EXT-75). Só a parte da cidade
+ * (os clientes ganham até 3 pontos acima de 5% sobre o depósito deles — clients.mjs, R-CLI-39).
+ * 0 se houver bloqueio.
  * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number}
  */
 export function depositIncome(bank, ctx) {

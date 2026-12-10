@@ -34,7 +34,7 @@ import { clone, RuleError, roundPo } from "../../rules/util.mjs";
 import { uniqueId } from "../../rules/state.mjs";
 import { depositToVault, withdrawFromVault, addItem, removeItem, vaultContents } from "../../rules/funds.mjs";
 import { startLevelUpgrade, cancelConstruction } from "../../rules/construction.mjs";
-import { hireStaff, hireQuote, renameStaff, removeStaff, cancelHire } from "../../rules/staff.mjs";
+import { hireStaff, hireQuote, renameStaff, removeStaff, cancelHire, incomeRateInfo } from "../../rules/staff.mjs";
 import {
   buyVault, buyEnchantment, grantClientEnchantment, damageVault, repairVault, vaultStats, vaultQuote, vaultCredit,
   acceptIncludedVault
@@ -46,7 +46,7 @@ import {
 } from "../../rules/cases.mjs";
 import { addManualBonus, updateManualBonus, removeManualBonus, manualBonuses, adjustDeposit } from "../../rules/manual.mjs";
 import { buyDefense, removeDefense, defenseQuote } from "../../rules/security.mjs";
-import { repayDepositDebt, depositCapitalAvailable, depositDebt } from "../../rules/deposits.mjs";
+import { repayDepositDebt, depositCapitalAvailable, depositDebt, setDepositIncomeCap } from "../../rules/deposits.mjs";
 import {
   acceptClient, declineClient, removeClient, ownerWithdraw, setClientReturnDate, useClientPerk, clientAcceptBlockers
 } from "../../rules/clients.mjs";
@@ -1411,6 +1411,21 @@ async function removeManualBonusOp(bankId, dataset) {
   if (ok) await act(bankId, "Bônus do Mestre", (b) => removeManualBonus(b, old.id), { card: false });
 }
 
+async function editDepositIncomeCap(bankId) {
+  const bank = bankOf(bankId);
+  if (!bank) return;
+  const ctx = makeCtx();
+  const min = ctx.catalog.deposits.maxIncomeRate * 100;
+  const value = Math.round(incomeRateInfo(bank, ctx).max * 10000) / 100;
+  const r = await formDialog({
+    title: "Teto de renda dos depósitos da cidade",
+    html: field("Teto (%)", numInput("cap", { value, min, step: 0.01 }), `O teto padrão é ${min}%.`),
+    okLabel: "Salvar", okIcon: "fa-solid fa-floppy-disk"
+  });
+  if (!r) return;
+  await act(bankId, "Teto de renda", (b, c) => setDepositIncomeCap(b, num(r.cap) / 100, c), { card: false });
+}
+
 /* ---------------------------------- Plano do próximo descanso (D-396) ---------------------------------- */
 
 /** Número do descanso a que um plano novo se refere: o descanso parado, ou o próximo. */
@@ -1582,7 +1597,7 @@ export const OPS = Object.freeze({
   investigateCase, accuseSuspect, askOracle: askOracleOp, useDoppelganger: doppelgangerOp, watchSuspect: watchSuspectOp,
   closeCase: closeCaseOp, setCaseLoss: setCaseLossOp,
   adjustDeposit: adjustDepositOp, addManualBonus: addManualBonusOp, editManualBonus: editManualBonusOp,
-  toggleManualBonus: toggleManualBonusOp, removeManualBonus: removeManualBonusOp,
+  toggleManualBonus: toggleManualBonusOp, removeManualBonus: removeManualBonusOp, editDepositIncomeCap,
   restPlan: (bankId) => editRestPlan(bankId)
 });
 
@@ -1601,5 +1616,5 @@ export const GM_ONLY_OPS = Object.freeze([
   // O fundador pode investigar, consultar o Oráculo e escolher a vigilância (D-357). Decisões secretas são do Mestre.
   "accuseSuspect", "useDoppelganger", "closeCase", "setCaseLoss",
   // B4/B5 e plano do descanso
-  "adjustDeposit", "addManualBonus", "editManualBonus", "toggleManualBonus", "removeManualBonus", "restPlan"
+  "adjustDeposit", "addManualBonus", "editManualBonus", "toggleManualBonus", "removeManualBonus", "editDepositIncomeCap", "restPlan"
 ]);

@@ -61,7 +61,7 @@ export function signed(n) {
   return v < 0 ? `−${Math.abs(v)}` : `+${v}`;
 }
 
-const pct = (x) => `${fmtNum(Math.round(x * 1000) / 10)}%`;
+const pct = (x) => `${fmtNum(x * 100)}%`;
 const safe = (fn, fallback) => {
   try {
     return fn();
@@ -791,7 +791,7 @@ export function adjustRows(bank) {
   return rows;
 }
 
-function masterView(bank) {
+function masterView(bank, ctx) {
   const history = depositAdjustments(bank).reverse().map((a) => ({
     at: a.at, by: a.by, name: a.name,
     amount: a.amount > 0 ? `+${fmtPo(a.amount)}` : `−${fmtPo(-a.amount)}`, positive: a.amount > 0,
@@ -800,6 +800,7 @@ function masterView(bank) {
   const bonuses = manualBonusRows(bank);
   return {
     bonuses,
+    depositIncomeCap: pct(incomeRateInfo(bank, ctx).max),
     hasBonuses: bonuses.length > 0,
     activeCount: bonuses.filter((b) => b.active).length,
     targets: MANUAL_TARGETS.map((t) => ({ id: t, name: MANUAL_TARGET_NAMES[t] })),
@@ -863,7 +864,7 @@ export function bankView(bank, ctx, env = { founderGold: null }) {
     // B3: o jogador dono recebe isGM=false — sem a aba Mestre, sem plano do descanso e sem segredos dos casos.
     player: { isGM: gm, gmOnline: env.gmOnline !== false, needGM: env.needGM ?? "" },
     cases: casesTabView(bank, ctx, env),
-    master: gm ? masterView(bank) : null,
+    master: gm ? masterView(bank, ctx) : null,
     restPlan: restPlanView(bank, gm ? (env.restPlan ?? null) : null, ctx),
     bank: { id: bank.id, name: bank.name, founder: bank.founderName || "—", settlement: bank.settlement },
     summary: summaryView(bank, ctx, env),

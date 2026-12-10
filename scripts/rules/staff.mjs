@@ -22,8 +22,8 @@
  *       R-EXT-74; D-23, D-24, D-138): managerBonus, reduções, incomeRate, securityBonus (um só por função),
  *       investigationBonus, discardInnocentOnOpen, failByFiveAsFail, category
  *   managerTestBonus(bank, ctx) → bônus do gerente nos testes, ou null sem gerente ativo
- *   incomeRateInfo(bank, ctx) → { rate, uncapped, max, base, bonusPoints, parts } (até 8% — R-EXT-75)
- *   incomeRate(bank, ctx) → taxa de renda dos depósitos (D-111, D-132, D-313, D-314; teto 8%)
+ *   incomeRateInfo(bank, ctx) → { rate, uncapped, max, base, bonusPoints, parts } (teto padrão de 8% — R-EXT-75)
+ *   incomeRate(bank, ctx) → taxa de renda dos depósitos (D-111, D-132, D-313, D-314)
  *   depositsUsableAsCapital(bank, ctx) → false com vaga de tesoureiro exigido (R-VAG-07)
  *   payroll(bank, ctx) → total da folha (po); payrollLines(bank, ctx) → [{staffId, name, amount}]
  *   extraordinaryOf(bank, ctx) → extraordinários ativos [{staffId, id, name, role, count, effects, custom}]
@@ -216,7 +216,7 @@ function extraEntry(c, s) {
  *   (descartar inocente, falha por 5+ como comum) valem se a categoria mais baixa ou um extraordinário as dá.
  * - Tesoureiro: taxa = máx(taxa da categoria mais baixa dos normais, taxa de cada extraordinário), com a
  *   taxa do extraordinário = effects.incomeRate (padrão: 5% do Comum; Modron tesoureiro 7%) + seu
- *   depositIncomeBonus (D-111, D-313, D-314). O teto de 8% e os bônus de outras funções (Vampiro) ficam em
+ *   depositIncomeBonus (D-111, D-313, D-314). O teto e os bônus de outras funções (Vampiro) ficam em
  *   incomeRate().
  * - guardSecurity: só a categoria mais baixa dos guardas NORMAIS (compatibilidade); a Segurança da função
  *   (normais + extraordinários) está em `securityBonus`.
@@ -298,8 +298,7 @@ export function managerTestBonus(bank, ctx) {
  * - Vaga de tesoureiro exigido → 0 (R-VAG-07).
  * - Tesoureiro ativo → taxa da função (roleBenefit); sem tesoureiro e sem exigência (níveis 1–2) → 5%.
  * - Soma os aumentos em porcentagem de extraordinários de OUTRAS funções (Vampiro +2%) quando a taxa é > 0.
- * - Teto: 8% (DEPOSIT_RULES.maxIncomeRate) — "um aumento de renda em porcentagem soma à renda base de 5%,
- *   até o máximo de 8%".
+ * - Teto: 8% por padrão (R-EXT-75), ou o valor escolhido pelo Mestre para a cidade.
  * - bonusPoints: pontos percentuais acima de 5% (0..3), que valem também para os clientes (R-CLI-39).
  * @param {object} bank @param {{catalog?:object}} [ctx]
  * @returns {{rate:number, uncapped:number, max:number, base:number, bonusPoints:number,
@@ -308,7 +307,7 @@ export function managerTestBonus(bank, ctx) {
 export function incomeRateInfo(bank, ctx) {
   const c = withDefaults(ctx);
   const rules = c.catalog.deposits;
-  const max = rules.maxIncomeRate;
+  const max = bank.deposits.incomeCap ?? rules.maxIncomeRate;
   const baseRate = rules.baseIncomeRate;
   if (vacancies(bank, c).tesoureiro > 0) {
     return { rate: 0, uncapped: 0, max, base: baseRate, bonusPoints: 0,
@@ -332,7 +331,7 @@ export function incomeRateInfo(bank, ctx) {
 }
 
 /**
- * Taxa de renda dos depósitos da cidade (fração; 0,05 = 5%), já com o teto de 8% (ver incomeRateInfo).
+ * Taxa de renda dos depósitos da cidade (fração; 0,05 = 5%), já limitada ao teto (ver incomeRateInfo).
  * @param {object} bank @param {{catalog?:object}} [ctx] @returns {number}
  */
 export function incomeRate(bank, ctx) {

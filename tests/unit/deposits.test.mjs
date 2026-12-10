@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   PANIC_EFFECT, INCOME_COOLDOWN, cityDepositTarget, cityDepositStatus, syncCityDeposits, depositDebt,
-  capitalLent, nextPaymentRest, depositBlockers, depositIncome, collectDepositIncome, startPanic,
+  capitalLent, nextPaymentRest, depositBlockers, depositIncome, collectDepositIncome, startPanic, setDepositIncomeCap,
   capitalPoolLimit, clientCapitalFraction, depositCapitalAvailable, takeDepositCapital, returnDepositCapital,
   recordDepositorLoss, repayDepositDebt, recoverDeposits
 } from "../../scripts/rules/deposits.mjs";
@@ -10,6 +10,7 @@ import { advanceRest, addEffect } from "../../scripts/rules/clock.mjs";
 import { completeLevel } from "../../scripts/rules/construction.mjs";
 import { vaultContents, pay, withdrawFromVault } from "../../scripts/rules/funds.mjs";
 import { defaultCatalog } from "../../scripts/rules/data/index.mjs";
+import { incomeRateInfo } from "../../scripts/rules/staff.mjs";
 
 function code(fn) {
   try { fn(); } catch (e) { return e.code; }
@@ -177,6 +178,21 @@ describe("renda dos depósitos", () => {
   it("[R-DEP-18] a renda é arredondada ao po mais próximo (0,5 para cima)", () => {
     expect(depositIncome(mkBank({ level: 1, city: 1010 }))).toBe(51);
     expect(depositIncome(mkBank({ level: 1, city: 1009 }))).toBe(50);
+  });
+
+  it("um teto maior permite pagar a taxa da equipe acima de 8% e pode voltar ao padrão", () => {
+    const bank = mkBank({
+      level: 3, city: 40000, rest: 7,
+      staff: [xo("gerente", "vampiro-banqueiro"), xo("tesoureiro", "dao-contador-de-gemas")]
+    });
+    const higher = setDepositIncomeCap(bank, 0.095).bank;
+    expect(collectDepositIncome(higher).amount).toBe(3800);
+    expect(incomeRateInfo(higher).bonusPoints).toBe(3);
+    expect(depositIncome(setDepositIncomeCap(higher, 0.11).bank)).toBe(4000);
+    expect(depositIncome(setDepositIncomeCap(higher, 0.08).bank)).toBe(3200);
+    expect(depositIncome(bank)).toBe(3200);
+    expect(code(() => setDepositIncomeCap(bank, 0.079))).toBe("INVALID_INCOME_CAP");
+    expect(code(() => setDepositIncomeCap(bank, Infinity))).toBe("INVALID_INCOME_CAP");
   });
 
   it("[R-DEP-08] a renda pertence ao fundador: entra toda no saldo dele (sem limite de capacidade — D-304) e pode ser gasta", () => {
