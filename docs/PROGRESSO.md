@@ -2,7 +2,7 @@
 
 Atualizado: 2026-12-10
 
-## Fase atual: validação local da v1.1 concluída
+## Fase atual: v1.1.0 publicada e instalação confirmada no Foundry de teste
 
 A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirmou que a versão publicada funciona no Foundry dele.
 
@@ -34,13 +34,15 @@ A fase 4 terminou com a publicação da v1.0.0 em 2026-12-09. O usuário confirm
   (GitHub Action `release.yml` cria o release a cada tag vX.Y.Z). O usuário escolheu publicar também o PDF.
 - F18 instalação pelo manifest publicado testada no Foundry de teste (`npm run test:install`); manual em docs/MANUAL.md = README.md.
 
-- v1.1: G01 a G06 e B1, B2, B4, B5 e B6 concluídas em commits locais. A janela interativa, as abas Casos e Mestre e a integração da cópia de segurança estão no commit d25062c.
+- v1.1: G01 a G06 e B1, B2, B4, B5 e B6 concluídas. A janela interativa, as abas Casos e Mestre e a integração da cópia de segurança estão no commit d25062c.
 - B3 (v1.1) jogadores donos de banco aprovada na revisão independente. O jogador gerencia o próprio banco, consulta o Oráculo e escolhe a vigilância da Sentinela. O Mestre confirma cada descanso e trata as decisões reservadas a ele. O segredo é preservado na interface (D-420). Passaram 991 testes unitários com 100% de cobertura do núcleo e os quatro cenários em `tests/e2e/b3.spec.mjs` com dois navegadores.
 - V11: manual, README, changelog e metadados da versão 1.1.0 preparados. Pacote gerado em `dist/v1.1.0/` e instalado pelo manifesto local no Foundry de teste, com dnd5e e Plutonium ativos.
 - V11: validação local aprovada na revisão independente. Passaram 991 testes unitários com 100% de cobertura do núcleo e os 31 cenários de regressão no Foundry, incluindo a migração de dados da v1.0 com cópia de segurança. O novo cenário `tests/e2e/v11.spec.mjs` passou na repetição focada após um ajuste na espera da gravação da oferta. Ele acompanha os três níveis com Mestre e jogador, incluindo carta de crédito, saque e quitação parcial com dois negócios simultâneos.
+- V11: v1.1.0 publicada em 2026-12-10 com a tag apontando para `78b656b`. O fluxo automático falhou antes do empacotamento, então foram publicados os dois arquivos verificados localmente contra a tag. O manifesto e o ZIP públicos são idênticos aos arquivos validados. [Release v1.1.0](https://github.com/Zarkila/casa-bancaria/releases/tag/v1.1.0) · [Execução do GitHub Actions](https://github.com/Zarkila/casa-bancaria/actions/runs/48601241478)
+- V11: `npm run test:install` confirmou a instalação da v1.1.0 pelo manifesto público no Foundry de teste. O módulo abriu a Lista de Bancos com dnd5e e Plutonium ativos, sem erros do módulo.
 
-## Próximo passo
-- Aguardar autorização expressa para publicar a v1.1.0. Depois da publicação, conferir que o manifesto público instala a v1.1.0 no Foundry de teste.
+## Versão disponível
+- O manifesto público oferece a versão 1.1.0 para instalação e atualização. [Manifesto público](https://github.com/Zarkila/casa-bancaria/releases/latest/download/module.json)
 
 ## Como lançar uma versão nova
 1. Atualizar `version` e o `download` (vX.Y.Z) em module.json; `npm test`.
